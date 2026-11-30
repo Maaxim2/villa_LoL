@@ -38,6 +38,19 @@ function match(id: string, parts: PartSummary[], start = 5000): MatchSummary {
 const pts = (s: State, p: string) => totals(s).find((t) => t.puuid === p)!.points;
 
 describe("processMatch", () => {
+  it("counts games on a linked account for the main player", () => {
+    const s = setup();
+    s.players[0].alts = [{ puuid: "a-smurf", gameName: "Smurf", tagLine: "EUW" }];
+    processMatch(s, match("alt1", [
+      part({ puuid: "a-smurf", profileIcon: 7 }),
+      part({ puuid: "b", profileIcon: 42 }),
+    ]), info, () => 0);
+    expect(s.matches[0].tracked.map((t) => t.puuid).sort()).toEqual(["a", "b"]);
+    expect(pts(s, "a")).toBeGreaterThanOrEqual(POINTS.win);
+    expect(s.players[0].profileIcon).toBeUndefined(); // smurf icon not used
+    expect(s.players[1].profileIcon).toBe(42);
+  });
+
   it("awards win, MVP and assigns boulet + gage", () => {
     const s = setup();
     processMatch(s, match("m1", [

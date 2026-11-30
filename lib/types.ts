@@ -2,6 +2,7 @@ export type Regional = "europe" | "americas" | "asia" | "sea";
 
 export interface PartSummary {
   puuid: string;
+  profileIcon?: number;
   name: string;
   champion: string;
   teamId: number;
@@ -52,10 +53,19 @@ export interface Pending {
   createdAt: number;
 }
 
+export interface Account {
+  puuid: string;
+  gameName: string;
+  tagLine: string;
+}
+
 export interface Player {
   puuid: string;
   gameName: string;
   tagLine: string;
+  /** Extra Riot accounts (smurfs) whose games count for this player. */
+  alts?: Account[];
+  profileIcon?: number;
   bingo: BingoCell[];
   roulette?: Pending; // key = champion id
   contract?: Pending; // key = contract key

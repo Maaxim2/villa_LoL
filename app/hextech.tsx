@@ -216,12 +216,6 @@ export function HexLoader({ label = "Initialisation hextech" }: { label?: string
         <HexCore size={170} mode="charge" />
       </div>
       <div className="loader-label">{label}<span className="dots"><i>.</i><i>.</i><i>.</i></span></div>
-      <div className="loader-wave" aria-hidden="true">
-        <svg viewBox="0 0 400 40" preserveAspectRatio="none">
-          <path d="M0 20 Q50 0 100 20 T200 20 T300 20 T400 20" />
-          <path d="M0 20 Q50 34 100 20 T200 20 T300 20 T400 20" />
-        </svg>
-      </div>
     </div>
   );
 }

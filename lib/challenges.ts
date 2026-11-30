@@ -220,6 +220,8 @@ export function totals(state: State) {
         mvps: state.matches.filter((m) => m.mvp === pl.puuid).length,
         boulets: state.matches.filter((m) => m.boulet === pl.puuid).length,
         lastChampion: games[0]?.tracked.find((t) => t.puuid === pl.puuid)?.champion,
+        profileIcon: pl.profileIcon,
+        accounts: 1 + (pl.alts?.length ?? 0),
       };
     })
     .sort((a, b) => b.points - a.points);
@@ -239,6 +241,14 @@ export function processMatch(
   state.processed.push(m.id);
 
   const byPuuid = new Map(state.players.map((p) => [p.puuid, p]));
+  // Games played on a linked account count for the main player.
+  // The summoner icon follows the main account only (games arrive oldest first, so the latest wins).
+  for (const p of m.participants) {
+    const pl = byPuuid.get(p.puuid);
+    if (pl && p.profileIcon != null) pl.profileIcon = p.profileIcon;
+  }
+  const alias = new Map(state.players.flatMap((p) => (p.alts ?? []).map((a) => [a.puuid, p.puuid] as const)));
+  if (alias.size) m = { ...m, participants: m.participants.map((p) => (alias.has(p.puuid) ? { ...p, puuid: alias.get(p.puuid)! } : p)) };
   const tracked = m.participants.filter((p) => byPuuid.has(p.puuid));
   // Ignore remakes and games played before the weekend started.
   if (tracked.length === 0 || m.duration < 300 || m.start < state.config.startTime) return;

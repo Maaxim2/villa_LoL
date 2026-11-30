@@ -52,6 +52,8 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
       puuid: p.puuid,
       gameName: p.gameName,
       tagLine: p.tagLine,
+      alts: p.alts ?? [],
+      profileIcon: p.profileIcon,
       bingo: p.bingo.map((c) => ({ key: c.key, label: BINGO[c.key]?.label ?? c.key, done: !!c.doneMatch })),
       bingoScore: bingoScore(p.bingo),
       roulette: p.roulette,
