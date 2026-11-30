@@ -714,7 +714,7 @@ function Admin({ state, send, busy, setMsg }: Ctx) {
       <div className="stack admin-grid">
         {!c.persistent && (
           <div className="err">
-            Pas de base de données branchée : les données ne sont pas sauvegardées durablement. Sur Vercel, ajoute l&apos;intégration « Upstash for Redis » (voir le README).
+            Pas de base de données branchée : les données ne sont pas sauvegardées durablement. Sur Vercel, crée une base « Neon » gratuite dans Storage et connecte-la (voir le README).
           </div>
         )}
 
