@@ -1,0 +1,94 @@
+import type { MatchSummary, Regional } from "./types";
+
+export class RiotError extends Error {
+  constructor(public status: number, message: string) {
+    super(message);
+  }
+}
+
+async function riot<T>(regional: Regional, path: string, key: string): Promise<T> {
+  const res = await fetch(`https://${regional}.api.riotgames.com${path}`, {
+    headers: { "X-Riot-Token": key },
+    cache: "no-store",
+  });
+  if (!res.ok) {
+    const msg =
+      res.status === 401 || res.status === 403
+        ? "Clé Riot invalide ou expirée (régénère-la sur developer.riotgames.com)"
+        : res.status === 404
+          ? "Introuvable chez Riot"
+          : res.status === 429
+            ? "Trop de requêtes Riot, réessaie dans 2 minutes"
+            : `Erreur Riot ${res.status}`;
+    throw new RiotError(res.status, msg);
+  }
+  return res.json() as Promise<T>;
+}
+
+export function getAccount(regional: Regional, gameName: string, tagLine: string, key: string) {
+  return riot<{ puuid: string; gameName: string; tagLine: string }>(
+    // Riot recommends europe/americas/asia for account-v1; sea is not served.
+    regional === "sea" ? "asia" : regional,
+    `/riot/account/v1/accounts/by-riot-id/${encodeURIComponent(gameName)}/${encodeURIComponent(tagLine)}`,
+    key,
+  );
+}
+
+export function getMatchIds(regional: Regional, puuid: string, startTimeMs: number, key: string) {
+  const start = Math.floor(startTimeMs / 1000);
+  return riot<string[]>(regional, `/lol/match/v5/matches/by-puuid/${puuid}/ids?startTime=${start}&count=30`, key);
+}
+
+/* eslint-disable @typescript-eslint/no-explicit-any */
+export function summarize(raw: any): MatchSummary {
+  const info = raw.info;
+  return {
+    id: raw.metadata.matchId,
+    start: info.gameStartTimestamp ?? info.gameCreation,
+    duration: info.gameEndTimestamp ? info.gameDuration : Math.round(info.gameDuration / 1000),
+    queueId: info.queueId,
+    mode: info.gameMode,
+    participants: info.participants.map((p: any) => ({
+      puuid: p.puuid,
+      name: p.riotIdGameName ?? p.summonerName ?? "",
+      champion: p.championName,
+      teamId: p.teamId,
+      win: !!p.win,
+      kills: p.kills ?? 0,
+      deaths: p.deaths ?? 0,
+      assists: p.assists ?? 0,
+      cs: (p.totalMinionsKilled ?? 0) + (p.neutralMinionsKilled ?? 0),
+      gold: p.goldEarned ?? 0,
+      damage: p.totalDamageDealtToChampions ?? 0,
+      damageTaken: p.totalDamageTaken ?? 0,
+      heal: p.totalHealsOnTeammates ?? 0,
+      vision: p.visionScore ?? 0,
+      wardsKilled: p.wardsKilled ?? 0,
+      pinks: p.visionWardsBoughtInGame ?? 0,
+      firstBlood: !!p.firstBloodKill,
+      doubles: p.doubleKills ?? 0,
+      triples: p.tripleKills ?? 0,
+      quadras: p.quadraKills ?? 0,
+      pentas: p.pentaKills ?? 0,
+      turrets: p.turretKills ?? 0,
+      dragons: p.dragonKills ?? 0,
+      barons: p.baronKills ?? 0,
+      ccTime: p.timeCCingOthers ?? 0,
+      soloKills: p.challenges?.soloKills ?? 0,
+      steals: p.challenges?.epicMonsterSteals ?? 0,
+      killParticipation: p.challenges?.killParticipation ?? 0,
+      position: p.teamPosition ?? "",
+    })),
+    teams: info.teams.map((t: any) => ({
+      teamId: t.teamId,
+      win: !!t.win,
+      barons: t.objectives?.baron?.kills ?? 0,
+      dragons: t.objectives?.dragon?.kills ?? 0,
+      kills: t.objectives?.champion?.kills ?? 0,
+    })),
+  };
+}
+
+export async function getMatch(regional: Regional, id: string, key: string) {
+  return summarize(await riot<any>(regional, `/lol/match/v5/matches/${id}`, key));
+}

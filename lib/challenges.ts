@@ -1,0 +1,365 @@
+import type {
+  BetCategory,
+  BingoCell,
+  ChampInfo,
+  LedgerEntry,
+  MatchRecord,
+  MatchSummary,
+  PartSummary,
+  State,
+} from "./types";
+
+/* ------------------------------------------------------------------ */
+/* Pools                                                               */
+/* ------------------------------------------------------------------ */
+
+type Test = (p: PartSummary, m: MatchSummary) => boolean;
+
+const minutes = (m: MatchSummary) => Math.max(1, m.duration / 60);
+const teammates = (p: PartSummary, m: MatchSummary) =>
+  m.participants.filter((x) => x.teamId === p.teamId);
+
+export const BINGO: Record<string, { label: string; test: Test }> = {
+  deathless: { label: "0 mort", test: (p) => p.deaths === 0 },
+  kills10: { label: "10 kills ou +", test: (p) => p.kills >= 10 },
+  assists15: { label: "15 assists ou +", test: (p) => p.assists >= 15 },
+  cs200: { label: "200 CS ou +", test: (p) => p.cs >= 200 },
+  firstBlood: { label: "First blood", test: (p) => p.firstBlood },
+  double: { label: "Double kill", test: (p) => p.doubles > 0 },
+  triple: { label: "Triple kill", test: (p) => p.triples > 0 },
+  vision40: { label: "Score de vision 40+", test: (p) => p.vision >= 40 },
+  pinks3: { label: "3 Pink wards achetées", test: (p) => p.pinks >= 3 },
+  dmg25k: { label: "25k dégâts aux champions", test: (p) => p.damage >= 25000 },
+  kda5: {
+    label: "KDA 5 ou +",
+    test: (p) => (p.kills + p.assists) / Math.max(1, p.deaths) >= 5,
+  },
+  fastWin: { label: "Gagner en moins de 25 min", test: (p, m) => p.win && m.duration < 25 * 60 },
+  longGame: { label: "Game de 40 min ou +", test: (_p, m) => m.duration >= 40 * 60 },
+  turrets2: { label: "Détruire 2 tours", test: (p) => p.turrets >= 2 },
+  soloKill: { label: "Solo kill", test: (p) => p.soloKills >= 1 },
+  steal: { label: "Voler un objectif épique", test: (p) => p.steals >= 1 },
+  gold15k: { label: "15k golds", test: (p) => p.gold >= 15000 },
+  feeder: { label: "10 morts ou + (aïe)", test: (p) => p.deaths >= 10 },
+  kp70: { label: "70% de participation aux kills", test: (p) => p.killParticipation >= 0.7 },
+  tank30k: { label: "Encaisser 30k dégâts", test: (p) => p.damageTaken >= 30000 },
+  heal8k: { label: "Soigner 8k", test: (p) => p.heal >= 8000 },
+  cc40: { label: "40s de contrôle infligé", test: (p) => p.ccTime >= 40 },
+  wards5: { label: "Détruire 5 wards", test: (p) => p.wardsKilled >= 5 },
+  dragon: { label: "Tuer un dragon soi-même", test: (p) => p.dragons >= 1 },
+  baron: { label: "Last-hit le Baron", test: (p) => p.barons >= 1 },
+  csmin8: { label: "8 CS/min", test: (p, m) => p.cs / minutes(m) >= 8 },
+  win: { label: "Gagner une game", test: (p) => p.win },
+  topDmg: {
+    label: "Top dégâts de l'équipe",
+    test: (p, m) => teammates(p, m).every((t) => t.damage <= p.damage),
+  },
+  zeroKillWin: { label: "Gagner avec 0 kill", test: (p) => p.win && p.kills === 0 },
+  support: { label: "Jouer support", test: (p) => p.position === "UTILITY" },
+};
+
+export const CONTRACTS: Record<string, { label: string; test: Test }> = {
+  pacifist: {
+    label: "Gagner avec plus d'assists que de kills (x2)",
+    test: (p) => p.win && p.assists >= p.kills * 2,
+  },
+  pinks: { label: "Acheter au moins 4 Pink wards", test: (p) => p.pinks >= 4 },
+  clean: {
+    label: "Faire 5 kills ou + en mourant 3 fois max",
+    test: (p) => p.kills >= 5 && p.deaths <= 3,
+  },
+  carry: {
+    label: "Finir top dégâts de ton équipe",
+    test: (p, m) => teammates(p, m).every((t) => t.damage <= p.damage),
+  },
+  tank: {
+    label: "Finir celui qui a le plus encaissé de ton équipe",
+    test: (p, m) => teammates(p, m).every((t) => t.damageTaken <= p.damageTaken),
+  },
+  farmer: { label: "Atteindre 7 CS/min", test: (p, m) => p.cs / minutes(m) >= 7 },
+  hunter: { label: "Faire un solo kill", test: (p) => p.soloKills >= 1 },
+  eye: { label: "Score de vision supérieur à 1,5/min", test: (p, m) => p.vision / minutes(m) >= 1.5 },
+  multi: { label: "Faire au moins un double kill", test: (p) => p.doubles >= 1 },
+  everywhere: { label: "Participer à 65% des kills de l'équipe", test: (p) => p.killParticipation >= 0.65 },
+  demolition: { label: "Détruire 2 tours toi-même", test: (p) => p.turrets >= 2 },
+  survivor: { label: "Mourir 2 fois maximum", test: (p) => p.deaths <= 2 },
+  rich: {
+    label: "Finir le plus riche de ton équipe",
+    test: (p, m) => teammates(p, m).every((t) => t.gold <= p.gold),
+  },
+  ccKing: { label: "Infliger 30s de contrôle", test: (p) => p.ccTime >= 30 },
+};
+
+export const YORDLES = [
+  "Amumu", "Corki", "Gnar", "Heimerdinger", "Kennen", "Kled", "Lulu", "Poppy", "Rumble",
+  "Teemo", "Tristana", "Veigar", "Vex", "Yuumi", "Ziggs", "Fizz", "Smolder",
+].map((s) => s.toLowerCase());
+
+type ThemeTest = (champs: string[], info: (c: string) => ChampInfo | undefined) => boolean;
+
+const allTag = (tag: string): ThemeTest => (champs, info) =>
+  champs.every((c) => info(c)?.tags.includes(tag));
+
+export const THEMES: Record<string, { label: string; test: ThemeTest }> = {
+  yordles: { label: "Que des yordles", test: (c) => c.every((x) => YORDLES.includes(x.toLowerCase())) },
+  letter: {
+    label: "Tous des champions qui commencent par la même lettre",
+    test: (c) => new Set(c.map((x) => x[0]?.toLowerCase())).size === 1,
+  },
+  mages: { label: "Que des mages", test: allTag("Mage") },
+  assassins: { label: "Que des assassins", test: allTag("Assassin") },
+  tanks: { label: "Que des tanks", test: allTag("Tank") },
+  marksmen: { label: "Que des tireurs (5 ADC !)", test: allTag("Marksman") },
+  melee: {
+    label: "Que des champions de mêlée",
+    test: (c, info) => c.every((x) => (info(x)?.range ?? 999) < 300),
+  },
+  short: { label: "Noms de 4 lettres maximum", test: (c, info) => c.every((x) => (info(x)?.name ?? x).replace(/[^a-z]/gi, "").length <= 4) },
+};
+
+export const GAGES = [
+  "fait la vaisselle",
+  "va chercher les boissons pour tout le monde",
+  "choisit la musique de personne pendant 1h (silence !)",
+  "doit appeler tout le monde « Invocateur » jusqu'à la prochaine game",
+  "prépare le prochain café / thé",
+  "fait 20 pompes",
+  "joue la prochaine game avec le champion choisi par les autres",
+  "débarrasse la table",
+  "porte un accessoire ridicule pendant la prochaine game",
+  "fait un discours d'excuse dramatique à l'équipe",
+];
+
+export const BET_LABELS: Record<BetCategory, string> = {
+  kills: "Qui fera le plus de kills ?",
+  deaths: "Qui mourra le plus ?",
+  damage: "Qui fera le plus de dégâts ?",
+  vision: "Qui aura le meilleur score de vision ?",
+  cs: "Qui fera le plus de CS ?",
+};
+
+export const POINTS = {
+  win: 1,
+  mvp: 2,
+  penta: 10,
+  quadra: 5,
+  roulettePlayed: 2,
+  rouletteWin: 3,
+  contract: 4,
+  bet: 2,
+  theme: 3,
+  bingoCell: 1,
+  bingoLine: 3,
+  bingoFull: 10,
+};
+
+/* ------------------------------------------------------------------ */
+/* Helpers                                                             */
+/* ------------------------------------------------------------------ */
+
+export function shuffle<T>(arr: T[], rnd = Math.random): T[] {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(rnd() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+export const pick = <T,>(arr: T[], rnd = Math.random): T => arr[Math.floor(rnd() * arr.length)];
+
+export function newBingo(rnd = Math.random): BingoCell[] {
+  return shuffle(Object.keys(BINGO), rnd)
+    .slice(0, 16)
+    .map((key) => ({ key }));
+}
+
+const LINES: number[][] = (() => {
+  const l: number[][] = [];
+  for (let i = 0; i < 4; i++) {
+    l.push([0, 1, 2, 3].map((j) => i * 4 + j));
+    l.push([0, 1, 2, 3].map((j) => j * 4 + i));
+  }
+  l.push([0, 5, 10, 15], [3, 6, 9, 12]);
+  return l;
+})();
+
+export function bingoScore(cells: BingoCell[]) {
+  const done = cells.map((c) => !!c.doneMatch);
+  const count = done.filter(Boolean).length;
+  const lines = LINES.filter((l) => l.every((i) => done[i])).length;
+  const full = count === 16;
+  return {
+    count,
+    lines,
+    full,
+    points: count * POINTS.bingoCell + lines * POINTS.bingoLine + (full ? POINTS.bingoFull : 0),
+  };
+}
+
+export function scoreFor(p: PartSummary, m: MatchSummary): number {
+  const team = teammates(p, m);
+  const teamDmg = team.reduce((s, t) => s + t.damage, 0) || 1;
+  const kda = (p.kills + p.assists) / Math.max(1, p.deaths);
+  return kda + (p.damage / teamDmg) * 10 + (p.vision / minutes(m)) * 2 + (p.win ? 2 : 0);
+}
+
+export function totals(state: State) {
+  return state.players
+    .map((pl) => {
+      const ledger = state.ledger.filter((e) => e.puuid === pl.puuid).reduce((s, e) => s + e.points, 0);
+      const bingo = bingoScore(pl.bingo);
+      const games = state.matches.filter((m) => m.tracked.some((t) => t.puuid === pl.puuid));
+      return {
+        puuid: pl.puuid,
+        name: pl.gameName,
+        points: ledger + bingo.points,
+        bingo,
+        games: games.length,
+        wins: games.filter((m) => m.tracked.find((t) => t.puuid === pl.puuid)?.win).length,
+        mvps: state.matches.filter((m) => m.mvp === pl.puuid).length,
+        boulets: state.matches.filter((m) => m.boulet === pl.puuid).length,
+      };
+    })
+    .sort((a, b) => b.points - a.points);
+}
+
+/* ------------------------------------------------------------------ */
+/* Match processing                                                    */
+/* ------------------------------------------------------------------ */
+
+export function processMatch(
+  state: State,
+  m: MatchSummary,
+  champInfo: (c: string) => ChampInfo | undefined,
+  rnd = Math.random,
+): void {
+  if (state.processed.includes(m.id)) return;
+  state.processed.push(m.id);
+
+  const byPuuid = new Map(state.players.map((p) => [p.puuid, p]));
+  const tracked = m.participants.filter((p) => byPuuid.has(p.puuid));
+  // Ignore remakes and games played before the weekend started.
+  if (tracked.length === 0 || m.duration < 300 || m.start < state.config.startTime) return;
+
+  const nameOf = (puuid: string) => byPuuid.get(puuid)?.gameName ?? "?";
+  const ledger: LedgerEntry[] = [];
+  const add = (puuid: string, points: number, label: string) =>
+    ledger.push({ puuid, points, label, matchId: m.id, at: m.start });
+  const notes: string[] = [];
+
+  const rec: MatchRecord = {
+    id: m.id,
+    start: m.start,
+    duration: m.duration,
+    mode: m.mode,
+    tracked: tracked.map((p) => ({
+      puuid: p.puuid,
+      champion: p.champion,
+      win: p.win,
+      k: p.kills,
+      d: p.deaths,
+      a: p.assists,
+    })),
+    notes,
+  };
+
+  for (const p of tracked) {
+    const pl = byPuuid.get(p.puuid)!;
+    if (p.win) add(p.puuid, POINTS.win, "Victoire");
+    if (p.pentas > 0) {
+      add(p.puuid, POINTS.penta * p.pentas, "PENTAKILL");
+      notes.push(`🔥 PENTAKILL de ${pl.gameName} !`);
+    } else if (p.quadras > 0) {
+      add(p.puuid, POINTS.quadra * p.quadras, "Quadrakill");
+      notes.push(`⚡ Quadrakill de ${pl.gameName}`);
+    }
+
+    // Bingo
+    for (const cell of pl.bingo) {
+      if (!cell.doneMatch && BINGO[cell.key]?.test(p, m)) cell.doneMatch = m.id;
+    }
+
+    // Roulette
+    if (pl.roulette && m.start >= pl.roulette.createdAt) {
+      const wanted = pl.roulette.key;
+      if (p.champion.toLowerCase() === wanted.toLowerCase()) {
+        add(p.puuid, POINTS.roulettePlayed, `Roulette : ${wanted} joué`);
+        if (p.win) add(p.puuid, POINTS.rouletteWin, `Roulette : victoire avec ${wanted}`);
+        notes.push(`🎰 ${pl.gameName} a joué ${wanted} (roulette)${p.win ? " et a gagné !" : ""}`);
+      } else {
+        notes.push(`🎰 ${pl.gameName} n'a pas joué ${wanted} (roulette ratée)`);
+      }
+      pl.roulette = undefined;
+    }
+
+    // Secret contract
+    if (pl.contract && m.start >= pl.contract.createdAt) {
+      const c = CONTRACTS[pl.contract.key];
+      if (c) {
+        const ok = c.test(p, m);
+        if (ok) add(p.puuid, POINTS.contract, `Contrat : ${c.label}`);
+        notes.push(`🕵️ Contrat secret de ${pl.gameName} : « ${c.label} » ${ok ? "✅ réussi" : "❌ raté"}`);
+      }
+      pl.contract = undefined;
+    }
+  }
+
+  // Group challenges need at least 2 of us in the same game.
+  if (tracked.length >= 2) {
+    // Bet
+    const bet = state.bet;
+    if (bet && m.start >= bet.createdAt) {
+      const key: Record<BetCategory, (p: PartSummary) => number> = {
+        kills: (p) => p.kills,
+        deaths: (p) => p.deaths,
+        damage: (p) => p.damage,
+        vision: (p) => p.vision,
+        cs: (p) => p.cs,
+      };
+      const best = Math.max(...tracked.map(key[bet.category]));
+      const winners = tracked.filter((p) => key[bet.category](p) === best).map((p) => p.puuid);
+      const good = Object.entries(bet.predictions).filter(([, target]) => winners.includes(target));
+      for (const [voter] of good) add(voter, POINTS.bet, `Pari gagné : ${BET_LABELS[bet.category]}`);
+      notes.push(
+        `🎲 ${BET_LABELS[bet.category]} → ${winners.map(nameOf).join(", ")}` +
+          (good.length ? ` (bien vu : ${good.map(([v]) => nameOf(v)).join(", ")})` : " (personne n'avait vu ça)"),
+      );
+      state.bet = undefined;
+    }
+
+    // Theme
+    const theme = state.theme;
+    if (theme && m.start >= theme.createdAt) {
+      const t = THEMES[theme.key];
+      if (t) {
+        const ok = t.test(tracked.map((p) => p.champion), champInfo);
+        if (ok) for (const p of tracked) add(p.puuid, POINTS.theme, `Thème : ${t.label}`);
+        notes.push(`🎭 Thème « ${t.label} » ${ok ? "✅ respecté" : "❌ pas respecté"}`);
+      }
+      state.theme = undefined;
+    }
+
+    // MVP / Boulet
+    const scored = tracked.map((p) => ({ p, s: scoreFor(p, m) })).sort((a, b) => b.s - a.s);
+    rec.mvp = scored[0].p.puuid;
+    rec.boulet = scored[scored.length - 1].p.puuid;
+    rec.gage = pick(GAGES, rnd);
+    add(rec.mvp, POINTS.mvp, "MVP de la game");
+  }
+
+  // Boss (collective goals): count each of our teams once.
+  const ourTeams = new Set(tracked.map((p) => p.teamId));
+  for (const team of m.teams.filter((t) => ourTeams.has(t.teamId))) {
+    if (team.win) state.boss.wins++;
+    state.boss.barons += team.barons;
+    state.boss.dragons += team.dragons;
+  }
+  for (const p of tracked) {
+    state.boss.pentas += p.pentas;
+    state.boss.kills += p.kills;
+  }
+
+  state.ledger.push(...ledger);
+  state.matches.unshift(rec);
+}
