@@ -107,12 +107,12 @@ function Holo({ className = "", children, style }: { className?: string; childre
 
 const ICONS: Record<Tab, IconName> = { lb: "rank", defis: "challenge", bingo: "bingo", games: "games", admin: "settings" };
 
-const TABS: { id: Tab; label: string }[] = [
-  { id: "lb", label: "Rang" },
-  { id: "defis", label: "Défis" },
-  { id: "bingo", label: "Bingo" },
-  { id: "games", label: "Games" },
-  { id: "admin", label: "Réglages" },
+const TABS: { id: Tab; label: string; long: string; hint: string }[] = [
+  { id: "lb", label: "Rang", long: "Classement", hint: "Podium et points" },
+  { id: "defis", label: "Défis", long: "Défis", hint: "Coffre, contrats, paris" },
+  { id: "bingo", label: "Bingo", long: "Bingo", hint: "Grilles auto-cochées" },
+  { id: "games", label: "Games", long: "Games", hint: "Historique du week-end" },
+  { id: "admin", label: "Réglages", long: "Réglages", hint: "Clé Riot et joueurs" },
 ];
 
 /* ---------------------------------------------------------------- */
@@ -235,6 +235,13 @@ export default function Home() {
       <div className="app">
         <header className="top">
           <div className="brand"><i />VILLA LOL</div>
+          <div className="page-title">
+            <span className="t-ico"><Icon name={ICONS[tab]} size={20} /></span>
+            <div>
+              <b>{TABS.find((t) => t.id === tab)!.long}</b>
+              <small>{TABS.find((t) => t.id === tab)!.hint}</small>
+            </div>
+          </div>
           {state && state.players.length > 0 && (
             <select className="me" value={me ?? ""} onChange={(e) => setMe(e.target.value)} aria-label="Qui es-tu ?">
               <option value="">Qui es-tu ?</option>
@@ -269,14 +276,32 @@ export default function Home() {
         {msg && <div className={`toast ${msg.ok ? "ok" : "err"}`} role="status">{msg.text}</div>}
       </div>
 
-      <nav className="tabs">
+      <nav className="tabs" aria-label="Navigation">
+        <div className="side-brand" aria-hidden="true">
+          <HexCore size={84} />
+          <div className="brand"><i />VILLA LOL</div>
+          <small>Week-end de la Faille</small>
+        </div>
         {TABS.map((t) => (
           <button key={t.id} className={tab === t.id ? "active" : ""} onClick={() => go(t.id)} aria-current={tab === t.id ? "page" : undefined}>
-            <Icon name={ICONS[t.id]} />
-            {tab === t.id && <Halo fire={t.id} />}
-            {t.label}
+            <span className="nav-ico">
+              <Icon name={ICONS[t.id]} />
+              {tab === t.id && <Halo fire={t.id} />}
+            </span>
+            <span className="nav-txt">
+              <span className="short">{t.label}</span>
+              <span className="long">{t.long}</span>
+              <small>{t.hint}</small>
+            </span>
           </button>
         ))}
+        {state && (
+          <div className="side-foot">
+            <div className="muted">Synchro des games</div>
+            <div>{ago(state.lastSync)}</div>
+            <button className="btn ghost" disabled={busy} onClick={() => send("sync")}>{busy ? <MiniCore /> : <Icon name="sync" size={18} />}Synchro</button>
+          </div>
+        )}
       </nav>
 
       {(!state || !minDelay) && <HexLoader label={offline ? "Serveur injoignable, nouvel essai" : undefined} />}
@@ -349,15 +374,15 @@ function Leaderboard({ state, send, busy }: Ctx) {
   const lb = state.leaderboard;
   const podium = [lb[1], lb[0], lb[2]].filter(Boolean);
   return (
-    <>
+    <div className="layout lb-layout">
       <EnergyWave />
-      <div className="row spread" style={{ marginTop: 8 }}>
+      <div className="row spread sync-row" style={{ marginTop: 8 }}>
         <span className="muted">Synchro des games : {ago(state.lastSync)}</span>
         <button className="btn ghost" disabled={busy} onClick={() => send("sync")}>{busy ? <MiniCore /> : <Icon name="sync" size={18} />}Synchro</button>
       </div>
 
       {lb.length > 0 && (
-        <>
+        <section className="blk podium-blk">
           <Title icon="rank">Podium</Title>
           <div className="podium">
             {podium.map((p) => {
@@ -379,11 +404,11 @@ function Leaderboard({ state, send, busy }: Ctx) {
               );
             })}
           </div>
-        </>
+        </section>
       )}
 
       {lb.length > 0 && (
-        <>
+        <section className="blk rank-blk">
           <Title icon="rank">Classement</Title>
           <Holo>
             {lb.map((p, i) => (
@@ -402,9 +427,10 @@ function Leaderboard({ state, send, busy }: Ctx) {
               </div>
             ))}
           </Holo>
-        </>
+        </section>
       )}
 
+      <section className="blk ledger-blk">
       <Title icon="bolt">Derniers points</Title>
       <Holo>
         {state.ledger.length === 0 && <p className="muted" style={{ margin: 0 }}>Les points apparaîtront après vos premières games.</p>}
@@ -415,7 +441,8 @@ function Leaderboard({ state, send, busy }: Ctx) {
           </div>
         ))}
       </Holo>
-    </>
+      </section>
+    </div>
   );
 }
 
@@ -499,7 +526,8 @@ function Defis(ctx: Ctx) {
   const P = state.points;
 
   return (
-    <>
+    <div className="layout defis-layout">
+      <section className="blk boss-blk">
       <Title icon="boss">Boss du week-end</Title>
       <Holo>
         <p className="muted" style={{ marginTop: 0 }}>Objectifs collectifs, toutes vos games confondues.</p>
@@ -513,11 +541,15 @@ function Defis(ctx: Ctx) {
         </div>
       </Holo>
 
-      {!mine && <div className="err">Choisis qui tu es en haut à droite pour tes défis perso.</div>}
+      </section>
+      {!mine && <div className="err wide">Choisis qui tu es (menu « Qui es-tu ? ») pour tes défis perso.</div>}
 
+      <section className="blk chest-blk">
       <Title icon="crystal">Roulette</Title>
       <Chest {...ctx} />
+      </section>
 
+      <section className="blk contract-blk">
       <Title icon="eye">Contrat secret</Title>
       <Holo>
         <p className="muted" style={{ marginTop: 0 }}>Un objectif caché pour ta prochaine game, révélé à tous à la fin. Réussi = +{P.contract}.</p>
@@ -540,6 +572,8 @@ function Defis(ctx: Ctx) {
         )}
       </Holo>
 
+      </section>
+      <section className="blk bet-blk">
       <Title icon="coin">Pari de la prochaine game</Title>
       <Holo>
         {state.bet ? (
@@ -572,6 +606,8 @@ function Defis(ctx: Ctx) {
         )}
       </Holo>
 
+      </section>
+      <section className="blk theme-blk">
       <Title icon="mask">Thème de la prochaine game</Title>
       <Holo>
         {state.theme ? (
@@ -591,6 +627,8 @@ function Defis(ctx: Ctx) {
         )}
       </Holo>
 
+      </section>
+      <section className="blk mvp-blk">
       <Title icon="star">MVP et Boulet</Title>
       <Holo>
         <p className="muted" style={{ margin: 0 }}>
@@ -598,7 +636,8 @@ function Defis(ctx: Ctx) {
           reçoit un gage à faire à la villa. Victoire = +{P.win}, quadra = +{P.quadra}, penta = +{P.penta}.
         </p>
       </Holo>
-    </>
+      </section>
+    </div>
   );
 }
 
@@ -612,7 +651,8 @@ function Bingo({ state, me }: Ctx) {
   const p = state.players.find((x) => x.puuid === who);
   const P = state.points;
   return (
-    <>
+    <div className="layout bingo-layout">
+      <section className="blk bingo-main">
       <Title icon="bingo">Bingo</Title>
       <p className="muted" style={{ marginTop: -4 }}>
         Les cases se cochent toutes seules après chaque game. Case +{P.bingoCell}, ligne +{P.bingoLine}, carton plein +{P.bingoFull}.
@@ -633,7 +673,20 @@ function Bingo({ state, me }: Ctx) {
           </div>
         </Holo>
       )}
-    </>
+      </section>
+      <section className="blk bingo-side">
+        <Title icon="rank">Cartons</Title>
+        <Holo>
+          {[...state.players].sort((x, y) => y.bingoScore.points - x.bingoScore.points).map((x) => (
+            <button key={x.puuid} className={`bingo-who ${x.puuid === who ? "on" : ""}`} onClick={() => setWho(x.puuid)}>
+              <span>{x.gameName}</span>
+              <span className="bar"><div style={{ width: `${(x.bingoScore.count / 16) * 100}%` }} /></span>
+              <b>{x.bingoScore.points}</b>
+            </button>
+          ))}
+        </Holo>
+      </section>
+    </div>
   );
 }
 
@@ -646,7 +699,7 @@ function Games({ state }: Ctx) {
     <>
       <Title icon="games">Games du week-end</Title>
       {state.matches.length === 0 && <Holo><span className="muted">Aucune game depuis le début du week-end.</span></Holo>}
-      <div className="stack">
+      <div className="stack games-grid">
         {state.matches.map((m) => (
           <Holo key={m.id}>
             <div className="row spread">
@@ -692,7 +745,7 @@ function Admin({ state, send, busy, setMsg }: Ctx) {
   return (
     <>
       <Title icon="settings">Réglages</Title>
-      <div className="stack">
+      <div className="stack admin-grid">
         {!c.persistent && (
           <div className="err">
             Pas de base de données branchée : les données ne sont pas sauvegardées durablement. Sur Vercel, ajoute l&apos;intégration « Upstash for Redis » (voir le README).

@@ -410,3 +410,110 @@ input.field, select.field, select.me { border-radius: 4px; }
 /* bingo cells: hologram for empty ones */
 .cell { background: linear-gradient(160deg, rgba(79, 240, 255, 0.14), rgba(79, 240, 255, 0.03)); color: #9cc6d6; }
 .orb-rings circle, .dial-arc { transform-box: fill-box; transform-origin: center; }
+
+/* =================================================================
+   RESPONSIVE — phone: floating bottom bar; desktop: hextech sidebar
+   and multi-column layouts.
+   ================================================================= */
+.side-brand, .side-foot, .page-title, nav.tabs .long, nav.tabs small { display: none; }
+.nav-ico { position: relative; display: grid; place-items: center; }
+.nav-txt { display: grid; }
+.bingo-side { display: none; }
+.bingo-who { all: unset; cursor: pointer; display: grid; grid-template-columns: 1fr 90px 36px; gap: 10px; align-items: center; padding: 8px 6px; border-radius: 4px; }
+.bingo-who:hover, .bingo-who.on { background: rgba(79, 240, 255, 0.08); }
+.bingo-who.on span:first-child { color: var(--gold-hi); }
+.bingo-who b { text-align: right; color: var(--gold-hi); font-variant-numeric: tabular-nums; }
+.bingo-who:focus-visible { outline: 2px solid var(--gold-hi); }
+
+@media (min-width: 1024px) {
+  :root { --side: 248px; }
+  .app {
+    max-width: none; margin: 0 0 0 calc(var(--side) + 24px);
+    padding-left: 32px; padding-right: max(40px, env(safe-area-inset-right)); padding-bottom: 56px;
+  }
+  .app > header.top, .app > .view { max-width: 1320px; }
+
+  /* header becomes a page title bar */
+  header.top { padding-top: 22px; padding-bottom: 14px; }
+  header.top .brand { display: none; }
+  .page-title { display: flex; align-items: center; gap: 14px; }
+  .page-title .t-ico {
+    width: 44px; height: 49px; display: grid; place-items: center; color: var(--cyan); clip-path: var(--hex);
+    background: linear-gradient(160deg, rgba(79, 240, 255, 0.3), rgba(79, 240, 255, 0.05)); filter: drop-shadow(0 0 8px rgba(79, 240, 255, 0.6));
+  }
+  .page-title b { display: block; font-family: var(--f-title); font-weight: 900; font-size: 26px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--gold-hi); line-height: 1.1; }
+  .page-title small { color: var(--muted); font-size: 14px; letter-spacing: 0.06em; }
+  select.me { max-width: 260px; padding: 10px 16px; }
+
+  /* sidebar */
+  nav.tabs {
+    left: max(16px, env(safe-area-inset-left)); top: 16px; bottom: 16px; right: auto; width: var(--side);
+    max-width: none; margin: 0; padding: 18px 12px; display: flex; flex-direction: column; gap: 4px; border-radius: 10px;
+    background: linear-gradient(180deg, rgba(10, 28, 43, 0.9), rgba(6, 16, 24, 0.92));
+  }
+  nav.tabs::before {
+    background:
+      linear-gradient(var(--gold), var(--gold)) top left / 18px 2px no-repeat,
+      linear-gradient(var(--gold), var(--gold)) top left / 2px 18px no-repeat,
+      linear-gradient(var(--gold), var(--gold)) top right / 18px 2px no-repeat,
+      linear-gradient(var(--gold), var(--gold)) top right / 2px 18px no-repeat,
+      linear-gradient(var(--gold), var(--gold)) bottom left / 18px 2px no-repeat,
+      linear-gradient(var(--gold), var(--gold)) bottom left / 2px 18px no-repeat,
+      linear-gradient(var(--gold), var(--gold)) bottom right / 18px 2px no-repeat,
+      linear-gradient(var(--gold), var(--gold)) bottom right / 2px 18px no-repeat;
+  }
+  .side-brand { display: grid; justify-items: center; gap: 4px; padding: 0 0 18px; margin-bottom: 10px; border-bottom: 1px solid rgba(215, 180, 106, 0.25); }
+  .side-brand .brand { font-size: 14px; }
+  .side-brand small { display: block; color: var(--muted); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; }
+  nav.tabs button {
+    flex-direction: row; justify-content: flex-start; gap: 14px; padding: 10px 12px; min-height: 58px; border-radius: 6px;
+    text-align: left; font-size: 15px; letter-spacing: 0.1em; transition: background 0.2s, color 0.2s;
+  }
+  nav.tabs button:hover { background: rgba(79, 240, 255, 0.06); color: var(--text); }
+  nav.tabs button.active { background: linear-gradient(90deg, rgba(79, 240, 255, 0.16), rgba(79, 240, 255, 0.02)); }
+  nav.tabs button.active::before { top: 10px; bottom: 10px; left: 0; right: auto; width: 2px; height: auto; }
+  .nav-ico { width: 38px; height: 42px; clip-path: var(--hex); background: rgba(79, 240, 255, 0.07); flex: none; }
+  nav.tabs button.active .nav-ico { background: rgba(79, 240, 255, 0.2); }
+  nav.tabs .short { display: none; }
+  nav.tabs .long { display: block; }
+  nav.tabs small { display: block; font-size: 12px; letter-spacing: 0.02em; text-transform: none; font-weight: 500; color: var(--muted); text-shadow: none; }
+  .side-foot { display: grid; gap: 6px; margin-top: auto; padding-top: 14px; border-top: 1px solid rgba(215, 180, 106, 0.25); font-size: 14px; }
+  .side-foot .btn { width: 100%; }
+  .sync-row { display: none; }
+
+  .toast { left: calc(var(--side) + 56px); right: 40px; bottom: 24px; margin: 0; }
+  h2 { margin-top: 18px; }
+
+  /* shared grid */
+  .layout { display: grid; gap: 8px 28px; align-items: start; }
+  .layout .wide, .layout .energy { grid-column: 1 / -1; }
+  .layout .blk { min-width: 0; }
+
+  .lb-layout { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); grid-template-areas: "wave wave" "podium ledger" "rank ledger"; }
+  .lb-layout .energy { grid-area: wave; width: 100%; margin: 0; }
+  .podium-blk { grid-area: podium; } .rank-blk { grid-area: rank; } .ledger-blk { grid-area: ledger; }
+  .ledger-blk .holo { position: sticky; top: 100px; }
+  .podium { gap: 18px; }
+  .orb { width: 104px; height: 104px; }
+  .pod.first .orb { width: 132px; height: 132px; }
+  .pod { padding: 22px 10px 18px; }
+  .pod b { font-size: 18px; }
+  .pod .score { font-size: 38px; }
+
+  .defis-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "chest boss" "chest contract" "bet theme" "mvp mvp"; }
+  .chest-blk { grid-area: chest; } .boss-blk { grid-area: boss; } .contract-blk { grid-area: contract; }
+  .bet-blk { grid-area: bet; } .theme-blk { grid-area: theme; } .mvp-blk { grid-area: mvp; }
+  .chest-blk .crafting { min-height: 520px; align-content: center; }
+  .chest-blk .chest { transform: scale(1.35); margin: 50px 0; }
+  .chest-blk .champ-name { font-size: 36px; }
+
+  .bingo-layout { grid-template-columns: minmax(0, 1.7fr) minmax(280px, 1fr); }
+  .bingo-side { display: block; }
+  .bingo-main select.field { display: none; }
+  .bingo-main .grid4 { gap: 12px; max-width: 640px; margin: 0 auto; }
+  .bingo-main .cell { font-size: 14px; padding: 16px 12px; }
+
+  .games-grid { grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); align-items: start; }
+  .admin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+  .admin-grid > .err { grid-column: 1 / -1; }
+}
