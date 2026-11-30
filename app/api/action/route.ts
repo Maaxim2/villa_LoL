@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { CONTRACTS, THEMES, newBingo, pick } from "@/lib/challenges";
+import { CONTRACTS, THEMES, newBingo, pick, poolContracts, rouletteDraw } from "@/lib/challenges";
 import { getChampions, ddArgs } from "@/lib/ddragon";
 import { getAccount, RiotError } from "@/lib/riot";
 import { loadState, publicView, riotKey, saveState } from "@/lib/state";
@@ -9,7 +9,7 @@ import type { BetCategory, Regional } from "@/lib/types";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const ADMIN = new Set(["setKey", "addPlayer", "removePlayer", "addAccount", "removeAccount", "setConfig", "newBingo"]);
+const ADMIN = new Set(["setKey", "addPlayer", "removePlayer", "addAccount", "removeAccount", "setSpecial", "setConfig", "newBingo"]);
 const BET_CATS: BetCategory[] = ["kills", "deaths", "damage", "vision", "cs"];
 
 function fail(message: string, status = 400) {
@@ -75,6 +75,30 @@ export async function POST(req: NextRequest) {
         owner.alts = [...(owner.alts ?? []), { puuid: acc.puuid, gameName: acc.gameName, tagLine: acc.tagLine }];
         break;
       }
+      case "setSpecial": {
+        const owner = state.players.find((p) => p.puuid === body.puuid);
+        if (!owner) return fail("Joueur inconnu");
+        if (Array.isArray(body.pool)) {
+          const { champs } = await getChampions();
+          const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
+          const pool: string[] = [];
+          for (const raw of body.pool as string[]) {
+            if (!String(raw).trim()) continue;
+            const c = champs.find((x) => norm(x.id) === norm(String(raw)) || norm(x.name) === norm(String(raw)));
+            if (!c) return fail(`Champion inconnu : ${raw}`);
+            if (!pool.includes(c.id)) pool.push(c.id);
+          }
+          const changed = pool.join() !== (owner.pool ?? []).join();
+          owner.pool = pool.length ? pool : undefined;
+          if (changed) {
+            owner.bingo = newBingo(Math.random, owner.pool);
+            owner.roulette = undefined;
+            owner.contract = undefined;
+          }
+        }
+        if (typeof body.birthday === "boolean") owner.birthday = body.birthday || undefined;
+        break;
+      }
       case "removeAccount": {
         const owner = state.players.find((p) => p.puuid === body.puuid);
         if (owner) owner.alts = (owner.alts ?? []).filter((a) => a.puuid !== body.alt);
@@ -85,19 +109,20 @@ export async function POST(req: NextRequest) {
         break;
       }
       case "newBingo": {
-        for (const p of state.players) p.bingo = newBingo();
+        for (const p of state.players) p.bingo = newBingo(Math.random, p.pool);
         break;
       }
       case "roulette": {
         const p = needMe();
         const { champs } = await getChampions();
-        p.roulette = { key: pick(champs).id, createdAt: Date.now() };
+        p.roulette = { ...rouletteDraw(champs.map((c) => c.id), p.pool), createdAt: Date.now() };
         break;
       }
       case "contract": {
         const p = needMe();
         if (p.contract) return fail("Tu as déjà un contrat en cours");
-        p.contract = { key: pick(Object.keys(CONTRACTS)), createdAt: Date.now() };
+        const keys = p.pool?.length ? poolContracts(p.pool).map((c) => c.key) : Object.keys(CONTRACTS);
+        p.contract = { key: pick(keys), createdAt: Date.now() };
         break;
       }
       case "newBet": {

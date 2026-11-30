@@ -51,6 +51,8 @@ export interface BingoCell {
 export interface Pending {
   key: string;
   createdAt: number;
+  /** Roulette only: imposed role (teamPosition) for players with a fixed champion pool. */
+  role?: string;
 }
 
 export interface Account {
@@ -66,6 +68,9 @@ export interface Player {
   /** Extra Riot accounts (smurfs) whose games count for this player. */
   alts?: Account[];
   profileIcon?: number;
+  /** Fixed champion pool (ddragon ids): roulette, contracts and bingo only use these. */
+  pool?: string[];
+  birthday?: boolean;
   bingo: BingoCell[];
   roulette?: Pending; // key = champion id
   contract?: Pending; // key = contract key

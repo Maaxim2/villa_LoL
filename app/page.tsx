@@ -343,11 +343,31 @@ function Reveal({ match, state, me, onClose }: { match: Match; state: PublicStat
 /* Leaderboard                                                       */
 /* ---------------------------------------------------------------- */
 
+function Birthday({ name }: { name: string }) {
+  const [fire, setFire] = useState(0);
+  useEffect(() => { setFire(Date.now()); }, []);
+  return (
+    <section className="blk bday-blk">
+      <Holo className="gold bday" >
+        <div className="bday-row" onClick={() => setFire(Date.now())}>
+          <span className="bday-cake" aria-hidden="true">🎂<Halo fire={fire} gold /></span>
+          <div>
+            <b>Joyeux anniversaire {name} !</b>
+            <div className="muted">Toute la villa fête ça ce week-end. GG et bon anniv !</div>
+          </div>
+        </div>
+        <span className="confetti" aria-hidden="true">{Array.from({ length: 14 }, (_, i) => <i key={i} style={{ ["--i" as string]: i }} />)}</span>
+      </Holo>
+    </section>
+  );
+}
+
 function Leaderboard({ state, send, busy }: Ctx) {
   const lb = state.leaderboard;
   const podium = [lb[1], lb[0], lb[2]].filter(Boolean);
   return (
     <div className="layout lb-layout">
+      {state.players.filter((p) => p.birthday).map((p) => <Birthday key={p.puuid} name={p.gameName} />)}
       <div className="row spread sync-row" style={{ marginTop: 8 }}>
         <span className="muted">Synchro des games : {ago(state.lastSync)}</span>
         <button className="btn ghost" disabled={busy} onClick={() => send("sync")}>{busy ? <MiniCore /> : <Icon name="sync" size={18} />}Synchro</button>
@@ -369,7 +389,7 @@ function Leaderboard({ state, send, busy }: Ctx) {
                     <div className={`orb-img ${p.profileIcon != null ? "summoner" : ""}`} style={avatar(state, p) ? { backgroundImage: `url(${avatar(state, p)})` } : undefined} />
                     <span className="orb-rank">{rank}</span>
                   </div>
-                  <b>{p.name}</b>
+                  <b>{p.name}{p.birthday && <span className="cake" title="Anniversaire"> 🎂</span>}</b>
                   <div className="score">{p.points}</div>
                   <div className="sub">{p.wins}V · {p.mvps} MVP</div>
                 </Holo>
@@ -388,7 +408,7 @@ function Leaderboard({ state, send, busy }: Ctx) {
                 <div className="hexnum">{i + 1}</div>
                 <div className="lb-ava" style={avatar(state, p) ? { backgroundImage: `url(${avatar(state, p)})` } : undefined} aria-hidden="true" />
                 <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 700, fontSize: 17 }}>{p.name}</div>
+                  <div style={{ fontWeight: 700, fontSize: 17 }}>{p.name}{p.birthday && <span className="cake" title="Anniversaire"> 🎂</span>}</div>
                   <div className="chips">
                     <span className="chip">{p.wins}/{p.games} victoires</span>
                     <span className="chip">{p.mvps} MVP</span>
@@ -435,7 +455,7 @@ function Chest({ state, me, send, busy }: Ctx) {
     if (!mine || rolling || busy) return;
     setPhase("charge");
     setHalo(Date.now());
-    const pool = state.champions.length ? state.champions : ["Ahri", "Jinx", "Ekko", "Vi", "Jayce", "Viktor"];
+    const pool = mine.pool.length ? mine.pool : state.champions.length ? state.champions : ["Ahri", "Jinx", "Ekko", "Vi", "Jayce", "Viktor"];
     let stop = false;
     let n = 0;
     const tick = () => {
@@ -454,11 +474,16 @@ function Chest({ state, me, send, busy }: Ctx) {
   };
 
   const showPortrait = !!current && phase === "idle";
+  const role = mine?.roulette?.role;
+  const roleName = (r?: string) => (r ? state.roles[r] ?? r : "");
   return (
     <Holo tilt className="crafting">
       <h3>Coffre hextech</h3>
       <p className="muted" style={{ margin: 0 }}>
-        Un champion au hasard pour ta prochaine game. Joué = +{state.points.roulettePlayed}, gagné avec = +{state.points.rouletteWin} en plus.
+        {mine?.pool.length
+          ? `Un de tes champions (${mine.pool.join(" ou ")}) et un poste au hasard pour ta prochaine game.`
+          : "Un champion au hasard pour ta prochaine game."}{" "}
+        Joué = +{state.points.roulettePlayed}, gagné avec = +{state.points.rouletteWin} en plus.
       </p>
       <button className={`chest ${phase}`} onClick={open} disabled={!mine} aria-label={current ? `Relancer le coffre (actuel : ${current})` : "Ouvrir le coffre"}>
         <Dial size={190} />
@@ -470,11 +495,12 @@ function Chest({ state, me, send, busy }: Ctx) {
         <Halo fire={halo} gold={phase === "burst"} />
       </button>
       <div className={`champ-name ${showPortrait ? "lock" : ""}`}>{current ?? "???"}</div>
+      {showPortrait && role && <div className="role-tag"><Icon name="globe" size={14} />Poste : {roleName(role)}</div>}
       <div className="muted">{!mine ? "Choisis qui tu es en haut pour ouvrir ton coffre." : current ? "Touche le coffre pour relancer." : "Touche le cristal pour ouvrir le coffre."}</div>
       {state.players.some((p) => p.roulette && p.puuid !== me) && (
         <div className="chips" style={{ justifyContent: "center" }}>
           {state.players.filter((p) => p.roulette && p.puuid !== me).map((p) => (
-            <span className="chip" key={p.puuid}>{p.gameName} : {p.roulette!.key}</span>
+            <span className="chip" key={p.puuid}>{p.gameName} : {p.roulette!.key}{p.roulette!.role ? ` ${roleName(p.roulette!.role)}` : ""}</span>
           ))}
         </div>
       )}
@@ -709,6 +735,8 @@ function Admin({ state, send, busy, setMsg }: Ctx) {
   const [confirming, setConfirming] = useState<string>();
   const [linking, setLinking] = useState<string>();
   const [altId, setAltId] = useState("");
+  const [special, setSpecial] = useState<string>();
+  const [poolText, setPoolText] = useState("");
   const [start, setStart] = useState(state.config.startTime);
   const c = state.config;
   const keyAge = c.keyUpdatedAt ? (Date.now() - c.keyUpdatedAt) / 3600_000 : undefined;
@@ -767,10 +795,28 @@ function Admin({ state, send, busy, setMsg }: Ctx) {
                 ) : (
                   <span className="row">
                     <button className="btn ghost" disabled={busy} onClick={() => { setLinking(linking === p.puuid ? undefined : p.puuid); setAltId(""); }} aria-expanded={linking === p.puuid}>+ Compte</button>
+                    <button className="btn ghost" disabled={busy} onClick={() => { setSpecial(special === p.puuid ? undefined : p.puuid); setPoolText(p.pool.join(", ")); }} aria-expanded={special === p.puuid}>Spécial</button>
                     <button className="btn ghost" disabled={busy} onClick={() => setConfirming(p.puuid)}>Retirer</button>
                   </span>
                 )}
               </div>
+              {(p.pool.length > 0 || p.birthday) && (
+                <div className="alts">
+                  {p.pool.length > 0 && <span className="alt-chip pool"><Icon name="crystal" size={14} />Champions : {p.pool.join(", ")}</span>}
+                  {p.birthday && <span className="alt-chip pool">🎂 Anniversaire</span>}
+                </div>
+              )}
+              {special === p.puuid && (
+                <div className="special">
+                  <label className="muted" htmlFor={`pool-${p.puuid}`}>Champions imposés (séparés par des virgules, vide = tous)</label>
+                  <input id={`pool-${p.puuid}`} className="field" placeholder="Veigar, Urgot" value={poolText} onChange={(e) => setPoolText(e.target.value)} />
+                  <p className="muted" style={{ margin: 0, fontSize: 13 }}>Roulette : un de ces champions et un poste au hasard. Contrats et bingo : défis sur ces champions. Thèmes : dispense tant qu&apos;un de ces champions est joué.</p>
+                  <div className="row wrap">
+                    <button className={`chip-btn ${p.birthday ? "on" : ""}`} disabled={busy} onClick={() => send("setSpecial", { puuid: p.puuid, birthday: !p.birthday })} aria-pressed={p.birthday}>🎂 Anniversaire</button>
+                    <button className="btn gold" disabled={busy} onClick={async () => { if (await send("setSpecial", { puuid: p.puuid, pool: poolText.split(",").map((x) => x.trim()) })) { setSpecial(undefined); setMsg({ ok: true, text: `Réglages de ${p.gameName} enregistrés` }); } }}>Enregistrer</button>
+                  </div>
+                </div>
+              )}
               {p.alts.length > 0 && (
                 <div className="alts">
                   {p.alts.map((a) => (
