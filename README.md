@@ -22,8 +22,9 @@ où au moins 2 joueurs de la villa sont présents.
 ## Déployer sur Vercel (gratuit, ~10 min)
 
 1. Sur [vercel.com](https://vercel.com), « Add New → Project » et importe ce dépôt GitHub. Garde les réglages par défaut.
-2. Dans le projet Vercel : **Storage → Create Database → Upstash for Redis** (offre gratuite), puis connecte-la au projet.
-   Les variables `KV_REST_API_URL` / `KV_REST_API_TOKEN` sont ajoutées toutes seules.
+2. Dans le projet Vercel : **Storage → Create Database → Neon** (Serverless Postgres, plan **Free**), puis connecte-la
+   au projet. La variable `DATABASE_URL` est ajoutée toute seule et la table est créée au premier lancement.
+   (Upstash Redis reste supporté via `KV_REST_API_URL` / `KV_REST_API_TOKEN` si tu préfères.)
 3. (Conseillé) **Settings → Environment Variables** : ajoute `ADMIN_PASSWORD` pour protéger les réglages
    (clé Riot, ajout/retrait de joueurs).
 4. Redéploie, ouvre l'URL sur ton téléphone et « Ajouter à l'écran d'accueil ».

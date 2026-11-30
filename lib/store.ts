@@ -1,16 +1,36 @@
+import { neon } from "@neondatabase/serverless";
 import { Redis } from "@upstash/redis";
 import { promises as fs } from "fs";
 import path from "path";
 
 /**
- * Tiny key/value store: Upstash Redis on Vercel (env vars added by the
- * Vercel "Upstash for Redis" integration), local JSON file otherwise.
+ * Tiny key/value store. In order of preference:
+ * 1. Neon Postgres (DATABASE_URL / POSTGRES_URL, added by the Vercel "Neon" integration, free plan)
+ * 2. Upstash Redis (KV_REST_API_URL / KV_REST_API_TOKEN)
+ * 3. Local JSON file (dev only, not durable on Vercel)
  */
+const pgUrl = process.env.DATABASE_URL ?? process.env.POSTGRES_URL;
+const sql = pgUrl ? neon(pgUrl) : undefined;
+
 const url = process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL;
 const token = process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN;
-const redis = url && token ? new Redis({ url, token }) : undefined;
+const redis = !sql && url && token ? new Redis({ url, token }) : undefined;
 
 const FILE = path.join(process.cwd(), ".data", "store.json");
+
+let tableReady: Promise<unknown> | undefined;
+function ensureTable() {
+  if (!sql) return Promise.resolve();
+  tableReady ??= sql`CREATE TABLE IF NOT EXISTS villa_kv (
+      key text PRIMARY KEY,
+      value jsonb NOT NULL,
+      expires_at timestamptz
+    )`.catch((e) => {
+    tableReady = undefined;
+    throw e;
+  });
+  return tableReady;
+}
 
 async function readFile(): Promise<Record<string, unknown>> {
   try {
@@ -20,14 +40,26 @@ async function readFile(): Promise<Record<string, unknown>> {
   }
 }
 
-export const hasPersistentStore = !!redis;
+export const hasPersistentStore = !!sql || !!redis;
 
 export async function kvGet<T>(key: string): Promise<T | undefined> {
+  if (sql) {
+    await ensureTable();
+    const rows = await sql`SELECT value FROM villa_kv WHERE key = ${key}`;
+    return (rows[0]?.value ?? undefined) as T | undefined;
+  }
   if (redis) return ((await redis.get<T>(key)) ?? undefined) as T | undefined;
   return (await readFile())[key] as T | undefined;
 }
 
 export async function kvSet<T>(key: string, value: T): Promise<void> {
+  if (sql) {
+    await ensureTable();
+    const json = JSON.stringify(value);
+    await sql`INSERT INTO villa_kv (key, value) VALUES (${key}, ${json}::jsonb)
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, expires_at = NULL`;
+    return;
+  }
   if (redis) {
     await redis.set(key, value);
     return;
@@ -40,10 +72,23 @@ export async function kvSet<T>(key: string, value: T): Promise<void> {
 
 /** Returns true if the lock was acquired. */
 export async function kvLock(key: string, seconds: number): Promise<boolean> {
-  if (!redis) return true;
-  return (await redis.set(key, "1", { nx: true, ex: seconds })) === "OK";
+  if (sql) {
+    await ensureTable();
+    const rows = await sql`INSERT INTO villa_kv (key, value, expires_at)
+      VALUES (${key}, '1'::jsonb, now() + make_interval(secs => ${seconds}))
+      ON CONFLICT (key) DO UPDATE SET expires_at = EXCLUDED.expires_at
+        WHERE villa_kv.expires_at IS NULL OR villa_kv.expires_at < now()
+      RETURNING key`;
+    return rows.length > 0;
+  }
+  if (redis) return (await redis.set(key, "1", { nx: true, ex: seconds })) === "OK";
+  return true;
 }
 
 export async function kvUnlock(key: string): Promise<void> {
+  if (sql) {
+    await sql`DELETE FROM villa_kv WHERE key = ${key}`;
+    return;
+  }
   if (redis) await redis.del(key);
 }
