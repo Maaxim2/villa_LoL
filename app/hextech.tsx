@@ -314,3 +314,143 @@ export function Icon({ name, size = 22, className }: { name: IconName; size?: nu
     </svg>
   );
 }
+
+/* ------------------------------------------------------------------ */
+/* Global animated background, in the spirit of the game client:        */
+/* energy ribbons, drifting motes, a slow rune dial and light shafts.   */
+/* ------------------------------------------------------------------ */
+
+export function ClientBackground() {
+  const ref = useRef<HTMLCanvasElement>(null);
+  useEffect(() => {
+    const cv = ref.current!;
+    const ctx = cv.getContext("2d")!;
+    const still = reduceMotion();
+    let w = 0, h = 0, dpr = 1, raf = 0, last = 0;
+    type Mote = { x: number; y: number; r: number; vy: number; vx: number; tw: number; gold: boolean };
+    let motes: Mote[] = [];
+
+    const resize = () => {
+      dpr = Math.min(2, devicePixelRatio || 1);
+      w = cv.clientWidth;
+      h = cv.clientHeight;
+      cv.width = Math.round(w * dpr);
+      cv.height = Math.round(h * dpr);
+      const n = Math.round(Math.min(110, (w * h) / 14000));
+      motes = Array.from({ length: n }, () => ({
+        x: Math.random() * w, y: Math.random() * h, r: 0.6 + Math.random() * 1.8,
+        vy: -(0.08 + Math.random() * 0.35), vx: (Math.random() - 0.5) * 0.12,
+        tw: Math.random() * Math.PI * 2, gold: Math.random() < 0.22,
+      }));
+    };
+    resize();
+    window.addEventListener("resize", resize);
+
+    const ribbons = [
+      { y: 0.3, amp: 0.07, len: 1.3, speed: 0.00011, hue: "79,240,255", lines: 7 },
+      { y: 0.62, amp: 0.09, len: 0.9, speed: -0.00008, hue: "60,140,255", lines: 6 },
+      { y: 0.85, amp: 0.05, len: 1.7, speed: 0.00014, hue: "198,63,255", lines: 4 },
+    ];
+
+    const draw = (t: number) => {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      ctx.clearRect(0, 0, w, h);
+
+      // Light shafts from the top
+      ctx.globalCompositeOperation = "lighter";
+      for (let i = 0; i < 4; i++) {
+        const x = w * (0.15 + i * 0.25) + Math.sin(t / 7000 + i * 2) * w * 0.05;
+        const g = ctx.createLinearGradient(x, 0, x + w * 0.08, h * 0.8);
+        g.addColorStop(0, "rgba(79,240,255,0.06)");
+        g.addColorStop(1, "rgba(79,240,255,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.moveTo(x - 30, 0);
+        ctx.lineTo(x + 50, 0);
+        ctx.lineTo(x + w * 0.16, h);
+        ctx.lineTo(x + w * 0.02, h);
+        ctx.closePath();
+        ctx.fill();
+      }
+
+      // Rune dial, slowly turning
+      const cx = w * (w > 1024 ? 0.68 : 0.5), cy = h * 0.42, R = Math.min(w, h) * 0.42;
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.rotate(t / 60000);
+      ctx.strokeStyle = "rgba(215,180,106,0.10)";
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.arc(0, 0, R, 0, Math.PI * 2);
+      ctx.stroke();
+      for (let i = 0; i < 72; i++) {
+        ctx.rotate(Math.PI / 36);
+        ctx.beginPath();
+        ctx.moveTo(0, -R);
+        ctx.lineTo(0, -R + (i % 6 ? 6 : 14));
+        ctx.stroke();
+      }
+      ctx.rotate(-t / 30000);
+      ctx.strokeStyle = "rgba(79,240,255,0.10)";
+      ctx.setLineDash([R * 0.5, R * 0.18]);
+      ctx.beginPath();
+      ctx.arc(0, 0, R * 0.82, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+      ctx.restore();
+
+      // Energy ribbons
+      for (const rb of ribbons) {
+        for (let l = 0; l < rb.lines; l++) {
+          ctx.beginPath();
+          const off = l / rb.lines;
+          for (let x = -20; x <= w + 20; x += 14) {
+            const p = (x / w) * Math.PI * 2 * rb.len;
+            const y = h * rb.y
+              + Math.sin(p + t * rb.speed * 10 + off * 1.6) * h * rb.amp * (0.6 + off * 0.6)
+              + Math.sin(p * 2.3 - t * rb.speed * 6 + l) * h * 0.012;
+            x < 0 ? ctx.moveTo(x, y) : ctx.lineTo(x, y);
+          }
+          ctx.strokeStyle = `rgba(${rb.hue},${0.05 + 0.07 * (1 - off)})`;
+          ctx.lineWidth = l === 0 ? 2 : 1;
+          ctx.shadowColor = `rgba(${rb.hue},0.8)`;
+          ctx.shadowBlur = l === 0 ? 12 : 0;
+          ctx.stroke();
+        }
+      }
+      ctx.shadowBlur = 0;
+
+      // Motes
+      for (const m of motes) {
+        if (!still) {
+          m.y += m.vy;
+          m.x += m.vx + Math.sin(t / 2000 + m.tw) * 0.08;
+          if (m.y < -10) { m.y = h + 10; m.x = Math.random() * w; }
+        }
+        const a = 0.25 + 0.5 * (0.5 + 0.5 * Math.sin(t / 700 + m.tw));
+        const g = ctx.createRadialGradient(m.x, m.y, 0, m.x, m.y, m.r * 4);
+        g.addColorStop(0, m.gold ? `rgba(255,231,168,${a})` : `rgba(160,250,255,${a})`);
+        g.addColorStop(1, "rgba(0,0,0,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(m.x, m.y, m.r * 4, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalCompositeOperation = "source-over";
+    };
+
+    const loop = (t: number) => {
+      raf = requestAnimationFrame(loop);
+      if (document.hidden || t - last < 33) return; // ~30 fps is plenty for ambience
+      last = t;
+      draw(t);
+    };
+    if (still) draw(0);
+    else raf = requestAnimationFrame(loop);
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener("resize", resize);
+    };
+  }, []);
+  return <canvas className="client-bg" ref={ref} aria-hidden="true" />;
+}
