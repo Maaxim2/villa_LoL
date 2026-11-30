@@ -1,0 +1,316 @@
+"use client";
+
+import { useEffect, useRef } from "react";
+
+export const reduceMotion = () =>
+  typeof window !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/* ------------------------------------------------------------------ */
+/* Hextech core: a rotating faceted crystal with runes and arcs        */
+/* ------------------------------------------------------------------ */
+
+type V3 = [number, number, number];
+const PHI = (1 + Math.sqrt(5)) / 2;
+const VERTS: V3[] = [
+  [-1, PHI, 0], [1, PHI, 0], [-1, -PHI, 0], [1, -PHI, 0],
+  [0, -1, PHI], [0, 1, PHI], [0, -1, -PHI], [0, 1, -PHI],
+  [PHI, 0, -1], [PHI, 0, 1], [-PHI, 0, -1], [-PHI, 0, 1],
+].map(([x, y, z]) => {
+  const l = Math.hypot(x, y, z);
+  return [x / l, y / l, z / l] as V3;
+});
+const FACES: [number, number, number][] = (() => {
+  const f: [number, number, number][] = [];
+  const d = (a: V3, b: V3) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+  const e = d(VERTS[0], VERTS[1]) + 0.01;
+  for (let i = 0; i < 12; i++)
+    for (let j = i + 1; j < 12; j++)
+      for (let k = j + 1; k < 12; k++)
+        if (d(VERTS[i], VERTS[j]) < e && d(VERTS[j], VERTS[k]) < e && d(VERTS[i], VERTS[k]) < e) f.push([i, j, k]);
+  return f;
+})();
+// One rune per face: small line glyphs in face-local coordinates.
+const RUNES: number[][][] = [
+  [[-0.3, 0.2, 0, -0.3, 0.3, 0.2]],
+  [[-0.3, -0.2, 0.3, -0.2], [0, -0.2, 0, 0.3]],
+  [[-0.25, 0.3, 0, -0.3, 0.25, 0.3], [-0.12, 0.05, 0.12, 0.05]],
+  [[0, -0.3, 0.28, 0, 0, 0.3, -0.28, 0, 0, -0.3]],
+  [[-0.3, 0, 0.3, 0], [0.1, -0.2, 0.3, 0, 0.1, 0.2]],
+];
+
+export type CoreMode = "idle" | "charge" | "burst";
+
+export function HexCore({ size = 140, mode = "idle", className }: { size?: number; mode?: CoreMode; className?: string }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const modeRef = useRef<CoreMode>(mode);
+  modeRef.current = mode;
+
+  useEffect(() => {
+    const cv = ref.current!;
+    const ctx = cv.getContext("2d")!;
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    cv.width = size * dpr;
+    cv.height = size * dpr;
+    ctx.scale(dpr, dpr);
+    const still = reduceMotion();
+    let raf = 0;
+    let ax = 0.5, ay = 0.3, spin = 0;
+    const c = size / 2, R = size * 0.3;
+    let arcs: { pts: [number, number][]; life: number }[] = [];
+
+    const rot = ([x, y, z]: V3): V3 => {
+      const cy = Math.cos(ay), sy = Math.sin(ay), cx = Math.cos(ax), sx = Math.sin(ax);
+      const x1 = x * cy + z * sy, z1 = -x * sy + z * cy;
+      const y1 = y * cx - z1 * sx, z2 = y * sx + z1 * cx;
+      return [x1, y1, z2];
+    };
+    const proj = ([x, y, z]: V3): [number, number] => {
+      const p = 3 / (3 - z);
+      return [c + x * R * p, c + y * R * p];
+    };
+
+    const frame = () => {
+      const m = modeRef.current;
+      const speed = m === "idle" ? 1 : m === "charge" ? 7 : 14;
+      if (!still) {
+        ay += 0.006 * speed;
+        ax += 0.0025 * speed;
+        spin += 0.01 * speed;
+      }
+      ctx.clearRect(0, 0, size, size);
+
+      // Glow behind the crystal
+      const glow = ctx.createRadialGradient(c, c, R * 0.2, c, c, R * (m === "idle" ? 1.7 : 2.1));
+      glow.addColorStop(0, m === "idle" ? "rgba(79,240,255,.55)" : "rgba(180,250,255,.85)");
+      glow.addColorStop(0.5, "rgba(40,140,255,.18)");
+      glow.addColorStop(1, "rgba(0,0,0,0)");
+      ctx.fillStyle = glow;
+      ctx.fillRect(0, 0, size, size);
+
+      // Orbit rings
+      ctx.save();
+      ctx.translate(c, c);
+      for (let i = 0; i < 2; i++) {
+        ctx.save();
+        ctx.rotate(spin * (i ? -0.6 : 0.4) + i * 1.1);
+        ctx.scale(1, 0.32);
+        ctx.beginPath();
+        ctx.arc(0, 0, R * (1.45 + i * 0.18), 0, Math.PI * 2);
+        ctx.strokeStyle = i ? "rgba(215,180,106,.45)" : "rgba(79,240,255,.55)";
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash(i ? [2, 6] : [14, 6]);
+        ctx.stroke();
+        ctx.restore();
+      }
+      ctx.restore();
+
+      // Faces, back to front
+      const rv = VERTS.map(rot);
+      const faces = FACES.map((f, idx) => {
+        const [a, b, d] = f.map((i) => rv[i]);
+        const n: V3 = [
+          (b[1] - a[1]) * (d[2] - a[2]) - (b[2] - a[2]) * (d[1] - a[1]),
+          (b[2] - a[2]) * (d[0] - a[0]) - (b[0] - a[0]) * (d[2] - a[2]),
+          (b[0] - a[0]) * (d[1] - a[1]) - (b[1] - a[1]) * (d[0] - a[0]),
+        ];
+        const cz = (a[2] + b[2] + d[2]) / 3;
+        const nl = Math.hypot(...n);
+        const facing = (n[2] / nl) * Math.sign(cz || 1);
+        return { idx, pts: [a, b, d], z: cz, facing };
+      }).sort((p, q) => p.z - q.z);
+
+      for (const f of faces) {
+        const p = f.pts.map(proj);
+        const lit = Math.max(0, f.z + 0.4);
+        ctx.beginPath();
+        ctx.moveTo(...p[0]);
+        ctx.lineTo(...p[1]);
+        ctx.lineTo(...p[2]);
+        ctx.closePath();
+        ctx.fillStyle = `rgba(${10 + lit * 30},${40 + lit * 70},${90 + lit * 90},${0.55 + lit * 0.3})`;
+        ctx.fill();
+        ctx.strokeStyle = `rgba(215,180,106,${0.25 + lit * 0.5})`;
+        ctx.lineWidth = 1;
+        ctx.stroke();
+        if (f.z > 0.15) {
+          // Rune carved in the face, glowing
+          const [o, u, v] = [p[0], p[1], p[2]];
+          const cx = (o[0] + u[0] + v[0]) / 3, cy = (o[1] + u[1] + v[1]) / 3;
+          const s = Math.hypot(u[0] - o[0], u[1] - o[1]) * 0.55;
+          ctx.save();
+          ctx.translate(cx, cy);
+          ctx.strokeStyle = `rgba(150,245,255,${Math.min(1, f.z * 1.4)})`;
+          ctx.shadowColor = "#4ff0ff";
+          ctx.shadowBlur = 6;
+          ctx.lineWidth = 1.2;
+          for (const line of RUNES[f.idx % RUNES.length]) {
+            ctx.beginPath();
+            for (let i = 0; i < line.length; i += 2) ctx.lineTo(line[i] * s, line[i + 1] * s);
+            ctx.stroke();
+          }
+          ctx.restore();
+        }
+      }
+
+      // Electric arcs
+      if (!still && Math.random() < (m === "idle" ? 0.05 : 0.45)) {
+        const a0 = Math.random() * Math.PI * 2, len = 0.8 + Math.random() * 1.4, r = R * (1.05 + Math.random() * 0.35);
+        const pts: [number, number][] = [];
+        for (let i = 0; i <= 14; i++) {
+          const a = a0 + (len * i) / 14, j = (Math.random() - 0.5) * R * 0.18;
+          pts.push([c + Math.cos(a) * (r + j), c + Math.sin(a) * (r + j) * 0.9]);
+        }
+        arcs.push({ pts, life: 1 });
+      }
+      arcs = arcs.filter((a) => (a.life -= m === "idle" ? 0.08 : 0.12) > 0);
+      for (const a of arcs) {
+        ctx.beginPath();
+        a.pts.forEach((pt, i) => (i ? ctx.lineTo(...pt) : ctx.moveTo(...pt)));
+        ctx.strokeStyle = `rgba(220,252,255,${a.life})`;
+        ctx.shadowColor = "#4ff0ff";
+        ctx.shadowBlur = 10;
+        ctx.lineWidth = 1.4;
+        ctx.stroke();
+        ctx.shadowBlur = 0;
+      }
+      if (!still) raf = requestAnimationFrame(frame);
+    };
+    frame();
+    return () => cancelAnimationFrame(raf);
+  }, [size]);
+
+  return <canvas ref={ref} className={className} style={{ width: size, height: size }} aria-hidden="true" />;
+}
+
+/* ------------------------------------------------------------------ */
+/* Dial: tick ring like the client's frames                             */
+/* ------------------------------------------------------------------ */
+
+export function Dial({ size = 220 }: { size?: number }) {
+  const ticks = Array.from({ length: 60 }, (_, i) => i);
+  return (
+    <svg className="dial" width={size} height={size} viewBox="-110 -110 220 220" aria-hidden="true">
+      <g className="dial-ticks">
+        {ticks.map((i) => (
+          <line key={i} x1="0" y1={i % 5 ? -100 : -104} x2="0" y2="-94" transform={`rotate(${i * 6})`} />
+        ))}
+      </g>
+      <circle className="dial-arc a1" r="86" pathLength="100" />
+      <circle className="dial-arc a2" r="78" pathLength="100" />
+      {[0, 90, 180, 270].map((r) => (
+        <path key={r} className="dial-mark" d="M-6 -108 L0 -100 L6 -108" transform={`rotate(${r + 45})`} />
+      ))}
+    </svg>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Loader                                                             */
+/* ------------------------------------------------------------------ */
+
+export function HexLoader({ label = "Initialisation hextech" }: { label?: string }) {
+  return (
+    <div className="loader" role="status" aria-label={label}>
+      <div className="loader-core">
+        <Dial size={230} />
+        <HexCore size={170} mode="charge" />
+      </div>
+      <div className="loader-label">{label}<span className="dots"><i>.</i><i>.</i><i>.</i></span></div>
+      <div className="loader-wave" aria-hidden="true">
+        <svg viewBox="0 0 400 40" preserveAspectRatio="none">
+          <path d="M0 20 Q50 0 100 20 T200 20 T300 20 T400 20" />
+          <path d="M0 20 Q50 34 100 20 T200 20 T300 20 T400 20" />
+        </svg>
+      </div>
+    </div>
+  );
+}
+
+/** Small inline spinner for buttons. */
+export function MiniCore() {
+  return (
+    <svg className="mini-core" viewBox="0 0 24 24" aria-hidden="true">
+      <path d="M12 2 20.5 7v10L12 22 3.5 17V7z" />
+      <path d="M12 6.5 16 9v6l-4 2.5L8 15V9z" />
+    </svg>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Halo: rings of light that expand once, re-fired by changing `fire`  */
+/* ------------------------------------------------------------------ */
+
+export function Halo({ fire, gold = false }: { fire: number | string; gold?: boolean }) {
+  if (!fire) return null;
+  return (
+    <span key={fire} className={`halo ${gold ? "gold" : ""}`} aria-hidden="true">
+      <i />
+      <i />
+      <i />
+    </span>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Energy wave (the blue ribbon from the logo plate)                   */
+/* ------------------------------------------------------------------ */
+
+export function EnergyWave() {
+  return (
+    <svg className="energy" viewBox="0 0 400 60" preserveAspectRatio="none" aria-hidden="true">
+      {[0, 1, 2, 3].map((i) => (
+        <path
+          key={i}
+          d={`M0 30 C 60 ${8 + i * 6}, 120 ${52 - i * 6}, 200 30 S 340 ${10 + i * 7}, 400 30`}
+          style={{ animationDelay: `${-i * 1.3}s`, opacity: 0.25 + i * 0.15 }}
+        />
+      ))}
+    </svg>
+  );
+}
+
+/* ------------------------------------------------------------------ */
+/* Icon set: thin, angular, hextech line work                          */
+/* ------------------------------------------------------------------ */
+
+const P: Record<string, React.ReactNode> = {
+  rank: <><path d="M4 8l4 3 4-6 4 6 4-3-2 10H6z" /><path d="M6 21h12" /><circle cx="12" cy="14" r="1.6" /></>,
+  challenge: <><path d="M5 3l8.5 8.5M3 5l2-2M10 14l-4 4M4 16l4 4" /><path d="M19 3l-8.5 8.5M21 5l-2-2M14 14l4 4M20 16l-4 4" /></>,
+  bingo: <><path d="M8 3l3.5 2v4L8 11 4.5 9V5z" /><path d="M16 3l3.5 2v4L16 11l-3.5-2V5z" /><path d="M12 11l3.5 2v4L12 19l-3.5-2v-4z" /><path d="M10.5 15l1.2 1.2 2.3-2.4" /></>,
+  games: <><path d="M12 3a9 9 0 1 0 9 9" /><path d="M12 7v5l3 2" /><path d="M17 3h4v4" /><path d="M21 3l-5 5" /></>,
+  settings: <><path d="M12 2l8.5 5v10L12 22 3.5 17V7z" /><circle cx="12" cy="12" r="3" /><path d="M12 5v2M12 17v2M6 8.5l1.7 1M16.3 14.5l1.7 1M6 15.5l1.7-1M16.3 9.5l1.7-1" /></>,
+  crystal: <><path d="M12 2l7 6-7 14L5 8z" /><path d="M5 8h14M9 8l3 14 3-14M9 8l3-6 3 6" /></>,
+  eye: <><path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12z" /><path d="M12 9l3 3-3 3-3-3z" /></>,
+  coin: <><circle cx="12" cy="12" r="8.5" /><path d="M12 6l4 6-4 6-4-6z" /><path d="M8 12h8" /></>,
+  mask: <><path d="M3 6c3 1 6 1 9-1 3 2 6 2 9 1-0.5 7-4 12-9 13-5-1-8.5-6-9-13z" /><path d="M7 11l3 1M17 11l-3 1M9.5 16c1.5 1 3.5 1 5 0" /></>,
+  boss: <><path d="M4 3l3 6M20 3l-3 6" /><path d="M7 9c0-1 2-2 5-2s5 1 5 2l1 5-3 4H9l-3-4z" /><path d="M9.5 12.5l1.5 1M14.5 12.5l-1.5 1M10 18l2 3 2-3" /></>,
+  star: <><path d="M12 2l2.6 6.5L21 9.3l-5 4.4 1.5 6.8L12 17l-5.5 3.5L8 13.7 3 9.3l6.4-.8z" /></>,
+  chain: <><circle cx="16.5" cy="16.5" r="4.5" /><path d="M13.3 13.3L10 10" /><path d="M5 4l3 1 1 3-3 1-1-3z" /><path d="M8.5 8.5l1.5 1.5" /></>,
+  sync: <><path d="M20 11a8 8 0 0 0-14.5-4.5L4 8" /><path d="M4 3v5h5" /><path d="M4 13a8 8 0 0 0 14.5 4.5L20 16" /><path d="M20 21v-5h-5" /></>,
+  key: <><circle cx="8" cy="15" r="4" /><path d="M11 12l9-9M16 7l3 3M18 5l2 2" /></>,
+  users: <><path d="M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7z" /><path d="M2.5 20c.8-3.5 3.3-5.5 6.5-5.5s5.7 2 6.5 5.5" /><path d="M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.8c1.8.8 3 2.5 3.5 5.2" /></>,
+  globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" /></>,
+  scroll: <><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7" /><path d="M6 3a2 2 0 0 0-2 2v2h4V5a2 2 0 0 0-2-2zM9 8h6M9 12h6M9 16h4" /></>,
+  bolt: <><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></>,
+};
+
+export type IconName = keyof typeof P;
+
+export function Icon({ name, size = 22, className }: { name: IconName; size?: number; className?: string }) {
+  return (
+    <svg
+      className={`ico ${className ?? ""}`}
+      width={size}
+      height={size}
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+    >
+      {P[name]}
+    </svg>
+  );
+}

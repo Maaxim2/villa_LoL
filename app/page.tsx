@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PublicState } from "@/lib/state";
+import { Dial, EnergyWave, Halo, HexCore, HexLoader, Icon, MiniCore, reduceMotion, type IconName } from "./hextech";
 
 type Tab = "lb" | "defis" | "bingo" | "games" | "admin";
 type Send = (type: string, extra?: Record<string, unknown>) => Promise<PublicState | undefined>;
@@ -38,7 +39,6 @@ const ago = (t?: number) => {
   if (s < 3600) return `il y a ${Math.round(s / 60)} min`;
   return `il y a ${Math.round(s / 3600)} h`;
 };
-const reduceMotion = () => typeof window !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /* ---------------------------------------------------------------- */
 /* Hextech pieces                                                    */
@@ -105,13 +105,7 @@ function Holo({ className = "", children, style }: { className?: string; childre
   );
 }
 
-const ICONS: Record<Tab, React.ReactNode> = {
-  lb: <path d="M7 4h10v4a5 5 0 0 1-10 0zM4 5h3v2a3 3 0 0 1-3-2zM20 5h-3v2a3 3 0 0 0 3-2zM12 13v4M8 20h8" />,
-  defis: <><path d="M12 2 20.5 7v10L12 22 3.5 17V7z" /><circle cx="12" cy="12" r="3.2" /></>,
-  bingo: <><path d="M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4z" /><path d="m14 16.5 2 2 4-4" /></>,
-  games: <path d="M6 3h9l3 3v15H6zM9 9h6M9 13h6M9 17h4" />,
-  admin: <><circle cx="12" cy="12" r="3" /><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1" /></>,
-};
+const ICONS: Record<Tab, IconName> = { lb: "rank", defis: "challenge", bingo: "bingo", games: "games", admin: "settings" };
 
 const TABS: { id: Tab; label: string }[] = [
   { id: "lb", label: "Rang" },
@@ -133,6 +127,29 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [reveal, setReveal] = useState<Match>();
   const [ready, setReady] = useState(false);
+  const [minDelay, setMinDelay] = useState(false);
+  const [offline, setOffline] = useState(false);
+
+  useEffect(() => {
+    const id = setTimeout(() => setMinDelay(true), reduceMotion() ? 0 : 1400);
+    // Halo ripple on every button press
+    const down = (e: PointerEvent) => {
+      const b = (e.target as HTMLElement).closest(".btn, .chip-btn");
+      if (!b || reduceMotion()) return;
+      const r = b.getBoundingClientRect();
+      const sp = document.createElement("span");
+      sp.className = "ripple";
+      sp.style.left = `${e.clientX - r.left}px`;
+      sp.style.top = `${e.clientY - r.top}px`;
+      b.appendChild(sp);
+      setTimeout(() => sp.remove(), 700);
+    };
+    document.addEventListener("pointerdown", down);
+    return () => {
+      clearTimeout(id);
+      document.removeEventListener("pointerdown", down);
+    };
+  }, []);
 
   useEffect(() => {
     setMeState(ls.get("villa:me"));
@@ -165,8 +182,9 @@ export default function Home() {
   );
 
   const load = useCallback(async () => {
-    const r = await fetch(`/api/state${me ? `?me=${me}` : ""}`, { cache: "no-store" });
-    if (!r.ok) return;
+    const r = await fetch(`/api/state${me ? `?me=${me}` : ""}`, { cache: "no-store" }).catch(() => undefined);
+    setOffline(!r?.ok);
+    if (!r?.ok) return;
     const s: PublicState = await r.json();
     setState(s);
     checkNewGame(s);
@@ -227,10 +245,11 @@ export default function Home() {
           )}
         </header>
 
-        {!ctx && <p className="muted" style={{ paddingTop: 40, textAlign: "center" }}>Chargement des cristaux…</p>}
+
 
         {ctx && (
-          <>
+          <div className="view" key={tab}>
+            <span className="scan" aria-hidden="true" />
             {ctx.state.lastSyncError && <div className="err">⚠ {ctx.state.lastSyncError}</div>}
             {ctx.state.players.length === 0 && tab !== "admin" && (
               <Holo className="gold">
@@ -244,7 +263,7 @@ export default function Home() {
             {tab === "bingo" && <Bingo {...ctx} />}
             {tab === "games" && <Games {...ctx} />}
             {tab === "admin" && <Admin {...ctx} />}
-          </>
+          </div>
         )}
 
         {msg && <div className={`toast ${msg.ok ? "ok" : "err"}`} role="status">{msg.text}</div>}
@@ -253,14 +272,14 @@ export default function Home() {
       <nav className="tabs">
         {TABS.map((t) => (
           <button key={t.id} className={tab === t.id ? "active" : ""} onClick={() => go(t.id)} aria-current={tab === t.id ? "page" : undefined}>
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
-              {ICONS[t.id]}
-            </svg>
+            <Icon name={ICONS[t.id]} />
+            {tab === t.id && <Halo fire={t.id} />}
             {t.label}
           </button>
         ))}
       </nav>
 
+      {(!state || !minDelay) && <HexLoader label={offline ? "Serveur injoignable, nouvel essai" : undefined} />}
       {reveal && state && <Reveal match={reveal} state={state} me={me} onClose={() => setReveal(undefined)} />}
     </>
   );
@@ -272,6 +291,15 @@ interface Ctx {
   send: Send;
   busy: boolean;
   setMsg: (m: { ok: boolean; text: string }) => void;
+}
+
+function Title({ icon, children }: { icon: IconName; children: React.ReactNode }) {
+  return (
+    <h2>
+      <span className="t-ico"><Icon name={icon} size={18} /></span>
+      {children}
+    </h2>
+  );
 }
 
 const name = (s: PublicState, puuid?: string) => s.players.find((p) => p.puuid === puuid)?.gameName ?? "?";
@@ -288,8 +316,9 @@ function Reveal({ match, state, me, onClose }: { match: Match; state: PublicStat
         aria-hidden="true"
         style={{ position: "absolute", inset: 0, backgroundImage: `url(${splash(mine.champion)})`, backgroundSize: "cover", backgroundPosition: "center 20%", opacity: 0.22, maskImage: "linear-gradient(180deg,#000 10%,transparent 70%)", WebkitMaskImage: "linear-gradient(180deg,#000 10%,transparent 70%)" }}
       />
-      <div className="burst" />
+      <Halo fire={match.id} gold={mine.win} />
       <div className="panel" onClick={(e) => e.stopPropagation()}>
+        <div className="reveal-core"><HexCore size={120} mode="charge" /></div>
         <div className="muted">{name(state, mine.puuid)} · {mine.champion} · <span className="kda">{mine.k}/{mine.d}/{mine.a}</span></div>
         <div className={`verdict ${mine.win ? "v" : "d"}`}>{mine.win ? "VICTOIRE" : "DÉFAITE"}</div>
         {match.mvp && (
@@ -321,21 +350,28 @@ function Leaderboard({ state, send, busy }: Ctx) {
   const podium = [lb[1], lb[0], lb[2]].filter(Boolean);
   return (
     <>
+      <EnergyWave />
       <div className="row spread" style={{ marginTop: 8 }}>
         <span className="muted">Synchro des games : {ago(state.lastSync)}</span>
-        <button className="btn ghost" disabled={busy} onClick={() => send("sync")}>{busy ? "…" : "Synchro"}</button>
+        <button className="btn ghost" disabled={busy} onClick={() => send("sync")}>{busy ? <MiniCore /> : <Icon name="sync" size={18} />}Synchro</button>
       </div>
 
       {lb.length > 0 && (
         <>
-          <h2>Podium</h2>
+          <Title icon="rank">Podium</Title>
           <div className="podium">
             {podium.map((p) => {
-              const first = p === lb[0];
+              const rank = lb.indexOf(p) + 1;
               return (
-                <Holo key={p.puuid} className={`pod ${first ? "first gold" : ""}`}>
-                  {p.lastChampion && <div className="portrait" style={{ backgroundImage: `url(${loading(p.lastChampion)})` }} />}
-                  <div className="hexnum">{lb.indexOf(p) + 1}</div>
+                <Holo key={p.puuid} className={`pod ${rank === 1 ? "first gold" : ""}`}>
+                  <div className="orb">
+                    <svg className="orb-rings" viewBox="-50 -50 100 100" aria-hidden="true">
+                      <circle r="46" pathLength="100" className="r1" />
+                      <circle r="41" pathLength="100" className="r2" />
+                    </svg>
+                    <div className="orb-img" style={p.lastChampion ? { backgroundImage: `url(${loading(p.lastChampion)})` } : undefined} />
+                    <span className="orb-rank">{rank}</span>
+                  </div>
                   <b>{p.name}</b>
                   <div className="score">{p.points}</div>
                   <div className="sub">{p.wins}V · {p.mvps} MVP</div>
@@ -348,7 +384,7 @@ function Leaderboard({ state, send, busy }: Ctx) {
 
       {lb.length > 0 && (
         <>
-          <h2>Classement</h2>
+          <Title icon="rank">Classement</Title>
           <Holo>
             {lb.map((p, i) => (
               <div className="lb-row" key={p.puuid}>
@@ -369,7 +405,7 @@ function Leaderboard({ state, send, busy }: Ctx) {
         </>
       )}
 
-      <h2>Derniers points</h2>
+      <Title icon="bolt">Derniers points</Title>
       <Holo>
         {state.ledger.length === 0 && <p className="muted" style={{ margin: 0 }}>Les points apparaîtront après vos premières games.</p>}
         {state.ledger.slice(0, 15).map((e, i) => (
@@ -389,13 +425,16 @@ function Leaderboard({ state, send, busy }: Ctx) {
 
 function Chest({ state, me, send, busy }: Ctx) {
   const mine = state.players.find((p) => p.puuid === me);
-  const [rolling, setRolling] = useState(false);
+  const [phase, setPhase] = useState<"idle" | "charge" | "burst">("idle");
   const [shown, setShown] = useState<string>();
+  const [halo, setHalo] = useState(0);
+  const rolling = phase !== "idle";
   const current = rolling ? shown : mine?.roulette?.key;
 
   const open = async () => {
     if (!mine || rolling || busy) return;
-    setRolling(true);
+    setPhase("charge");
+    setHalo(Date.now());
     const pool = state.champions.length ? state.champions : ["Ahri", "Jinx", "Ekko", "Vi", "Jayce", "Viktor"];
     let stop = false;
     let n = 0;
@@ -403,29 +442,35 @@ function Chest({ state, me, send, busy }: Ctx) {
       if (stop) return;
       setShown(pool[Math.floor(Math.random() * pool.length)]);
       n++;
-      setTimeout(tick, Math.min(260, 45 + n * 6));
+      setTimeout(tick, Math.min(240, 50 + n * 6));
     };
     if (!reduceMotion()) tick();
-    const [res] = await Promise.all([send("roulette"), new Promise((r) => setTimeout(r, reduceMotion() ? 0 : 1800))]);
+    const [res] = await Promise.all([send("roulette"), new Promise((r) => setTimeout(r, reduceMotion() ? 0 : 2000))]);
     stop = true;
     setShown(res?.players.find((p) => p.puuid === me)?.roulette?.key);
-    setRolling(false);
+    setPhase("burst");
+    setHalo(Date.now() + 1);
+    setTimeout(() => setPhase("idle"), reduceMotion() ? 0 : 650);
   };
 
+  const showPortrait = !!current && phase === "idle";
   return (
     <Holo className="crafting">
       <h3>Coffre hextech</h3>
       <p className="muted" style={{ margin: 0 }}>
         Un champion au hasard pour ta prochaine game. Joué = +{state.points.roulettePlayed}, gagné avec = +{state.points.rouletteWin} en plus.
       </p>
-      <button className={`chest ${rolling ? "rolling" : current ? "locked" : ""}`} onClick={open} disabled={!mine} aria-label={current ? `Relancer le coffre (actuel : ${current})` : "Ouvrir le coffre"}>
-        <div className="ring" />
-        <div className="ring r2" />
-        <div className="core" />
-        {current && <div className="portrait" style={{ backgroundImage: `url(${icon(state.ddVersion, current)})` }} />}
+      <button className={`chest ${phase}`} onClick={open} disabled={!mine} aria-label={current ? `Relancer le coffre (actuel : ${current})` : "Ouvrir le coffre"}>
+        <Dial size={190} />
+        {showPortrait ? (
+          <div className="chest-portrait materialize" style={{ backgroundImage: `url(${loading(current!)})` }} />
+        ) : (
+          <HexCore size={150} mode={phase} />
+        )}
+        <Halo fire={halo} gold={phase === "burst"} />
       </button>
-      <div className={`champ-name ${current && !rolling ? "lock" : ""}`}>{current ?? "???"}</div>
-      <div className="muted">{!mine ? "Choisis qui tu es en haut pour ouvrir ton coffre." : current ? "Touche le coffre pour relancer." : "Touche le coffre pour l'ouvrir."}</div>
+      <div className={`champ-name ${showPortrait ? "lock" : ""}`}>{current ?? "???"}</div>
+      <div className="muted">{!mine ? "Choisis qui tu es en haut pour ouvrir ton coffre." : current ? "Touche le coffre pour relancer." : "Touche le cristal pour ouvrir le coffre."}</div>
       {state.players.some((p) => p.roulette && p.puuid !== me) && (
         <div className="chips" style={{ justifyContent: "center" }}>
           {state.players.filter((p) => p.roulette && p.puuid !== me).map((p) => (
@@ -455,7 +500,7 @@ function Defis(ctx: Ctx) {
 
   return (
     <>
-      <h2>Boss du week-end</h2>
+      <Title icon="boss">Boss du week-end</Title>
       <Holo>
         <p className="muted" style={{ marginTop: 0 }}>Objectifs collectifs, toutes vos games confondues.</p>
         <div className="stack">
@@ -470,10 +515,10 @@ function Defis(ctx: Ctx) {
 
       {!mine && <div className="err">Choisis qui tu es en haut à droite pour tes défis perso.</div>}
 
-      <h2>Roulette</h2>
+      <Title icon="crystal">Roulette</Title>
       <Chest {...ctx} />
 
-      <h2>Contrat secret</h2>
+      <Title icon="eye">Contrat secret</Title>
       <Holo>
         <p className="muted" style={{ marginTop: 0 }}>Un objectif caché pour ta prochaine game, révélé à tous à la fin. Réussi = +{P.contract}.</p>
         {mine?.contract ? (
@@ -495,7 +540,7 @@ function Defis(ctx: Ctx) {
         )}
       </Holo>
 
-      <h2>Pari de la prochaine game</h2>
+      <Title icon="coin">Pari de la prochaine game</Title>
       <Holo>
         {state.bet ? (
           <>
@@ -527,7 +572,7 @@ function Defis(ctx: Ctx) {
         )}
       </Holo>
 
-      <h2>Thème de la prochaine game</h2>
+      <Title icon="mask">Thème de la prochaine game</Title>
       <Holo>
         {state.theme ? (
           <>
@@ -546,7 +591,7 @@ function Defis(ctx: Ctx) {
         )}
       </Holo>
 
-      <h2>MVP et Boulet</h2>
+      <Title icon="star">MVP et Boulet</Title>
       <Holo>
         <p className="muted" style={{ margin: 0 }}>
           Calculés à chaque game jouée à 2 ou plus (KDA, part des dégâts, vision, victoire). Le MVP prend +{P.mvp}, le Boulet
@@ -568,7 +613,7 @@ function Bingo({ state, me }: Ctx) {
   const P = state.points;
   return (
     <>
-      <h2>Bingo</h2>
+      <Title icon="bingo">Bingo</Title>
       <p className="muted" style={{ marginTop: -4 }}>
         Les cases se cochent toutes seules après chaque game. Case +{P.bingoCell}, ligne +{P.bingoLine}, carton plein +{P.bingoFull}.
       </p>
@@ -599,7 +644,7 @@ function Bingo({ state, me }: Ctx) {
 function Games({ state }: Ctx) {
   return (
     <>
-      <h2>Games du week-end</h2>
+      <Title icon="games">Games du week-end</Title>
       {state.matches.length === 0 && <Holo><span className="muted">Aucune game depuis le début du week-end.</span></Holo>}
       <div className="stack">
         {state.matches.map((m) => (
@@ -646,7 +691,7 @@ function Admin({ state, send, busy, setMsg }: Ctx) {
 
   return (
     <>
-      <h2>Réglages</h2>
+      <Title icon="settings">Réglages</Title>
       <div className="stack">
         {!c.persistent && (
           <div className="err">
