@@ -49,3 +49,9 @@ export function lookup(champs: ChampInfo[]) {
   const map = new Map(champs.map((c) => [c.id.toLowerCase(), c]));
   return (c: string) => map.get(c.toLowerCase());
 }
+
+/** Version + champion ids, for the client (portraits and roulette animation). */
+export async function ddArgs(): Promise<[string, string[]]> {
+  const { version, champs } = await getChampions();
+  return [version, champs.map((c) => c.id)];
+}

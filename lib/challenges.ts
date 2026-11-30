@@ -219,6 +219,7 @@ export function totals(state: State) {
         wins: games.filter((m) => m.tracked.find((t) => t.puuid === pl.puuid)?.win).length,
         mvps: state.matches.filter((m) => m.mvp === pl.puuid).length,
         boulets: state.matches.filter((m) => m.boulet === pl.puuid).length,
+        lastChampion: games[0]?.tracked.find((t) => t.puuid === pl.puuid)?.champion,
       };
     })
     .sort((a, b) => b.points - a.points);

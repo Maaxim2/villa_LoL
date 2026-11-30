@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { CONTRACTS, THEMES, newBingo, pick } from "@/lib/challenges";
-import { getChampions } from "@/lib/ddragon";
+import { getChampions, ddArgs } from "@/lib/ddragon";
 import { getAccount, RiotError } from "@/lib/riot";
 import { loadState, publicView, riotKey, saveState } from "@/lib/state";
 import { syncAll } from "@/lib/sync";
@@ -26,7 +26,7 @@ export async function POST(req: NextRequest) {
 
   if (type === "sync") {
     const state = await syncAll(true);
-    return NextResponse.json(publicView(state, me, (await getChampions()).version));
+    return NextResponse.json(publicView(state, me, ...(await ddArgs())));
   }
 
   const state = await loadState();
@@ -116,5 +116,5 @@ export async function POST(req: NextRequest) {
   }
 
   await saveState(state);
-  return NextResponse.json(publicView(state, me, (await getChampions()).version));
+  return NextResponse.json(publicView(state, me, ...(await ddArgs())));
 }

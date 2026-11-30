@@ -35,7 +35,7 @@ export function riotKey(s: State) {
 }
 
 /** What the phones receive: no API key, and only *your* secret contract. */
-export function publicView(s: State, me?: string, ddVersion = "15.1.1") {
+export function publicView(s: State, me?: string, ddVersion = "15.1.1", champions: string[] = []) {
   const key = riotKey(s);
   return {
     config: {
@@ -73,6 +73,7 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1") {
     betCategories: Object.entries(BET_LABELS).map(([key, label]) => ({ key, label })),
     points: POINTS,
     ddVersion,
+    champions,
   };
 }
 
