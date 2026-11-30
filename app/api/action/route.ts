@@ -9,7 +9,7 @@ import type { BetCategory, Regional } from "@/lib/types";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const ADMIN = new Set(["setKey", "addPlayer", "removePlayer", "setConfig", "newBingo"]);
+const ADMIN = new Set(["setKey", "addPlayer", "removePlayer", "addAccount", "removeAccount", "setConfig", "newBingo"]);
 const BET_CATS: BetCategory[] = ["kills", "deaths", "damage", "vision", "cs"];
 
 function fail(message: string, status = 400) {
@@ -31,6 +31,7 @@ export async function POST(req: NextRequest) {
 
   const state = await loadState();
   const player = state.players.find((p) => p.puuid === me);
+  const known = (puuid: string) => state.players.some((p) => p.puuid === puuid || p.alts?.some((a) => a.puuid === puuid));
   const needMe = () => {
     if (!player) throw new Error("Choisis d'abord qui tu es (en haut de l'écran)");
     return player;
@@ -58,8 +59,25 @@ export async function POST(req: NextRequest) {
         const key = riotKey(state);
         if (!key) return fail("Ajoute d'abord la clé Riot");
         const acc = await getAccount(state.config.regional, gameName, tagLine, key);
-        if (state.players.some((p) => p.puuid === acc.puuid)) return fail("Ce joueur est déjà inscrit");
+        if (known(acc.puuid)) return fail("Ce compte est déjà inscrit");
         state.players.push({ puuid: acc.puuid, gameName: acc.gameName, tagLine: acc.tagLine, bingo: newBingo() });
+        break;
+      }
+      case "addAccount": {
+        const owner = state.players.find((p) => p.puuid === body.puuid);
+        if (!owner) return fail("Joueur inconnu");
+        const [gameName, tagLine] = String(body.riotId ?? "").split("#").map((s) => s.trim());
+        if (!gameName || !tagLine) return fail("Format attendu : Pseudo#TAG");
+        const key = riotKey(state);
+        if (!key) return fail("Ajoute d'abord la clé Riot");
+        const acc = await getAccount(state.config.regional, gameName, tagLine, key);
+        if (known(acc.puuid)) return fail("Ce compte est déjà inscrit");
+        owner.alts = [...(owner.alts ?? []), { puuid: acc.puuid, gameName: acc.gameName, tagLine: acc.tagLine }];
+        break;
+      }
+      case "removeAccount": {
+        const owner = state.players.find((p) => p.puuid === body.puuid);
+        if (owner) owner.alts = (owner.alts ?? []).filter((a) => a.puuid !== body.alt);
         break;
       }
       case "removePlayer": {

@@ -50,6 +50,7 @@ export function summarize(raw: any): MatchSummary {
     mode: info.gameMode,
     participants: info.participants.map((p: any) => ({
       puuid: p.puuid,
+      profileIcon: p.profileIcon,
       name: p.riotIdGameName ?? p.summonerName ?? "",
       champion: p.championName,
       teamId: p.teamId,
@@ -91,4 +92,18 @@ export function summarize(raw: any): MatchSummary {
 
 export async function getMatch(regional: Regional, id: string, key: string) {
   return summarize(await riot<any>(regional, `/lol/match/v5/matches/${id}`, key));
+}
+
+const PLATFORM: Record<Regional, string> = { europe: "euw1", americas: "na1", asia: "kr", sea: "oc1" };
+
+/** Summoner profile icon id. `platform` comes from a match id prefix (e.g. EUW1_123 -> euw1). */
+export async function getProfileIcon(regional: Regional, puuid: string, key: string, platform?: string): Promise<number | undefined> {
+  const host = (platform ?? PLATFORM[regional]).toLowerCase();
+  const res = await fetch(`https://${host}.api.riotgames.com/lol/summoner/v4/summoners/by-puuid/${puuid}`, {
+    headers: { "X-Riot-Token": key },
+    cache: "no-store",
+  });
+  if (!res.ok) return undefined;
+  const j = (await res.json()) as { profileIconId?: number };
+  return j.profileIconId;
 }

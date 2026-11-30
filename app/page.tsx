@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PublicState } from "@/lib/state";
 import { HexDateTime, HexSelect } from "./controls";
-import { ClientBackground, Dial, EnergyWave, Halo, HexCore, HexLoader, Icon, MiniCore, reduceMotion, type IconName } from "./hextech";
+import { ClientBackground, Dial, Halo, HexCore, HexLoader, Icon, MiniCore, reduceMotion, type IconName } from "./hextech";
 
 type Tab = "lb" | "defis" | "bingo" | "games" | "admin";
 type Send = (type: string, extra?: Record<string, unknown>) => Promise<PublicState | undefined>;
@@ -31,6 +31,10 @@ const ls = {
 const DD = "https://ddragon.leagueoflegends.com/cdn";
 const icon = (v: string, c: string) => `${DD}/${v}/img/champion/${c}.png`;
 const loading = (c: string) => `${DD}/img/champion/loading/${c}_0.jpg`;
+const profileIcon = (v: string, id: number) => `${DD}/${v}/img/profileicon/${id}.png`;
+/** Summoner icon, or the last champion played as a fallback. */
+const avatar = (s: { ddVersion: string }, p: { profileIcon?: number; lastChampion?: string }) =>
+  p.profileIcon != null ? profileIcon(s.ddVersion, p.profileIcon) : p.lastChampion ? loading(p.lastChampion) : undefined;
 const splash = (c: string) => `${DD}/img/champion/splash/${c}_0.jpg`;
 
 const ago = (t?: number) => {
@@ -202,7 +206,7 @@ export default function Home() {
       <ClientBackground />
       <div className="app">
         <header className="top">
-          <div className="brand"><i />VILLA LOL</div>
+          <div className="brand"><HexCore size={46} className="brand-core" />VILLA LOL</div>
           <div className="page-title">
             <span className="t-ico"><Icon name={ICONS[tab]} size={20} /></span>
             <div>
@@ -344,7 +348,6 @@ function Leaderboard({ state, send, busy }: Ctx) {
   const podium = [lb[1], lb[0], lb[2]].filter(Boolean);
   return (
     <div className="layout lb-layout">
-      <EnergyWave />
       <div className="row spread sync-row" style={{ marginTop: 8 }}>
         <span className="muted">Synchro des games : {ago(state.lastSync)}</span>
         <button className="btn ghost" disabled={busy} onClick={() => send("sync")}>{busy ? <MiniCore /> : <Icon name="sync" size={18} />}Synchro</button>
@@ -363,7 +366,7 @@ function Leaderboard({ state, send, busy }: Ctx) {
                       <circle r="46" pathLength="100" className="r1" />
                       <circle r="41" pathLength="100" className="r2" />
                     </svg>
-                    <div className="orb-img" style={p.lastChampion ? { backgroundImage: `url(${loading(p.lastChampion)})` } : undefined} />
+                    <div className={`orb-img ${p.profileIcon != null ? "summoner" : ""}`} style={avatar(state, p) ? { backgroundImage: `url(${avatar(state, p)})` } : undefined} />
                     <span className="orb-rank">{rank}</span>
                   </div>
                   <b>{p.name}</b>
@@ -383,6 +386,7 @@ function Leaderboard({ state, send, busy }: Ctx) {
             {lb.map((p, i) => (
               <div className="lb-row" key={p.puuid}>
                 <div className="hexnum">{i + 1}</div>
+                <div className="lb-ava" style={avatar(state, p) ? { backgroundImage: `url(${avatar(state, p)})` } : undefined} aria-hidden="true" />
                 <div style={{ minWidth: 0 }}>
                   <div style={{ fontWeight: 700, fontSize: 17 }}>{p.name}</div>
                   <div className="chips">
@@ -703,6 +707,8 @@ function Admin({ state, send, busy, setMsg }: Ctx) {
   const [riotId, setRiotId] = useState("");
   const [pwd, setPwd] = useState(ls.get("villa:admin") ?? "");
   const [confirming, setConfirming] = useState<string>();
+  const [linking, setLinking] = useState<string>();
+  const [altId, setAltId] = useState("");
   const [start, setStart] = useState(state.config.startTime);
   const c = state.config;
   const keyAge = c.keyUpdatedAt ? (Date.now() - c.keyUpdatedAt) / 3600_000 : undefined;
@@ -747,18 +753,44 @@ function Admin({ state, send, busy, setMsg }: Ctx) {
         <Holo>
           <h3>Invocateurs ({state.players.length}/5)</h3>
           {state.players.map((p) => (
-            <div key={p.puuid} className="row spread" style={{ padding: "6px 0" }}>
-              <span>{p.gameName}<span className="muted">#{p.tagLine}</span></span>
-              {confirming === p.puuid ? (
-                <span className="row">
-                  <button className="btn gold" disabled={busy} onClick={() => { setConfirming(undefined); send("removePlayer", { puuid: p.puuid }); }}>Confirmer</button>
-                  <button className="btn ghost" onClick={() => setConfirming(undefined)}>Non</button>
+            <div key={p.puuid} className="player-adm">
+              <div className="row spread">
+                <span className="row" style={{ gap: 10, minWidth: 0 }}>
+                  <span className="lb-ava sm" style={p.profileIcon != null ? { backgroundImage: `url(${profileIcon(state.ddVersion, p.profileIcon)})` } : undefined} aria-hidden="true" />
+                  <span>{p.gameName}<span className="muted">#{p.tagLine}</span></span>
                 </span>
-              ) : (
-                <button className="btn ghost" disabled={busy} onClick={() => setConfirming(p.puuid)}>Retirer</button>
+                {confirming === p.puuid ? (
+                  <span className="row">
+                    <button className="btn gold" disabled={busy} onClick={() => { setConfirming(undefined); send("removePlayer", { puuid: p.puuid }); }}>Confirmer</button>
+                    <button className="btn ghost" onClick={() => setConfirming(undefined)}>Non</button>
+                  </span>
+                ) : (
+                  <span className="row">
+                    <button className="btn ghost" disabled={busy} onClick={() => { setLinking(linking === p.puuid ? undefined : p.puuid); setAltId(""); }} aria-expanded={linking === p.puuid}>+ Compte</button>
+                    <button className="btn ghost" disabled={busy} onClick={() => setConfirming(p.puuid)}>Retirer</button>
+                  </span>
+                )}
+              </div>
+              {p.alts.length > 0 && (
+                <div className="alts">
+                  {p.alts.map((a) => (
+                    <span key={a.puuid} className="alt-chip">
+                      <Icon name="chain" size={14} />
+                      {a.gameName}<span className="muted">#{a.tagLine}</span>
+                      <button aria-label={`Délier ${a.gameName}`} disabled={busy} onClick={() => send("removeAccount", { puuid: p.puuid, alt: a.puuid })}>×</button>
+                    </span>
+                  ))}
+                </div>
+              )}
+              {linking === p.puuid && (
+                <div className="row" style={{ marginTop: 8 }}>
+                  <input className="field" placeholder="AutreCompte#EUW" value={altId} onChange={(e) => setAltId(e.target.value)} aria-label={`Autre compte de ${p.gameName}`} autoFocus />
+                  <button className="btn gold" disabled={busy || !altId} onClick={async () => { if (await send("addAccount", { puuid: p.puuid, riotId: altId })) { setAltId(""); setLinking(undefined); setMsg({ ok: true, text: `Compte lié à ${p.gameName}` }); } }}>Lier</button>
+                </div>
               )}
             </div>
           ))}
+          <p className="muted" style={{ margin: "6px 0 0", fontSize: 13 }}>« + Compte » lie un autre compte Riot à un joueur : ses games comptent pour ce joueur.</p>
           <div className="row" style={{ marginTop: 8 }}>
             <input id="riot-id" className="field" placeholder="Pseudo#EUW" value={riotId} onChange={(e) => setRiotId(e.target.value)} aria-label="Riot ID" />
             <button className="btn gold" disabled={busy || !riotId} onClick={async () => { if (await send("addPlayer", { riotId })) { setRiotId(""); setMsg({ ok: true, text: "Invocateur ajouté" }); } }}>Ajouter</button>
