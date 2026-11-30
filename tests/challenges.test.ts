@@ -1,0 +1,131 @@
+import { describe, expect, it } from "vitest";
+import { bingoScore, processMatch, totals, POINTS } from "../lib/challenges";
+import { defaultState } from "../lib/state";
+import type { ChampInfo, MatchSummary, PartSummary, State } from "../lib/types";
+
+const base: PartSummary = {
+  puuid: "", name: "", champion: "Garen", teamId: 100, win: true, kills: 3, deaths: 3, assists: 3,
+  cs: 150, gold: 10000, damage: 15000, damageTaken: 20000, heal: 0, vision: 20, wardsKilled: 0,
+  pinks: 1, firstBlood: false, doubles: 0, triples: 0, quadras: 0, pentas: 0, turrets: 0, dragons: 0,
+  barons: 0, ccTime: 10, soloKills: 0, steals: 0, killParticipation: 0.4, position: "TOP",
+};
+const part = (o: Partial<PartSummary>): PartSummary => ({ ...base, ...o });
+
+const champs: ChampInfo[] = [
+  { id: "Teemo", name: "Teemo", tags: ["Marksman"], range: 500 },
+  { id: "Veigar", name: "Veigar", tags: ["Mage"], range: 525 },
+  { id: "Garen", name: "Garen", tags: ["Fighter"], range: 175 },
+];
+const info = (c: string) => champs.find((x) => x.id.toLowerCase() === c.toLowerCase());
+
+function setup(): State {
+  const s = defaultState();
+  s.config.startTime = 1000;
+  s.players = ["a", "b", "c"].map((p) => ({ puuid: p, gameName: p.toUpperCase(), tagLine: "EUW", bingo: [] }));
+  return s;
+}
+
+function match(id: string, parts: PartSummary[], start = 5000): MatchSummary {
+  return {
+    id, start, duration: 30 * 60, queueId: 400, mode: "CLASSIC", participants: parts,
+    teams: [
+      { teamId: 100, win: parts.find((p) => p.teamId === 100)?.win ?? false, barons: 1, dragons: 3, kills: 20 },
+      { teamId: 200, win: !(parts.find((p) => p.teamId === 100)?.win ?? false), barons: 0, dragons: 1, kills: 10 },
+    ],
+  };
+}
+
+const pts = (s: State, p: string) => totals(s).find((t) => t.puuid === p)!.points;
+
+describe("processMatch", () => {
+  it("awards win, MVP and assigns boulet + gage", () => {
+    const s = setup();
+    processMatch(s, match("m1", [
+      part({ puuid: "a", kills: 12, deaths: 1, damage: 30000 }),
+      part({ puuid: "b", kills: 0, deaths: 9, damage: 5000 }),
+      part({ puuid: "x", teamId: 200, win: false }),
+    ]), info, () => 0);
+    expect(s.matches[0].mvp).toBe("a");
+    expect(s.matches[0].boulet).toBe("b");
+    expect(s.matches[0].gage).toBeTruthy();
+    expect(pts(s, "a")).toBe(POINTS.win + POINTS.mvp);
+    expect(pts(s, "b")).toBe(POINTS.win);
+    expect(s.boss.wins).toBe(1);
+    expect(s.boss.barons).toBe(1);
+  });
+
+  it("ignores games before start, remakes and duplicates", () => {
+    const s = setup();
+    processMatch(s, match("old", [part({ puuid: "a" })], 10), info);
+    const remake = match("rmk", [part({ puuid: "a" })]);
+    remake.duration = 200;
+    processMatch(s, remake, info);
+    const m = match("m1", [part({ puuid: "a" })]);
+    processMatch(s, m, info);
+    processMatch(s, m, info);
+    expect(s.matches).toHaveLength(1);
+    expect(pts(s, "a")).toBe(POINTS.win);
+  });
+
+  it("resolves roulette and secret contract", () => {
+    const s = setup();
+    s.players[0].roulette = { key: "Teemo", createdAt: 4000 };
+    s.players[0].contract = { key: "survivor", createdAt: 4000 };
+    s.players[1].roulette = { key: "Veigar", createdAt: 4000 };
+    processMatch(s, match("m1", [
+      part({ puuid: "a", champion: "Teemo", deaths: 1 }),
+      part({ puuid: "b", champion: "Garen", win: true }),
+    ]), info);
+    expect(s.players[0].roulette).toBeUndefined();
+    expect(s.players[0].contract).toBeUndefined();
+    expect(s.players[1].roulette).toBeUndefined();
+    const aLabels = s.ledger.filter((e) => e.puuid === "a").map((e) => e.label);
+    expect(aLabels.some((l) => l.startsWith("Roulette : Teemo joué"))).toBe(true);
+    expect(aLabels.some((l) => l.startsWith("Roulette : victoire"))).toBe(true);
+    expect(aLabels.some((l) => l.startsWith("Contrat"))).toBe(true);
+    expect(s.ledger.some((e) => e.puuid === "b" && e.label.startsWith("Roulette"))).toBe(false);
+  });
+
+  it("does not resolve challenges created after the game started", () => {
+    const s = setup();
+    s.players[0].roulette = { key: "Teemo", createdAt: 9999 };
+    processMatch(s, match("m1", [part({ puuid: "a", champion: "Teemo" })]), info);
+    expect(s.players[0].roulette).toBeDefined();
+  });
+
+  it("resolves bets and themes for group games only", () => {
+    const s = setup();
+    s.bet = { id: "1", category: "kills", createdAt: 0, predictions: { a: "b", b: "a", c: "b" } };
+    s.theme = { key: "yordles", createdAt: 0 };
+    // Solo game: nothing resolved
+    processMatch(s, match("solo", [part({ puuid: "a" })]), info);
+    expect(s.bet).toBeDefined();
+    processMatch(s, match("m2", [
+      part({ puuid: "a", champion: "Teemo", kills: 2 }),
+      part({ puuid: "b", champion: "Veigar", kills: 8 }),
+    ]), info);
+    expect(s.bet).toBeUndefined();
+    expect(s.theme).toBeUndefined();
+    const betWinners = s.ledger.filter((e) => e.label.startsWith("Pari")).map((e) => e.puuid).sort();
+    expect(betWinners).toEqual(["a", "c"]);
+    expect(s.ledger.filter((e) => e.label.startsWith("Thème")).map((e) => e.puuid).sort()).toEqual(["a", "b"]);
+  });
+
+  it("fails a theme when one player breaks it", () => {
+    const s = setup();
+    s.theme = { key: "yordles", createdAt: 0 };
+    processMatch(s, match("m", [part({ puuid: "a", champion: "Teemo" }), part({ puuid: "b", champion: "Garen" })]), info);
+    expect(s.ledger.some((e) => e.label.startsWith("Thème"))).toBe(false);
+    expect(s.matches[0].notes.some((n) => n.includes("pas respecté"))).toBe(true);
+  });
+
+  it("ticks bingo cells and scores lines", () => {
+    const s = setup();
+    s.players[0].bingo = ["deathless", "kills10", "win", "firstBlood", ...Array(12).fill("baron")].map((key) => ({ key }));
+    processMatch(s, match("m", [part({ puuid: "a", deaths: 0, kills: 11, firstBlood: true })]), info);
+    const b = bingoScore(s.players[0].bingo);
+    expect(b.count).toBe(4);
+    expect(b.lines).toBe(1);
+    expect(b.points).toBe(4 * POINTS.bingoCell + POINTS.bingoLine);
+  });
+});

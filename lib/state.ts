@@ -1,0 +1,80 @@
+import { bingoScore, totals, CONTRACTS, THEMES, BINGO, BET_LABELS, POINTS } from "./challenges";
+import { kvGet, kvSet, hasPersistentStore } from "./store";
+import type { State } from "./types";
+
+const KEY = "villa:state";
+
+export function defaultState(): State {
+  return {
+    config: {
+      regional: "europe",
+      startTime: Date.now(),
+      boss: { wins: 30, barons: 10, dragons: 25, pentas: 1, kills: 300 },
+    },
+    players: [],
+    processed: [],
+    matches: [],
+    ledger: [],
+    boss: { wins: 0, barons: 0, dragons: 0, pentas: 0, kills: 0 },
+  };
+}
+
+export async function loadState(): Promise<State> {
+  return (await kvGet<State>(KEY)) ?? defaultState();
+}
+
+export async function saveState(s: State) {
+  // Keep the blob small: the full match list is only needed for the feed.
+  s.processed = s.processed.slice(-500);
+  s.matches = s.matches.slice(0, 200);
+  await kvSet(KEY, s);
+}
+
+export function riotKey(s: State) {
+  return s.config.riotKey || process.env.RIOT_API_KEY || "";
+}
+
+/** What the phones receive: no API key, and only *your* secret contract. */
+export function publicView(s: State, me?: string, ddVersion = "15.1.1", champions: string[] = []) {
+  const key = riotKey(s);
+  return {
+    config: {
+      regional: s.config.regional,
+      startTime: s.config.startTime,
+      boss: s.config.boss,
+      hasKey: !!key,
+      keyFromEnv: !s.config.riotKey && !!process.env.RIOT_API_KEY,
+      keyUpdatedAt: s.config.keyUpdatedAt,
+      adminProtected: !!process.env.ADMIN_PASSWORD,
+      persistent: hasPersistentStore,
+    },
+    players: s.players.map((p) => ({
+      puuid: p.puuid,
+      gameName: p.gameName,
+      tagLine: p.tagLine,
+      bingo: p.bingo.map((c) => ({ key: c.key, label: BINGO[c.key]?.label ?? c.key, done: !!c.doneMatch })),
+      bingoScore: bingoScore(p.bingo),
+      roulette: p.roulette,
+      hasContract: !!p.contract,
+      contract:
+        p.contract && p.puuid === me
+          ? { ...p.contract, label: CONTRACTS[p.contract.key]?.label }
+          : undefined,
+    })),
+    bet: s.bet && { ...s.bet, label: BET_LABELS[s.bet.category] },
+    theme: s.theme && { ...s.theme, label: THEMES[s.theme.key]?.label },
+    matches: s.matches.slice(0, 50),
+    ledger: s.ledger.slice(-100).reverse(),
+    boss: s.boss,
+    leaderboard: totals(s),
+    lastSync: s.lastSync,
+    lastSyncError: s.lastSyncError,
+    themes: Object.entries(THEMES).map(([key, t]) => ({ key, label: t.label })),
+    betCategories: Object.entries(BET_LABELS).map(([key, label]) => ({ key, label })),
+    points: POINTS,
+    ddVersion,
+    champions,
+  };
+}
+
+export type PublicState = ReturnType<typeof publicView>;
