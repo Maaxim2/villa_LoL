@@ -517,3 +517,27 @@ input.field, select.field, select.me { border-radius: 4px; }
   .admin-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
   .admin-grid > .err { grid-column: 1 / -1; }
 }
+
+/* ---------- Typography: Orbitron (titles, numbers) + Exo 2 (text) ---------- */
+:root {
+  --f-title: "Orbitron", "Eurostile", "Exo 2", system-ui, sans-serif;
+  --f-ui: "Exo 2", "Titillium Web", system-ui, sans-serif;
+}
+body { font-size: 15px; }
+.brand { letter-spacing: 0.16em; font-size: 14px; font-weight: 800; }
+h2 { font-size: 13px; letter-spacing: 0.12em; font-weight: 700; }
+h3 { font-size: 14px; letter-spacing: 0.06em; font-weight: 700; }
+.pod .score, .pts, .lb-row .hexnum, .orb-rank, .bingo-who b { font-family: var(--f-title); font-weight: 800; letter-spacing: 0.02em; }
+.pod .score { font-size: 26px; }
+.pts { font-size: 21px; }
+.champ-name { font-size: 22px; letter-spacing: 0.08em; font-weight: 800; }
+.reveal .verdict { font-size: clamp(30px, 10vw, 48px); letter-spacing: 0.1em; font-weight: 900; }
+.loader-label { letter-spacing: 0.2em; font-size: 12px; }
+nav.tabs button { font-family: var(--f-ui); }
+.btn { font-family: var(--f-title); font-size: 12px; letter-spacing: 0.1em; }
+@media (min-width: 1024px) {
+  .page-title b { font-size: 22px; letter-spacing: 0.06em; }
+  .pod .score { font-size: 34px; }
+  .chest-blk .champ-name { font-size: 30px; }
+  nav.tabs button { font-size: 14px; letter-spacing: 0.08em; }
+}
