@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PublicState } from "@/lib/state";
-import { Dial, EnergyWave, Halo, HexCore, HexLoader, Icon, MiniCore, reduceMotion, type IconName } from "./hextech";
+import { ClientBackground, Dial, EnergyWave, Halo, HexCore, HexLoader, Icon, MiniCore, reduceMotion, type IconName } from "./hextech";
 
 type Tab = "lb" | "defis" | "bingo" | "games" | "admin";
 type Send = (type: string, extra?: Record<string, unknown>) => Promise<PublicState | undefined>;
@@ -44,48 +44,8 @@ const ago = (t?: number) => {
 /* Hextech pieces                                                    */
 /* ---------------------------------------------------------------- */
 
-function HexBackground() {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    const cv = ref.current!;
-    const ctx = cv.getContext("2d")!;
-    const still = reduceMotion();
-    let raf = 0;
-    const t0 = performance.now();
-    const draw = (t: number) => {
-      const w = cv.clientWidth, h = cv.clientHeight, dpr = devicePixelRatio || 1;
-      if (cv.width !== Math.round(w * dpr) || cv.height !== Math.round(h * dpr)) {
-        cv.width = Math.round(w * dpr);
-        cv.height = Math.round(h * dpr);
-      }
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      ctx.clearRect(0, 0, w, h);
-      const s = 22, hw = Math.sqrt(3) * s;
-      for (let row = -1; row * s * 1.5 < h + s; row++) {
-        for (let col = -1; col * hw < w + hw; col++) {
-          const cx = col * hw + (row % 2 ? hw / 2 : 0), cy = row * s * 1.5;
-          const pulse = still ? 0.3 : (Math.sin((t - t0) / 1100 + cx / 70 + cy / 110) + 1) / 2;
-          ctx.beginPath();
-          for (let i = 0; i < 6; i++) {
-            const a = (Math.PI / 3) * i + Math.PI / 6;
-            ctx.lineTo(cx + s * 0.92 * Math.cos(a), cy + s * 0.92 * Math.sin(a));
-          }
-          ctx.closePath();
-          ctx.strokeStyle = `rgba(79,240,255,${0.04 + pulse * 0.14})`;
-          ctx.lineWidth = 1;
-          ctx.stroke();
-        }
-      }
-      if (!still) raf = requestAnimationFrame(draw);
-    };
-    raf = requestAnimationFrame(draw);
-    return () => cancelAnimationFrame(raf);
-  }, []);
-  return <canvas className="hexbg" ref={ref} aria-hidden="true" />;
-}
-
 /** Glass card with a holographic sheen that follows the finger. */
-function Holo({ className = "", children, style }: { className?: string; children: React.ReactNode; style?: React.CSSProperties }) {
+function Holo({ className = "", children, style, tilt = false }: { className?: string; children: React.ReactNode; style?: React.CSSProperties; tilt?: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   const move = (e: React.PointerEvent) => {
     const el = ref.current!;
@@ -99,7 +59,14 @@ function Holo({ className = "", children, style }: { className?: string; childre
     if (ref.current) ref.current.style.transform = "";
   };
   return (
-    <div ref={ref} className={`holo ${className}`} style={style} onPointerMove={move} onPointerLeave={leave} onPointerUp={leave}>
+    <div
+      ref={ref}
+      className={`holo ${tilt ? "tilt" : "static"} ${className}`}
+      style={style}
+      onPointerMove={tilt ? move : undefined}
+      onPointerLeave={tilt ? leave : undefined}
+      onPointerUp={tilt ? leave : undefined}
+    >
       {children}
     </div>
   );
@@ -231,7 +198,7 @@ export default function Home() {
 
   return (
     <>
-      <HexBackground />
+      <ClientBackground />
       <div className="app">
         <header className="top">
           <div className="brand"><i />VILLA LOL</div>
@@ -256,7 +223,6 @@ export default function Home() {
 
         {ctx && (
           <div className="view" key={tab}>
-            <span className="scan" aria-hidden="true" />
             {ctx.state.lastSyncError && <div className="err">⚠ {ctx.state.lastSyncError}</div>}
             {ctx.state.players.length === 0 && tab !== "admin" && (
               <Holo className="gold">
@@ -347,7 +313,7 @@ function Reveal({ match, state, me, onClose }: { match: Match; state: PublicStat
         <div className="muted">{name(state, mine.puuid)} · {mine.champion} · <span className="kda">{mine.k}/{mine.d}/{mine.a}</span></div>
         <div className={`verdict ${mine.win ? "v" : "d"}`}>{mine.win ? "VICTOIRE" : "DÉFAITE"}</div>
         {match.mvp && (
-          <Holo className="gold">
+          <Holo tilt className="gold">
             <div className="muted">MVP de la game</div>
             <div style={{ fontFamily: "var(--f-title)", fontWeight: 900, fontSize: 22, color: "var(--gold-hi)" }}>{name(state, match.mvp)}</div>
           </Holo>
@@ -388,7 +354,7 @@ function Leaderboard({ state, send, busy }: Ctx) {
             {podium.map((p) => {
               const rank = lb.indexOf(p) + 1;
               return (
-                <Holo key={p.puuid} className={`pod ${rank === 1 ? "first gold" : ""}`}>
+                <Holo tilt key={p.puuid} className={`pod ${rank === 1 ? "first gold" : ""}`}>
                   <div className="orb">
                     <svg className="orb-rings" viewBox="-50 -50 100 100" aria-hidden="true">
                       <circle r="46" pathLength="100" className="r1" />
@@ -482,7 +448,7 @@ function Chest({ state, me, send, busy }: Ctx) {
 
   const showPortrait = !!current && phase === "idle";
   return (
-    <Holo className="crafting">
+    <Holo tilt className="crafting">
       <h3>Coffre hextech</h3>
       <p className="muted" style={{ margin: 0 }}>
         Un champion au hasard pour ta prochaine game. Joué = +{state.points.roulettePlayed}, gagné avec = +{state.points.rouletteWin} en plus.

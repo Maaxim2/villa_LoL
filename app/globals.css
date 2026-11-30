@@ -541,3 +541,24 @@ nav.tabs button { font-family: var(--f-ui); }
   .chest-blk .champ-name { font-size: 30px; }
   nav.tabs button { font-size: 14px; letter-spacing: 0.08em; }
 }
+
+/* ---------- global client-style background, calmer views ---------- */
+canvas.hexbg { display: none; }
+canvas.client-bg { position: fixed; inset: 0; width: 100vw; height: 100dvh; z-index: 0; pointer-events: none; }
+body { background: radial-gradient(90% 70% at 65% 35%, #0e2a40 0%, #071521 45%, #04090f 100%) fixed; }
+.view { animation: viewin 0.35s ease-out both; }
+@keyframes viewin { from { opacity: 0; transform: translateY(8px); } }
+
+/* only some cards follow the pointer; the rest stay still */
+.holo.static { transition: none; }
+.holo.static::after { opacity: 0.18; }
+.holo.tilt { cursor: default; }
+
+@media (min-width: 1024px) {
+  .app > header.top, .app > .view { max-width: none; }
+}
+@media (min-width: 1600px) {
+  .defis-layout { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "chest boss contract" "chest bet theme" "mvp mvp mvp"; }
+  .lb-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
+  .admin-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
