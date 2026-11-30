@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PublicState } from "@/lib/state";
+import { HexDateTime, HexSelect } from "./controls";
 import { ClientBackground, Dial, EnergyWave, Halo, HexCore, HexLoader, Icon, MiniCore, reduceMotion, type IconName } from "./hextech";
 
 type Tab = "lb" | "defis" | "bingo" | "games" | "admin";
@@ -210,12 +211,14 @@ export default function Home() {
             </div>
           </div>
           {state && state.players.length > 0 && (
-            <select className="me" value={me ?? ""} onChange={(e) => setMe(e.target.value)} aria-label="Qui es-tu ?">
-              <option value="">Qui es-tu ?</option>
-              {state.players.map((p) => (
-                <option key={p.puuid} value={p.puuid}>{p.gameName}</option>
-              ))}
-            </select>
+            <HexSelect
+              variant="me"
+              label="Qui es-tu ?"
+              placeholder="Qui es-tu ?"
+              value={me ?? ""}
+              onChange={setMe}
+              options={state.players.map((p) => ({ value: p.puuid, label: p.gameName, hint: `#${p.tagLine}` }))}
+            />
           )}
         </header>
 
@@ -563,10 +566,8 @@ function Defis(ctx: Ctx) {
           </>
         ) : (
           <div className="row">
-            <select className="field" value={cat} onChange={(e) => setCat(e.target.value)} aria-label="Type de pari">
-              <option value="">Au hasard</option>
-              {state.betCategories.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}
-            </select>
+            <HexSelect label="Type de pari" value={cat} onChange={setCat}
+              options={[{ value: "", label: "Au hasard" }, ...state.betCategories.map((c) => ({ value: c.key, label: c.label }))]} />
             <button className="btn" disabled={busy} onClick={() => send("newBet", { category: cat })}>Lancer</button>
           </div>
         )}
@@ -584,10 +585,8 @@ function Defis(ctx: Ctx) {
           </>
         ) : (
           <div className="row">
-            <select className="field" value={theme} onChange={(e) => setTheme(e.target.value)} aria-label="Thème">
-              <option value="">Au hasard</option>
-              {state.themes.map((t) => <option key={t.key} value={t.key}>{t.label}</option>)}
-            </select>
+            <HexSelect label="Thème" value={theme} onChange={setTheme}
+              options={[{ value: "", label: "Au hasard" }, ...state.themes.map((t) => ({ value: t.key, label: t.label }))]} />
             <button className="btn" disabled={busy} onClick={() => send("theme", { key: theme })}>Imposer</button>
           </div>
         )}
@@ -623,9 +622,10 @@ function Bingo({ state, me }: Ctx) {
       <p className="muted" style={{ marginTop: -4 }}>
         Les cases se cochent toutes seules après chaque game. Case +{P.bingoCell}, ligne +{P.bingoLine}, carton plein +{P.bingoFull}.
       </p>
-      <select className="field" value={who ?? ""} onChange={(e) => setWho(e.target.value)} style={{ marginBottom: 12 }} aria-label="Grille de">
-        {state.players.map((x) => <option key={x.puuid} value={x.puuid}>{x.gameName}</option>)}
-      </select>
+      <div className="bingo-pick">
+        <HexSelect label="Grille de" value={who ?? ""} onChange={setWho}
+          options={state.players.map((x) => ({ value: x.puuid, label: x.gameName }))} />
+      </div>
       {p && (
         <Holo>
           <div className="grid4">
@@ -703,8 +703,7 @@ function Admin({ state, send, busy, setMsg }: Ctx) {
   const [riotId, setRiotId] = useState("");
   const [pwd, setPwd] = useState(ls.get("villa:admin") ?? "");
   const [confirming, setConfirming] = useState<string>();
-  const toLocal = (t: number) => new Date(t - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 16);
-  const [start, setStart] = useState(toLocal(state.config.startTime));
+  const [start, setStart] = useState(state.config.startTime);
   const c = state.config;
   const keyAge = c.keyUpdatedAt ? (Date.now() - c.keyUpdatedAt) / 3600_000 : undefined;
 
@@ -769,16 +768,17 @@ function Admin({ state, send, busy, setMsg }: Ctx) {
         <Holo>
           <h3>Serveur et début du week-end</h3>
           <label className="muted" htmlFor="region">Région Riot</label>
-          <select id="region" className="field" value={c.regional} onChange={(e) => send("setConfig", { regional: e.target.value })}>
-            <option value="europe">Europe (EUW, EUNE, TR, RU)</option>
-            <option value="americas">Amériques (NA, BR, LAN, LAS)</option>
-            <option value="asia">Asie (KR, JP)</option>
-            <option value="sea">SEA / Océanie</option>
-          </select>
+          <HexSelect id="region" label="Région Riot" value={c.regional} onChange={(v) => send("setConfig", { regional: v })}
+            options={[
+              { value: "europe", label: "Europe", hint: "EUW, EUNE, TR, RU" },
+              { value: "americas", label: "Amériques", hint: "NA, BR, LAN, LAS" },
+              { value: "asia", label: "Asie", hint: "KR, JP" },
+              { value: "sea", label: "SEA / Océanie" },
+            ]} />
           <label className="muted" htmlFor="start" style={{ display: "block", marginTop: 10 }}>Seules les games après cette date comptent</label>
           <div className="row">
-            <input id="start" className="field" type="datetime-local" value={start} onChange={(e) => setStart(e.target.value)} />
-            <button className="btn" disabled={busy} onClick={() => send("setConfig", { startTime: new Date(start).getTime() })}>OK</button>
+            <HexDateTime id="start" label="Début du week-end" value={start} onChange={setStart} />
+            <button className="btn" disabled={busy} onClick={() => send("setConfig", { startTime: start })}>OK</button>
           </div>
         </Holo>
 
