@@ -1,4 +1,4 @@
-import { bingoScore, totals, CONTRACTS, THEMES, BINGO, BET_LABELS, POINTS } from "./challenges";
+import { bingoScore, totals, contractDef, bingoDef, THEMES, BET_LABELS, POINTS, ROLES } from "./challenges";
 import { kvGet, kvSet, hasPersistentStore } from "./store";
 import type { State } from "./types";
 
@@ -54,13 +54,15 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
       tagLine: p.tagLine,
       alts: p.alts ?? [],
       profileIcon: p.profileIcon,
-      bingo: p.bingo.map((c) => ({ key: c.key, label: BINGO[c.key]?.label ?? c.key, done: !!c.doneMatch })),
+      pool: p.pool ?? [],
+      birthday: !!p.birthday,
+      bingo: p.bingo.map((c) => ({ key: c.key, label: bingoDef(c.key)?.label ?? c.key, done: !!c.doneMatch })),
       bingoScore: bingoScore(p.bingo),
       roulette: p.roulette,
       hasContract: !!p.contract,
       contract:
         p.contract && p.puuid === me
-          ? { ...p.contract, label: CONTRACTS[p.contract.key]?.label }
+          ? { ...p.contract, label: contractDef(p.contract.key)?.label }
           : undefined,
     })),
     bet: s.bet && { ...s.bet, label: BET_LABELS[s.bet.category] },
@@ -74,6 +76,7 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
     themes: Object.entries(THEMES).map(([key, t]) => ({ key, label: t.label })),
     betCategories: Object.entries(BET_LABELS).map(([key, label]) => ({ key, label })),
     points: POINTS,
+    roles: ROLES,
     ddVersion,
     champions,
   };

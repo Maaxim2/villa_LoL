@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bingoScore, processMatch, totals, POINTS } from "../lib/challenges";
+import { bingoDef, bingoScore, contractDef, newBingo, poolContracts, processMatch, rouletteDraw, totals, POINTS } from "../lib/challenges";
 import { defaultState } from "../lib/state";
 import type { ChampInfo, MatchSummary, PartSummary, State } from "../lib/types";
 
@@ -140,5 +140,47 @@ describe("processMatch", () => {
     expect(b.count).toBe(4);
     expect(b.lines).toBe(1);
     expect(b.points).toBe(4 * POINTS.bingoCell + POINTS.bingoLine);
+  });
+});
+
+describe("fixed champion pool", () => {
+  const pool = ["Veigar", "Urgot"];
+
+  it("draws roulette, contracts and bingo only from the pool", () => {
+    for (let i = 0; i < 20; i++) {
+      const r = rouletteDraw(["Teemo", "Garen"], pool);
+      expect(pool).toContain(r.key);
+      expect(r.role).toBeTruthy();
+    }
+    expect(poolContracts(pool).every((c) => /^(Veigar|Urgot) : /.test(c.label))).toBe(true);
+    const grid = newBingo(Math.random, pool);
+    expect(grid).toHaveLength(16);
+    expect(grid.every((c) => /^(Veigar|Urgot) : /.test(bingoDef(c.key)!.label))).toBe(true);
+  });
+
+  it("checks champion and role for the pool roulette, and champion for contracts", () => {
+    const s = setup();
+    s.players[0].pool = pool;
+    s.players[0].roulette = { key: "Urgot", role: "TOP", createdAt: 0 };
+    s.players[0].contract = { key: "sig:Urgot:towers", createdAt: 0 };
+    processMatch(s, match("p1", [part({ puuid: "a", champion: "Urgot", position: "TOP", turrets: 2 })]), info);
+    expect(pts(s, "a")).toBe(POINTS.win + POINTS.roulettePlayed + POINTS.rouletteWin + POINTS.contract);
+
+    s.players[0].roulette = { key: "Urgot", role: "TOP", createdAt: 0 };
+    s.players[0].contract = { key: "sig:Veigar:nuke", createdAt: 0 };
+    processMatch(s, match("p2", [part({ puuid: "a", champion: "Urgot", position: "MIDDLE", damage: 40000 })]), info);
+    expect(pts(s, "a")).toBe(2 * POINTS.win + POINTS.roulettePlayed + POINTS.rouletteWin + POINTS.contract);
+    expect(contractDef("sig:Veigar:nuke")!.label).toContain("Veigar");
+  });
+
+  it("exempts pool players from themes when they play one of their champions", () => {
+    const s = setup();
+    s.players[0].pool = pool;
+    s.theme = { key: "mages", createdAt: 0 };
+    processMatch(s, match("t1", [
+      part({ puuid: "a", champion: "Urgot" }),
+      part({ puuid: "b", champion: "Veigar" }),
+    ]), info, () => 0);
+    expect(s.matches[0].notes.some((n) => n.includes("✅"))).toBe(true);
   });
 });

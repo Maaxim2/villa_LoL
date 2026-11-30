@@ -696,3 +696,30 @@ body { background: radial-gradient(90% 70% at 65% 35%, #0e2a40 0%, #071521 45%, 
 .player-adm > .row.spread > .row:last-child { margin-left: auto; }
 .player-adm .btn { min-height: 38px; padding: 6px 12px; font-size: 12px; }
 @media (max-width: 1023px) { .lb-row { grid-template-columns: 36px 40px 1fr auto; gap: 10px; } .lb-row .lb-ava { width: 40px; height: 40px; } }
+
+/* ---------- fixed champion pool & birthday ---------- */
+.role-tag {
+  display: inline-flex; align-items: center; gap: 6px; margin: 2px auto 4px; padding: 4px 12px; border-radius: 999px;
+  border: 1px solid rgba(79, 240, 255, 0.45); color: var(--cyan); font-family: var(--f-title); font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase;
+  background: rgba(79, 240, 255, 0.08); box-shadow: 0 0 14px -4px var(--cyan);
+}
+.alt-chip.pool { padding-right: 10px; border-color: rgba(79, 240, 255, 0.4); background: rgba(79, 240, 255, 0.07); color: var(--text); }
+.alt-chip.pool svg { color: var(--cyan); }
+.special { display: grid; gap: 8px; margin-top: 10px; padding: 12px; border: 1px dashed rgba(215, 180, 106, 0.4); border-radius: 4px; background: rgba(215, 180, 106, 0.04); }
+.cake { font-size: 0.85em; }
+.bday-blk { grid-column: 1 / -1; }
+.bday { overflow: hidden; }
+.bday-row { display: flex; align-items: center; gap: 16px; cursor: pointer; position: relative; z-index: 1; }
+.bday-row b { font-family: var(--f-title); color: var(--gold-hi); letter-spacing: 0.08em; text-transform: uppercase; font-size: 16px; text-shadow: 0 0 14px rgba(215, 180, 106, 0.6); }
+.bday-cake { position: relative; font-size: 38px; line-height: 1; filter: drop-shadow(0 0 10px rgba(215, 180, 106, 0.7)); animation: cakefloat 3s ease-in-out infinite; }
+@keyframes cakefloat { 50% { transform: translateY(-4px) rotate(-4deg); } }
+.confetti { position: absolute; inset: 0; pointer-events: none; }
+.confetti i {
+  position: absolute; top: -10px; left: calc(var(--i) * 7.3% + 2%); width: 6px; height: 10px; border-radius: 1px; opacity: 0.85;
+  background: var(--gold-hi); animation: confetti calc(3.5s + var(--i) * 0.23s) linear infinite; animation-delay: calc(var(--i) * -0.41s);
+}
+.confetti i:nth-child(3n) { background: var(--cyan); }
+.confetti i:nth-child(4n) { background: var(--zaun); width: 5px; height: 5px; border-radius: 50%; }
+@keyframes confetti { to { transform: translateY(140px) rotate(540deg); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .confetti, .bday-cake { animation: none; } .confetti { display: none; } }
+@media (min-width: 1024px) { .lb-layout .bday-blk { grid-area: wave; } }

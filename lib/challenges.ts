@@ -90,6 +90,77 @@ export const CONTRACTS: Record<string, { label: string; test: Test }> = {
   ccKing: { label: "Infliger 30s de contrôle", test: (p) => p.ccTime >= 30 },
 };
 
+/* ------------------------------------------------------------------ */
+/* Champion-specific challenges, for players with a fixed pool          */
+/* ------------------------------------------------------------------ */
+
+export const ROLES: Record<string, string> = { TOP: "Top", JUNGLE: "Jungle", MIDDLE: "Mid", BOTTOM: "ADC", UTILITY: "Support" };
+
+type Def = { key: string; label: string; test: Test };
+const topOfTeam = (f: (x: PartSummary) => number): Test => (p, m) => teammates(p, m).every((t) => f(t) <= f(p));
+
+/** Signature challenges (harder, used for secret contracts and bingo). */
+const SIGNATURE: Record<string, Def[]> = {
+  veigar: [
+    { key: "cage", label: "La cage ! 25s de contrôle infligé", test: (p) => p.ccTime >= 25 },
+    { key: "evil", label: "Top dégâts de la game", test: (p, m) => m.participants.every((t) => t.damage <= p.damage) },
+    { key: "stacks", label: "12 kills ou plus", test: (p) => p.kills >= 12 },
+    { key: "burst", label: "Faire un solo kill", test: (p) => p.soloKills >= 1 },
+    { key: "tiny", label: "Gagner en mourant 3 fois max", test: (p) => p.win && p.deaths <= 3 },
+    { key: "nuke", label: "30k dégâts aux champions", test: (p) => p.damage >= 30000 },
+  ],
+  urgot: [
+    { key: "exec", label: "Deux solo kills (exécution !)", test: (p) => p.soloKills >= 2 },
+    { key: "wall", label: "Encaisser 35k dégâts", test: (p) => p.damageTaken >= 35000 },
+    { key: "towers", label: "Détruire 2 tours", test: (p) => p.turrets >= 2 },
+    { key: "carry", label: "Top dégâts de ton équipe", test: topOfTeam((x) => x.damage) },
+    { key: "reaper", label: "8 kills ou plus", test: (p) => p.kills >= 8 },
+    { key: "fear", label: "Infliger 30s de contrôle", test: (p) => p.ccTime >= 30 },
+  ],
+};
+const SIGNATURE_DEFAULT: Def[] = [
+  { key: "carry", label: "Top dégâts de ton équipe", test: topOfTeam((x) => x.damage) },
+  { key: "solo", label: "Faire un solo kill", test: (p) => p.soloKills >= 1 },
+  { key: "kills", label: "10 kills ou plus", test: (p) => p.kills >= 10 },
+  { key: "clean", label: "Gagner en mourant 3 fois max", test: (p) => p.win && p.deaths <= 3 },
+];
+/** Easier per-champion cells to fill a bingo grid. */
+const CHAMP_CELLS: Def[] = [
+  { key: "win", label: "Gagner", test: (p) => p.win },
+  { key: "deathless", label: "0 mort", test: (p) => p.deaths === 0 },
+  { key: "kills10", label: "10 kills ou +", test: (p) => p.kills >= 10 },
+  { key: "kda5", label: "KDA 5 ou +", test: (p) => (p.kills + p.assists) / Math.max(1, p.deaths) >= 5 },
+  { key: "double", label: "Double kill", test: (p) => p.doubles > 0 },
+  { key: "triple", label: "Triple kill", test: (p) => p.triples > 0 },
+  { key: "fb", label: "First blood", test: (p) => p.firstBlood },
+  { key: "assists10", label: "10 assists ou +", test: (p) => p.assists >= 10 },
+  { key: "cs150", label: "150 CS ou +", test: (p) => p.cs >= 150 },
+  { key: "kp60", label: "60% de participation aux kills", test: (p) => p.killParticipation >= 0.6 },
+];
+
+const sigKey = (champ: string, key: string) => `sig:${champ}:${key}`;
+const onChamp = (champ: string, d: Def): Def => ({
+  key: sigKey(champ, d.key),
+  label: `${champ} : ${d.label}`,
+  test: (p, m) => p.champion.toLowerCase() === champ.toLowerCase() && d.test(p, m),
+});
+const signatureOf = (champ: string) => SIGNATURE[champ.toLowerCase()] ?? SIGNATURE_DEFAULT;
+
+export function poolContracts(pool: string[]): Def[] {
+  return pool.flatMap((c) => signatureOf(c).map((d) => onChamp(c, d)));
+}
+function poolCells(pool: string[]): Def[] {
+  return pool.flatMap((c) => [...signatureOf(c), ...CHAMP_CELLS].map((d) => onChamp(c, d)));
+}
+function sigDef(key: string, withCells: boolean): Def | undefined {
+  const [, champ, k] = key.split(":");
+  const list = withCells ? [...signatureOf(champ), ...CHAMP_CELLS] : signatureOf(champ);
+  const d = list.find((x) => x.key === k);
+  return d && onChamp(champ, d);
+}
+export const contractDef = (key: string) => (key.startsWith("sig:") ? sigDef(key, false) : CONTRACTS[key]);
+export const bingoDef = (key: string) => (key.startsWith("sig:") ? sigDef(key, true) : BINGO[key]);
+
 export const YORDLES = [
   "Amumu", "Corki", "Gnar", "Heimerdinger", "Kennen", "Kled", "Lulu", "Poppy", "Rumble",
   "Teemo", "Tristana", "Veigar", "Vex", "Yuumi", "Ziggs", "Fizz", "Smolder",
@@ -168,10 +239,17 @@ export function shuffle<T>(arr: T[], rnd = Math.random): T[] {
 
 export const pick = <T,>(arr: T[], rnd = Math.random): T => arr[Math.floor(rnd() * arr.length)];
 
-export function newBingo(rnd = Math.random): BingoCell[] {
-  return shuffle(Object.keys(BINGO), rnd)
+export function newBingo(rnd = Math.random, pool?: string[]): BingoCell[] {
+  const keys = pool?.length ? poolCells(pool).map((d) => d.key) : Object.keys(BINGO);
+  return shuffle(keys, rnd)
     .slice(0, 16)
     .map((key) => ({ key }));
+}
+
+/** Roulette draw: any champion, or for a fixed-pool player one of theirs plus a random role. */
+export function rouletteDraw(champions: string[], pool: string[] | undefined, rnd = Math.random) {
+  if (pool?.length) return { key: pick(pool, rnd), role: pick(Object.keys(ROLES), rnd) };
+  return { key: pick(champions, rnd) };
 }
 
 const LINES: number[][] = (() => {
@@ -221,6 +299,7 @@ export function totals(state: State) {
         boulets: state.matches.filter((m) => m.boulet === pl.puuid).length,
         lastChampion: games[0]?.tracked.find((t) => t.puuid === pl.puuid)?.champion,
         profileIcon: pl.profileIcon,
+        birthday: !!pl.birthday,
         accounts: 1 + (pl.alts?.length ?? 0),
       };
     })
@@ -288,13 +367,14 @@ export function processMatch(
 
     // Bingo
     for (const cell of pl.bingo) {
-      if (!cell.doneMatch && BINGO[cell.key]?.test(p, m)) cell.doneMatch = m.id;
+      if (!cell.doneMatch && bingoDef(cell.key)?.test(p, m)) cell.doneMatch = m.id;
     }
 
     // Roulette
     if (pl.roulette && m.start >= pl.roulette.createdAt) {
-      const wanted = pl.roulette.key;
-      if (p.champion.toLowerCase() === wanted.toLowerCase()) {
+      const { role } = pl.roulette;
+      const wanted = pl.roulette.key + (role ? ` ${ROLES[role] ?? role}` : "");
+      if (p.champion.toLowerCase() === pl.roulette.key.toLowerCase() && (!role || p.position === role)) {
         add(p.puuid, POINTS.roulettePlayed, `Roulette : ${wanted} joué`);
         if (p.win) add(p.puuid, POINTS.rouletteWin, `Roulette : victoire avec ${wanted}`);
         notes.push(`🎰 ${pl.gameName} a joué ${wanted} (roulette)${p.win ? " et a gagné !" : ""}`);
@@ -306,7 +386,7 @@ export function processMatch(
 
     // Secret contract
     if (pl.contract && m.start >= pl.contract.createdAt) {
-      const c = CONTRACTS[pl.contract.key];
+      const c = contractDef(pl.contract.key);
       if (c) {
         const ok = c.test(p, m);
         if (ok) add(p.puuid, POINTS.contract, `Contrat : ${c.label}`);
@@ -344,7 +424,11 @@ export function processMatch(
     if (theme && m.start >= theme.createdAt) {
       const t = THEMES[theme.key];
       if (t) {
-        const ok = t.test(tracked.map((p) => p.champion), champInfo);
+        // Fixed-pool players are exempt: they only need to be on one of their champions.
+        const fixed = (p: PartSummary) => !!byPuuid.get(p.puuid)?.pool?.length;
+        const poolOk = tracked.filter(fixed).every((p) => byPuuid.get(p.puuid)!.pool!.some((c) => c.toLowerCase() === p.champion.toLowerCase()));
+        const others = tracked.filter((p) => !fixed(p)).map((p) => p.champion);
+        const ok = poolOk && (others.length === 0 || t.test(others, champInfo));
         if (ok) for (const p of tracked) add(p.puuid, POINTS.theme, `Thème : ${t.label}`);
         notes.push(`🎭 Thème « ${t.label} » ${ok ? "✅ respecté" : "❌ pas respecté"}`);
       }
@@ -356,6 +440,7 @@ export function processMatch(
     rec.mvp = scored[0].p.puuid;
     rec.boulet = scored[scored.length - 1].p.puuid;
     rec.gage = pick(GAGES, rnd);
+    if (byPuuid.get(rec.boulet)?.pool?.length) rec.gage = rec.gage.replace("le champion choisi", "le poste choisi");
     add(rec.mvp, POINTS.mvp, "MVP de la game");
   }
 
