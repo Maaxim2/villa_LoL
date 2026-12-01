@@ -1,7 +1,7 @@
-import { bingoScore, totals, contractDef, bingoDef, THEMES, BET_LABELS, POINTS, ROLES } from "./challenges";
+import { bingoScore, totals, contractDef, bingoDef, THEMES, BET_LABELS, POINTS, ROLES, TROPHIES } from "./challenges";
 import { kvGet, kvSet, hasPersistentStore } from "./store";
 import { lookup } from "./ddragon";
-import type { ChampInfo, State } from "./types";
+import type { ChampInfo, State, TrophyKey } from "./types";
 
 const KEY = "villa:state";
 
@@ -70,6 +70,9 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
     })),
     bet: s.bet && { ...s.bet, label: BET_LABELS[s.bet.category] },
     theme: s.theme && { ...s.theme, label: THEMES[s.theme.key]?.label },
+    draft: s.draft,
+    king: s.king,
+    trophies: trophyView(s, me),
     matches: s.matches.slice(0, 50),
     ledger: s.ledger.slice(-100).reverse(),
     boss: s.boss,
@@ -82,13 +85,46 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
       hint: t.hint,
       // Champions that fit the theme on their own, for the picker under the theme.
       champs: t.perChamp === false ? [] : byName.filter((c) => t.test([c.id], info)).map((c) => ({ id: c.id, name: c.name })),
+      groups: t.groups
+        ? Object.entries(t.groups).map(([label, ids]) => {
+            const set = new Set(ids.map((x) => x.toLowerCase()));
+            return { label, champs: byName.filter((c) => set.has(c.id.toLowerCase())).map((c) => ({ id: c.id, name: c.name })) };
+          }).filter((g) => g.champs.length > 0)
+        : undefined,
     })),
     betCategories: Object.entries(BET_LABELS).map(([key, label]) => ({ key, label })),
     points: POINTS,
     roles: ROLES,
     ddVersion,
     champions,
+    champList: byName.map((c) => ({ id: c.id, name: c.name })),
   };
+}
+
+/** Votes per trophy, with a stat reminder where the games can help. */
+function trophyView(s: State, me?: string) {
+  const name = (puuid: string) => s.players.find((p) => p.puuid === puuid)?.gameName ?? "?";
+  const sum = (f: (t: State["matches"][number]["tracked"][number]) => number) => {
+    const out = new Map<string, number>();
+    for (const m of s.matches) for (const t of m.tracked) out.set(t.puuid, (out.get(t.puuid) ?? 0) + f(t));
+    return out;
+  };
+  const top = (m: Map<string, number>, unit: string) => {
+    const best = [...m.entries()].sort((a, b) => b[1] - a[1])[0];
+    return best && best[1] > 0 ? `Stats : ${name(best[0])}, ${best[1]} ${unit}` : undefined;
+  };
+  const mvps = new Map<string, number>();
+  for (const m of s.matches) if (m.mvp) mvps.set(m.mvp, (mvps.get(m.mvp) ?? 0) + 1);
+  const stats: Partial<Record<TrophyKey, string | undefined>> = {
+    mvp: top(mvps, "MVP"),
+    feeder: top(sum((t) => t.d), "morts"),
+  };
+  return (Object.keys(TROPHIES) as TrophyKey[]).map((key) => {
+    const votes = s.trophies?.[key] ?? {};
+    const tally: Record<string, number> = {};
+    for (const target of Object.values(votes)) tally[target] = (tally[target] ?? 0) + 1;
+    return { key, label: TROPHIES[key], tally, voters: Object.keys(votes).length, mine: me ? votes[me] : undefined, stat: stats[key] };
+  });
 }
 
 export type PublicState = ReturnType<typeof publicView>;

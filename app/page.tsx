@@ -362,7 +362,7 @@ function Birthday({ name }: { name: string }) {
   );
 }
 
-function Leaderboard({ state, send, busy }: Ctx) {
+function Leaderboard({ state, send, busy, me }: Ctx) {
   const lb = state.leaderboard;
   const podium = [lb[1], lb[0], lb[2]].filter(Boolean);
   return (
@@ -423,6 +423,11 @@ function Leaderboard({ state, send, busy }: Ctx) {
         </section>
       )}
 
+      <section className="blk trophy-blk">
+        <Title icon="star">Trophées du week-end</Title>
+        <Trophies state={state} send={send} busy={busy} me={me} />
+      </section>
+
       <section className="blk ledger-blk">
       <Title icon="bolt">Derniers points</Title>
       <Holo>
@@ -436,6 +441,50 @@ function Leaderboard({ state, send, busy }: Ctx) {
       </Holo>
       </section>
     </div>
+  );
+}
+
+/** End-of-weekend awards, voted by everyone. */
+function Trophies({ state, send, busy, me }: Pick<Ctx, "state" | "send" | "busy"> & { me?: string }) {
+  const [open, setOpen] = useState<string>();
+  return (
+    <Holo>
+      <p className="muted" style={{ marginTop: 0 }}>Chacun vote pour chaque trophée, vous pouvez changer d&apos;avis jusqu&apos;à la fin. Remis dimanche soir !</p>
+      <div className="stack trophies">
+        {state.trophies.map((t) => {
+          const max = Math.max(0, ...Object.values(t.tally));
+          const leaders = Object.keys(t.tally).filter((k) => t.tally[k] === max && max > 0);
+          return (
+            <div key={t.key} className="trophy">
+              <button className="trophy-head" onClick={() => setOpen(open === t.key ? undefined : t.key)} aria-expanded={open === t.key}>
+                <span className="trophy-ico">🏆</span>
+                <span className="trophy-label">
+                  <b>{t.label}</b>
+                  <span className="muted">
+                    {leaders.length ? `${leaders.map((l) => name(state, l)).join(" et ")} (${max} vote${max > 1 ? "s" : ""})` : "Pas encore de vote"}
+                    {t.mine ? ` · ton vote : ${name(state, t.mine)}` : ""}
+                  </span>
+                </span>
+                <svg className={`hx-chev ${open === t.key ? "open" : ""}`} viewBox="0 0 16 16" width="14" height="14" aria-hidden><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
+              </button>
+              {open === t.key && (
+                <div className="trophy-body">
+                  {t.stat && <p className="muted" style={{ margin: "0 0 8px" }}>{t.stat}</p>}
+                  <div className="row wrap">
+                    {state.players.map((p) => (
+                      <button key={p.puuid} className={`chip-btn ${t.mine === p.puuid ? "on" : ""}`} disabled={!me || busy} onClick={() => send("trophyVote", { key: t.key, target: p.puuid })}>
+                        {p.gameName}{t.tally[p.puuid] ? ` · ${t.tally[p.puuid]}` : ""}
+                      </button>
+                    ))}
+                  </div>
+                  {!me && <p className="muted" style={{ marginBottom: 0 }}>Choisis qui tu es en haut pour voter.</p>}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </Holo>
   );
 }
 
@@ -521,6 +570,7 @@ function ThemeChamps({ state, themeKey, open: startOpen = false }: { state: Publ
       Dérogation : {exempt.map((p) => `${p.gameName} (${p.pool.join(" ou ")})`).join(", ")} compte comme valide.
     </p>
   );
+  if (t.groups) return <>{t.hint && <p className="muted theme-hint">{t.hint}</p>}{waiver}<RegionGroups state={state} groups={t.groups} open={startOpen} /></>;
   if (t.champs.length === 0) return <>{t.hint && <p className="muted theme-hint">{t.hint}</p>}{waiver}</>;
   const norm = (s: string) => s.normalize("NFD").replace(/[^a-z]/gi, "").toLowerCase();
   const list = q ? t.champs.filter((c) => norm(c.name).includes(norm(q))) : t.champs;
@@ -549,6 +599,133 @@ function ThemeChamps({ state, themeKey, open: startOpen = false }: { state: Publ
         </>
       )}
     </div>
+  );
+}
+
+/** Mirror compo: one collapsible portrait grid per region. */
+function RegionGroups({ state, groups, open: startOpen }: { state: PublicState; groups: { label: string; champs: { id: string; name: string }[] }[]; open: boolean }) {
+  const [open, setOpen] = useState(startOpen);
+  const [region, setRegion] = useState(groups[0]?.label ?? "");
+  const g = groups.find((x) => x.label === region);
+  return (
+    <div className="theme-champs">
+      <button className="theme-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <Icon name="globe" size={16} />
+        {groups.length} régions
+        <svg className={`hx-chev ${open ? "open" : ""}`} viewBox="0 0 16 16" width="14" height="14" aria-hidden><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
+      </button>
+      {open && (
+        <>
+          <div className="region-tabs">
+            {groups.map((x) => (
+              <button key={x.label} className={`chip-btn ${x.label === region ? "on" : ""}`} onClick={() => setRegion(x.label)}>
+                {x.label} <span className="muted">{x.champs.length}</span>
+              </button>
+            ))}
+          </div>
+          <div className="champ-grid">
+            {g?.champs.map((c) => (
+              <div key={c.id} className="champ-cell" title={c.name}>
+                <img src={icon(state.ddVersion, c.id)} alt="" loading="lazy" />
+                <span>{c.name}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
+/** Pick a champion: a fixed pool when there is one, every champion otherwise. */
+function ChampPick({ state, pool, value, onChange, label }: { state: PublicState; pool?: string[]; value: string; onChange: (v: string) => void; label: string }) {
+  const list = pool?.length ? state.champList.filter((c) => pool.includes(c.id)) : state.champList;
+  return <HexSelect label={label} value={value} onChange={onChange} placeholder="Champion" options={list.map((c) => ({ value: c.id, label: c.name }))} />;
+}
+
+function ReverseDraft({ state, me, send, busy }: Ctx) {
+  const [choice, setChoice] = useState<Record<string, string>>({});
+  const d = state.draft;
+  const P = state.points;
+  const fixed = state.players.filter((p) => p.pool.length);
+  return (
+    <Holo>
+      <p className="muted" style={{ marginTop: 0 }}>
+        Chacun choisit le champion d&apos;un autre pour sa prochaine game. Joué = +{P.draft}.
+        {fixed.length > 0 && ` Personne ne choisit pour ${fixed.map((p) => p.gameName).join(", ")}, mais ${fixed.length > 1 ? "ils choisissent" : "il choisit"} pour quelqu'un.`}
+      </p>
+      {d ? (
+        <>
+          <div className="stack">
+            {Object.entries(d.picks).map(([target, slot]) => {
+              const mineToPick = slot.by === me;
+              return (
+                <div key={target} className={`draft-row ${mineToPick ? "mine" : ""}`}>
+                  <div>
+                    <b>{name(state, target)}</b>
+                    <div className="muted">choisi par {name(state, slot.by)}{mineToPick ? " (toi)" : ""}</div>
+                  </div>
+                  {slot.champ && !mineToPick && <span className="draft-champ"><img src={icon(state.ddVersion, slot.champ)} alt="" />{state.champList.find((c) => c.id === slot.champ)?.name ?? slot.champ}</span>}
+                  {!slot.champ && !mineToPick && <span className="muted">en attente</span>}
+                  {mineToPick && (
+                    <div className="row">
+                      <ChampPick state={state} label={`Champion pour ${name(state, target)}`} value={choice[target] ?? slot.champ ?? ""} onChange={(v) => setChoice((c) => ({ ...c, [target]: v }))} />
+                      <button className="btn" disabled={busy || !(choice[target] ?? slot.champ)} onClick={() => send("draftPick", { target, champ: choice[target] ?? slot.champ })}>{slot.champ ? "Changer" : "Valider"}</button>
+                    </div>
+                  )}
+                </div>
+              );
+            })}
+          </div>
+          <button className="btn ghost" disabled={busy} onClick={() => send("cancelDraft")} style={{ marginTop: 12 }}>Annuler la draft</button>
+        </>
+      ) : (
+        <button className="btn" disabled={busy || state.players.length < 2} onClick={() => send("newDraft")}>Tirer qui choisit pour qui</button>
+      )}
+    </Holo>
+  );
+}
+
+function KingChallenge({ state, me, send, busy }: Ctx) {
+  const k = state.king;
+  const [target, setTarget] = useState("");
+  const [champ, setChamp] = useState("");
+  const P = state.points;
+  const tp = state.players.find((p) => p.puuid === target);
+  return (
+    <Holo className={k ? "gold" : ""}>
+      <p className="muted" style={{ marginTop: 0 }}>
+        Le meilleur KDA de chaque game jouée à 2 ou plus devient roi et impose un champion à un coéquipier pour la game suivante. Joué = +{P.king}.
+      </p>
+      {!k && <p style={{ margin: 0 }}>Pas encore de roi : il sera couronné après la prochaine game à plusieurs.</p>}
+      {k && (
+        <>
+          <h3 className="king-name">👑 {name(state, k.puuid)} <span className="muted">KDA {k.kda}</span></h3>
+          {k.target && k.champ ? (
+            <div className="draft-row">
+              <div><b>{name(state, k.target)}</b><div className="muted">doit jouer</div></div>
+              <span className="draft-champ"><img src={icon(state.ddVersion, k.champ)} alt="" />{state.champList.find((c) => c.id === k.champ)?.name ?? k.champ}</span>
+            </div>
+          ) : k.puuid === me ? (
+            <div className="stack">
+              <div className="row wrap">
+                {state.players.filter((p) => p.puuid !== me).map((p) => (
+                  <button key={p.puuid} className={`chip-btn ${target === p.puuid ? "on" : ""}`} onClick={() => { setTarget(p.puuid); setChamp(""); }}>{p.gameName}</button>
+                ))}
+              </div>
+              {tp && (
+                <div className="row">
+                  <ChampPick state={state} pool={tp.pool} label={`Champion imposé à ${tp.gameName}`} value={champ} onChange={setChamp} />
+                  <button className="btn" disabled={busy || !champ} onClick={() => send("kingImpose", { target, champ })}>Imposer</button>
+                </div>
+              )}
+            </div>
+          ) : (
+            <p className="muted" style={{ margin: 0 }}>Le roi choisit sa victime…</p>
+          )}
+        </>
+      )}
+    </Holo>
   );
 }
 
@@ -671,6 +848,16 @@ function Defis(ctx: Ctx) {
       </Holo>
 
       </section>
+      <section className="blk draft-blk">
+      <Title icon="users">Draft inversée</Title>
+      <ReverseDraft {...ctx} />
+      </section>
+
+      <section className="blk king-blk">
+      <Title icon="rank">Défi du roi</Title>
+      <KingChallenge {...ctx} />
+      </section>
+
       <section className="blk mvp-blk">
       <Title icon="star">MVP et Boulet</Title>
       <Holo>
