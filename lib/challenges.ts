@@ -171,11 +171,14 @@ type ThemeTest = (champs: string[], info: (c: string) => ChampInfo | undefined) 
 const allTag = (tag: string): ThemeTest => (champs, info) =>
   champs.every((c) => info(c)?.tags.includes(tag));
 
-export const THEMES: Record<string, { label: string; test: ThemeTest }> = {
+/** perChamp: false when the theme is about the whole team (any champion can fit). */
+export const THEMES: Record<string, { label: string; test: ThemeTest; perChamp?: false; hint?: string }> = {
   yordles: { label: "Que des yordles", test: (c) => c.every((x) => YORDLES.includes(x.toLowerCase())) },
   letter: {
     label: "Tous des champions qui commencent par la même lettre",
     test: (c) => new Set(c.map((x) => x[0]?.toLowerCase())).size === 1,
+    perChamp: false,
+    hint: "Tous les champions marchent : mettez-vous d'accord sur une lettre.",
   },
   mages: { label: "Que des mages", test: allTag("Mage") },
   assassins: { label: "Que des assassins", test: allTag("Assassin") },

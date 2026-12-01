@@ -51,7 +51,7 @@ export function lookup(champs: ChampInfo[]) {
 }
 
 /** Version + champion ids, for the client (portraits and roulette animation). */
-export async function ddArgs(): Promise<[string, string[]]> {
+export async function ddArgs(): Promise<[string, string[], ChampInfo[]]> {
   const { version, champs } = await getChampions();
-  return [version, champs.map((c) => c.id)];
+  return [version, champs.map((c) => c.id), champs];
 }

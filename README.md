@@ -35,7 +35,7 @@ où au moins 2 joueurs de la villa sont présents.
 2. Dans l'app, onglet **Réglages** : colle la clé, ajoute les 5 Riot IDs (`Pseudo#TAG`), choisis la région et la date
    de début du week-end.
 3. Chacun choisit « qui il est » en haut de l'écran sur son téléphone.
-4. Les games sont récupérées automatiquement (toutes les ~90 s quand quelqu'un a l'app ouverte, ou bouton « Synchro »).
+4. Les games sont récupérées quand quelqu'un appuie sur « Synchro » (pense à le faire après chaque game).
 
 ⚠️ **La clé de dev Riot expire toutes les 24 h** : il faut la régénérer chaque jour (30 secondes) et la recoller
 dans les réglages. Une clé peut aussi être mise en variable d'environnement `RIOT_API_KEY`.
