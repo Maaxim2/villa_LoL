@@ -121,11 +121,34 @@ export interface Config {
   boss: BossTargets;
 }
 
+/** Reverse draft: someone else picks your champion. Keyed by the player who must play it. */
+export interface DraftPick {
+  by: string; // puuid of the player who picks
+  champ?: string;
+  at?: number; // when the champion was picked
+}
+
+/** King of the game (best KDA) imposes a champion on a teammate for the next game. */
+export interface King {
+  puuid: string;
+  matchId: string;
+  kda: number;
+  target?: string;
+  champ?: string;
+  at?: number;
+}
+
+export type TrophyKey = "mvp" | "feeder" | "penta" | "play" | "tilt" | "vocal";
+
 export interface State {
   config: Config;
   players: Player[];
   bet?: Bet;
   theme?: Pending;
+  draft?: { createdAt: number; picks: Record<string, DraftPick> };
+  king?: King;
+  /** trophy -> voter puuid -> chosen puuid */
+  trophies?: Partial<Record<TrophyKey, Record<string, string>>>;
   processed: string[];
   matches: MatchRecord[];
   ledger: LedgerEntry[];

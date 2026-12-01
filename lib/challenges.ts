@@ -7,6 +7,7 @@ import type {
   MatchSummary,
   PartSummary,
   State,
+  TrophyKey,
 } from "./types";
 
 /* ------------------------------------------------------------------ */
@@ -161,21 +162,88 @@ function sigDef(key: string, withCells: boolean): Def | undefined {
 export const contractDef = (key: string) => (key.startsWith("sig:") ? sigDef(key, false) : CONTRACTS[key]);
 export const bingoDef = (key: string) => (key.startsWith("sig:") ? sigDef(key, true) : BINGO[key]);
 
+// Data Dragon has no species or ability tags: these lists are checked by hand (Data Dragon ids).
+// Yordles per Riot's Universe bios (Smolder is a dragon, Yuumi a cat).
 export const YORDLES = [
-  "Amumu", "Corki", "Gnar", "Heimerdinger", "Kennen", "Kled", "Lulu", "Poppy", "Rumble",
-  "Teemo", "Tristana", "Veigar", "Vex", "Yuumi", "Ziggs", "Fizz", "Smolder",
-].map((s) => s.toLowerCase());
+  "Amumu", "Corki", "Fizz", "Gnar", "Heimerdinger", "Kennen", "Kled", "Lulu", "Poppy", "Rumble",
+  "Teemo", "Tristana", "Veigar", "Vex", "Ziggs",
+];
+
+/** Ultimates that reach the whole map, plus the very long range ones (TF, Pantheon, Nocturne, Galio, Ryze, Taliyah). */
+export const GLOBAL_ULTS = [
+  "Ashe", "Draven", "Ezreal", "Gangplank", "Jinx", "Karthus", "Senna", "Shen", "Soraka",
+  "TwistedFate", "Pantheon", "Nocturne", "Galio", "Ryze", "Taliyah",
+];
+
+/** A knock-up or knockback somewhere in the kit. */
+export const BUMPS = [
+  "Aatrox", "Alistar", "AurelionSol", "Azir", "Blitzcrank", "Braum", "Chogath", "Draven", "Fizz", "Galio",
+  "Gnar", "Gragas", "Hecarim", "Janna", "JarvanIV", "Jayce", "Kalista", "KSante", "LeeSin", "Lulu",
+  "Malphite", "Maokai", "Milio", "MonkeyKing", "Nami", "Nautilus", "Nunu", "Ornn", "Poppy", "Quinn",
+  "Rakan", "Rammus", "RekSai", "Rell", "Riven", "Sejuani", "Shyvana", "Singed", "Sion", "Sylas",
+  "Syndra", "TahmKench", "Taliyah", "Thresh", "Tristana", "Urgot", "Vayne", "Vi", "XinZhao", "Yasuo",
+  "Yone", "Zac", "Ziggs", "Zyra",
+];
+
+/** Big bodies. */
+export const BIG = [
+  "Alistar", "AurelionSol", "Braum", "Chogath", "DrMundo", "Galio", "Gragas", "Hecarim", "Ivern",
+  "Malphite", "Maokai", "Mordekaiser", "Nasus", "Nautilus", "Nunu", "Ornn", "Renekton", "Sion",
+  "Skarner", "TahmKench", "Trundle", "Urgot", "Volibear", "Zac",
+];
+
+/** Home region per Riot's Universe site. Unaffiliated champions (Bard, Ryze, Jax…) are left out. */
+export const REGIONS: Record<string, string[]> = {
+  "Bandle City": ["Corki", "Lulu", "Rumble", "Teemo", "Tristana", "Veigar", "Yuumi"],
+  Bilgewater: ["Fizz", "Gangplank", "Graves", "Illaoi", "MissFortune", "Nautilus", "Nilah", "Pyke", "TahmKench", "TwistedFate"],
+  Demacia: ["Fiora", "Galio", "Garen", "JarvanIV", "Kayle", "Lucian", "Lux", "Morgana", "Poppy", "Quinn", "Shyvana", "Sona", "Sylas", "Vayne", "XinZhao"],
+  Freljord: ["Anivia", "Ashe", "Aurora", "Braum", "Gnar", "Gragas", "Lissandra", "Nunu", "Olaf", "Ornn", "Sejuani", "Trundle", "Tryndamere", "Udyr", "Volibear"],
+  Ionia: ["Ahri", "Akali", "Hwei", "Irelia", "Ivern", "Jhin", "Karma", "Kayn", "Kennen", "LeeSin", "Lillia", "MasterYi", "MonkeyKing", "Rakan", "Sett", "Shen", "Syndra", "Varus", "Xayah", "Yasuo", "Yone", "Yunara", "Zed"],
+  Ixtal: ["Malphite", "Milio", "Neeko", "Nidalee", "Qiyana", "Rengar", "Skarner", "Zyra"],
+  Noxus: ["Ambessa", "Briar", "Cassiopeia", "Darius", "Draven", "Elise", "Katarina", "Kled", "Leblanc", "Mel", "Mordekaiser", "Rell", "Riven", "Samira", "Sion", "Swain", "Talon", "Vladimir"],
+  Piltover: ["Caitlyn", "Camille", "Ezreal", "Heimerdinger", "Jayce", "Orianna", "Seraphine", "Vi"],
+  "Îles obscures": ["Gwen", "Hecarim", "Kalista", "Karthus", "Maokai", "Thresh", "Vex", "Viego", "Yorick"],
+  Shurima: ["Akshan", "Amumu", "Azir", "KSante", "Naafiri", "Nasus", "Rammus", "Renekton", "Sivir", "Taliyah", "Xerath"],
+  Targon: ["Aphelios", "AurelionSol", "Diana", "Leona", "Pantheon", "Soraka", "Taric", "Zoe"],
+  "Le Néant": ["Belveth", "Chogath", "Kaisa", "Kassadin", "Khazix", "KogMaw", "Malzahar", "RekSai", "Velkoz"],
+  Zaun: ["Blitzcrank", "DrMundo", "Ekko", "Janna", "Jinx", "Renata", "Singed", "Twitch", "Urgot", "Viktor", "Warwick", "Zac", "Zeri", "Ziggs"],
+};
 
 type ThemeTest = (champs: string[], info: (c: string) => ChampInfo | undefined) => boolean;
+
+const inList = (list: string[]): ThemeTest => {
+  const set = new Set(list.map((x) => x.toLowerCase()));
+  return (champs) => champs.every((c) => set.has(c.toLowerCase()));
+};
 
 // Data Dragon lists a main class first, then a secondary one (Varus: Marksman, Mage).
 // Only the main class counts, otherwise marksmen with magic damage show up as mages.
 const allTag = (tag: string): ThemeTest => (champs, info) =>
   champs.every((c) => info(c)?.tags[0] === tag);
 
-/** perChamp: false when the theme is about the whole team (any champion can fit). */
-export const THEMES: Record<string, { label: string; test: ThemeTest; perChamp?: false; hint?: string }> = {
-  yordles: { label: "Que des yordles", test: (c) => c.every((x) => YORDLES.includes(x.toLowerCase())) },
+/** All champions come from one same region. */
+const sameRegion: ThemeTest = (champs) =>
+  Object.values(REGIONS).some((ids) => {
+    const set = new Set(ids.map((x) => x.toLowerCase()));
+    return champs.every((c) => set.has(c.toLowerCase()));
+  });
+
+/**
+ * perChamp: false when the theme is about the whole team (any champion can fit).
+ * groups: champions listed by group instead of one flat list (mirror compo).
+ */
+export const THEMES: Record<string, { label: string; test: ThemeTest; perChamp?: false; hint?: string; groups?: Record<string, string[]> }> = {
+  yordles: { label: "Que des yordles", test: inList(YORDLES) },
+  avengers: { label: "Avengers : que des ultimes globaux (ou presque)", test: inList(GLOBAL_ULTS) },
+  mirror: {
+    label: "Compo miroir : tous de la même région",
+    test: sameRegion,
+    perChamp: false,
+    hint: "Mettez-vous d'accord sur une région, puis chacun prend un champion de cette région.",
+    groups: REGIONS,
+  },
+  bump: { label: "Compo bump : un knock-up ou un recul dans le kit", test: inList(BUMPS) },
+  big: { label: "Compo gros : que des gros champions", test: inList(BIG) },
   letter: {
     label: "Tous des champions qui commencent par la même lettre",
     test: (c) => new Set(c.map((x) => x[0]?.toLowerCase())).size === 1,
@@ -227,7 +295,40 @@ export const POINTS = {
   bingoCell: 1,
   bingoLine: 3,
   bingoFull: 10,
+  draft: 3,
+  king: 3,
 };
+
+export const TROPHIES: Record<TrophyKey, string> = {
+  mvp: "MVP du week-end",
+  feeder: "Roi du feed",
+  penta: "Plus gros pentakill raté",
+  play: "Plus beau play",
+  tilt: "Plus beau tilt",
+  vocal: "Meilleur vocal",
+};
+
+/** KDA used to crown the king of a game. */
+export const kda = (p: { kills: number; deaths: number; assists: number }) => (p.kills + p.assists) / Math.max(1, p.deaths);
+
+/**
+ * Reverse draft: every player without a fixed pool gets a champion picked by someone else.
+ * Fixed-pool players are never picked for, but they do pick for someone.
+ * Returns target puuid -> picker puuid.
+ */
+export function drawDraft(players: { puuid: string; pool?: string[] }[], rnd = Math.random): Record<string, string> {
+  const targets = players.filter((p) => !p.pool?.length).map((p) => p.puuid);
+  const fixed = players.filter((p) => p.pool?.length).map((p) => p.puuid);
+  if (targets.length === 0 || players.length < 2) return {};
+  for (let attempt = 0; attempt < 500; attempt++) {
+    const pickers = shuffle(players.map((p) => p.puuid), rnd).slice(0, targets.length);
+    if (targets.some((t, i) => pickers[i] === t)) continue;
+    // Fixed-pool players must get someone to pick for (as long as there are enough targets).
+    if (fixed.length <= targets.length && fixed.some((f) => !pickers.includes(f))) continue;
+    return Object.fromEntries(targets.map((t, i) => [t, pickers[i]]));
+  }
+  return {};
+}
 
 /* ------------------------------------------------------------------ */
 /* Helpers                                                             */
@@ -399,6 +500,28 @@ export function processMatch(
       }
       pl.contract = undefined;
     }
+
+    // Reverse draft: play the champion someone else picked for you.
+    const dp = state.draft?.picks[p.puuid];
+    if (dp?.champ && dp.at != null && m.start >= dp.at) {
+      const ok = p.champion.toLowerCase() === dp.champ.toLowerCase();
+      if (ok) add(p.puuid, POINTS.draft, `Draft inversée : ${dp.champ} joué`);
+      notes.push(`🔄 Draft inversée : ${pl.gameName} ${ok ? "a bien joué" : "n'a pas joué"} ${dp.champ} (choisi par ${nameOf(dp.by)})`);
+      delete state.draft!.picks[p.puuid];
+      if (Object.keys(state.draft!.picks).length === 0) state.draft = undefined;
+    }
+  }
+
+  // King's challenge: the champion imposed by the previous king.
+  const king = state.king;
+  if (king?.target && king.champ && king.at != null && m.start >= king.at) {
+    const p = tracked.find((x) => x.puuid === king.target);
+    if (p) {
+      const ok = p.champion.toLowerCase() === king.champ.toLowerCase();
+      if (ok) add(p.puuid, POINTS.king, `Défi du roi : ${king.champ} joué`);
+      notes.push(`👑 Défi du roi : ${nameOf(p.puuid)} ${ok ? "a joué" : "n'a pas joué"} ${king.champ} (imposé par ${nameOf(king.puuid)})`);
+      state.king = undefined;
+    }
   }
 
   // Group challenges need at least 2 of us in the same game.
@@ -447,6 +570,13 @@ export function processMatch(
     rec.gage = pick(GAGES, rnd);
     if (byPuuid.get(rec.boulet)?.pool?.length) rec.gage = rec.gage.replace("le champion choisi", "le poste choisi");
     add(rec.mvp, POINTS.mvp, "MVP de la game");
+
+    // New king: best KDA of the game, unless a previous king's order is still waiting to be played.
+    if (!state.king?.target || !state.king.champ) {
+      const best = [...tracked].sort((a, b) => kda(b) - kda(a))[0];
+      state.king = { puuid: best.puuid, matchId: m.id, kda: Math.round(kda(best) * 10) / 10 };
+      notes.push(`👑 ${nameOf(best.puuid)} est roi de la game (KDA ${state.king.kda}) et impose un champion à un coéquipier`);
+    }
   }
 
   // Boss (collective goals): count each of our teams once.

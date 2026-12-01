@@ -489,7 +489,8 @@ input.field, select.field, select.me { border-radius: 4px; }
   .layout .wide, .layout .energy { grid-column: 1 / -1; }
   .layout .blk { min-width: 0; }
 
-  .lb-layout { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); grid-template-areas: "wave wave" "podium ledger" "rank ledger"; }
+  .lb-layout { grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); grid-template-areas: "wave wave" "podium ledger" "rank ledger" "trophy ledger"; }
+  .trophy-blk { grid-area: trophy; }
   .lb-layout .energy { grid-area: wave; width: 100%; margin: 0; }
   .podium-blk { grid-area: podium; } .rank-blk { grid-area: rank; } .ledger-blk { grid-area: ledger; }
   .ledger-blk .holo { position: sticky; top: 100px; }
@@ -500,7 +501,8 @@ input.field, select.field, select.me { border-radius: 4px; }
   .pod b { font-size: 18px; }
   .pod .score { font-size: 38px; }
 
-  .defis-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "chest boss" "chest contract" "bet theme" "mvp mvp"; }
+  .defis-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "chest boss" "chest contract" "bet theme" "draft king" "mvp mvp"; }
+  .draft-blk { grid-area: draft; } .king-blk { grid-area: king; }
   .chest-blk { grid-area: chest; } .boss-blk { grid-area: boss; } .contract-blk { grid-area: contract; }
   .bet-blk { grid-area: bet; } .theme-blk { grid-area: theme; } .mvp-blk { grid-area: mvp; }
   .chest-blk .crafting { min-height: 520px; align-content: center; }
@@ -558,7 +560,7 @@ body { background: radial-gradient(90% 70% at 65% 35%, #0e2a40 0%, #071521 45%, 
   .app > header.top, .app > .view { max-width: none; }
 }
 @media (min-width: 1600px) {
-  .defis-layout { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "chest boss contract" "chest bet theme" "mvp mvp mvp"; }
+  .defis-layout { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "chest boss contract" "chest bet theme" "draft king king" "mvp mvp mvp"; }
   .lb-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
   .admin-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
@@ -742,3 +744,28 @@ body { background: radial-gradient(90% 70% at 65% 35%, #0e2a40 0%, #071521 45%, 
 .theme-hint { margin: 10px 0; font-size: 14px; }
 .theme-waiver { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 14px; color: var(--gold-hi); }
 .theme-waiver svg { color: var(--gold); flex: none; }
+
+/* Mirror compo regions */
+.region-tabs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.region-tabs .chip-btn { font-size: 13px; padding: 6px 10px; }
+.region-tabs .chip-btn .muted { margin-left: 4px; font-size: 12px; }
+
+/* Reverse draft and king's challenge */
+.draft-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: rgba(6, 18, 32, 0.4); }
+.draft-row.mine { border-color: var(--cyan); box-shadow: 0 0 0 1px rgba(10, 200, 185, 0.25) inset; }
+.draft-row .muted { font-size: 13px; }
+.draft-row .row { flex: 1 1 260px; justify-content: flex-end; }
+.draft-champ { display: inline-flex; align-items: center; gap: 8px; font-weight: 700; color: var(--gold-hi); }
+.draft-champ img { width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--gold); }
+.king-name { display: flex; align-items: baseline; gap: 10px; margin: 0 0 10px; }
+.king-name .muted { font-size: 14px; font-weight: 400; }
+
+/* Trophies */
+.trophies { gap: 8px; }
+.trophy { border: 1px solid var(--line); border-radius: 10px; background: rgba(6, 18, 32, 0.4); }
+.trophy-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.trophy-head:hover { color: var(--gold-hi); }
+.trophy-ico { font-size: 20px; flex: none; }
+.trophy-label { display: grid; gap: 2px; flex: 1; min-width: 0; }
+.trophy-label .muted { font-size: 13px; }
+.trophy-body { padding: 0 12px 12px; }

@@ -198,3 +198,59 @@ describe("theme classes", () => {
     expect(THEMES.marksmen.test(["Varus"], look)).toBe(true);
   });
 });
+
+describe("hand-picked themes", () => {
+  it("checks yordles, global ults, bumps and big bodies by id", async () => {
+    const { THEMES } = await import("../lib/challenges");
+    const none = () => undefined;
+    expect(THEMES.yordles.test(["Smolder"], none)).toBe(false);
+    expect(THEMES.yordles.test(["Teemo", "veigar"], none)).toBe(true);
+    expect(THEMES.avengers.test(["Ashe", "Shen", "Soraka", "Karthus", "Jinx"], none)).toBe(true);
+    expect(THEMES.avengers.test(["Ashe", "Lux"], none)).toBe(false);
+    expect(THEMES.bump.test(["MonkeyKing", "Yasuo", "Urgot"], none)).toBe(true);
+    expect(THEMES.big.test(["Chogath", "Gragas", "Urgot"], none)).toBe(true);
+    expect(THEMES.big.test(["Teemo"], none)).toBe(false);
+  });
+});
+
+describe("weekend extras", () => {
+  it("mirror compo needs one shared region", async () => {
+    const { THEMES } = await import("../lib/challenges");
+    const none = () => undefined;
+    expect(THEMES.mirror.test(["Garen", "Lux", "Vayne"], none)).toBe(true);
+    expect(THEMES.mirror.test(["Garen", "Darius"], none)).toBe(false);
+    expect(THEMES.avengers.test(["TwistedFate", "Pantheon"], none)).toBe(true);
+  });
+
+  it("reverse draft never picks for a fixed-pool player but lets them pick", async () => {
+    const { drawDraft } = await import("../lib/challenges");
+    const players = [{ puuid: "a" }, { puuid: "b" }, { puuid: "c" }, { puuid: "d" }, { puuid: "p", pool: ["Veigar", "Urgot"] }];
+    for (let i = 0; i < 50; i++) {
+      const d = drawDraft(players);
+      expect(Object.keys(d).sort()).toEqual(["a", "b", "c", "d"]);
+      expect(Object.values(d)).toContain("p");
+      for (const [t, by] of Object.entries(d)) expect(by).not.toBe(t);
+      expect(new Set(Object.values(d)).size).toBe(4);
+    }
+  });
+
+  it("scores the reverse draft pick", () => {
+    const s = setup();
+    s.draft = { createdAt: 2000, picks: { a: { by: "b", champ: "Teemo", at: 2000 }, b: { by: "a" } } };
+    processMatch(s, match("d1", [part({ puuid: "a", champion: "Teemo", win: false }), part({ puuid: "b", win: false })]), info, () => 0);
+    expect(pts(s, "a")).toBe(POINTS.draft + 0 + (s.matches[0].mvp === "a" ? POINTS.mvp : 0));
+    expect(s.draft?.picks.a).toBeUndefined();
+    expect(s.draft?.picks.b).toBeDefined(); // b had no champion picked yet
+  });
+
+  it("crowns the best KDA, then scores the imposed champion next game", () => {
+    const s = setup();
+    processMatch(s, match("k1", [part({ puuid: "a", kills: 10, deaths: 1 }), part({ puuid: "b", kills: 1, deaths: 8 })]), info, () => 0);
+    expect(s.king?.puuid).toBe("a");
+    s.king = { ...s.king!, target: "b", champ: "Teemo", at: 6000 };
+    processMatch(s, match("k2", [part({ puuid: "a", kills: 1, deaths: 5 }), part({ puuid: "b", champion: "Teemo", kills: 9, deaths: 0 })], 7000), info, () => 0);
+    expect(s.ledger.some((e) => e.puuid === "b" && e.points === POINTS.king)).toBe(true);
+    expect(s.king?.puuid).toBe("b"); // new king crowned
+    expect(s.king?.target).toBeUndefined();
+  });
+});

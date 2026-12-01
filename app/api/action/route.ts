@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { CONTRACTS, THEMES, newBingo, pick, poolContracts, rouletteDraw } from "@/lib/challenges";
+import { CONTRACTS, THEMES, TROPHIES, drawDraft, newBingo, pick, poolContracts, rouletteDraw } from "@/lib/challenges";
 import { getChampions, ddArgs } from "@/lib/ddragon";
 import { getAccount, RiotError } from "@/lib/riot";
 import { loadState, publicView, riotKey, saveState } from "@/lib/state";
 import { syncAll } from "@/lib/sync";
-import type { BetCategory, Regional } from "@/lib/types";
+import type { BetCategory, Regional, TrophyKey } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const ADMIN = new Set(["setKey", "addPlayer", "removePlayer", "addAccount", "removeAccount", "setSpecial", "setConfig", "newBingo"]);
+const ADMIN = new Set(["setKey", "addPlayer", "removePlayer", "addAccount", "removeAccount", "setSpecial", "setConfig", "newBingo", "resetTrophies"]);
 const BET_CATS: BetCategory[] = ["kills", "deaths", "damage", "vision", "cs"];
 
 function fail(message: string, status = 400) {
@@ -32,6 +32,13 @@ export async function POST(req: NextRequest) {
   const state = await loadState();
   const player = state.players.find((p) => p.puuid === me);
   const known = (puuid: string) => state.players.some((p) => p.puuid === puuid || p.alts?.some((a) => a.puuid === puuid));
+  const champion = async (raw: unknown) => {
+    const { champs } = await getChampions();
+    const norm = (x: string) => x.toLowerCase().replace(/[^a-z]/g, "");
+    const c = champs.find((x) => norm(x.id) === norm(String(raw ?? "")) || norm(x.name) === norm(String(raw ?? "")));
+    if (!c) throw new Error(`Champion inconnu : ${raw}`);
+    return c.id;
+  };
   const needMe = () => {
     if (!player) throw new Error("Choisis d'abord qui tu es (en haut de l'écran)");
     return player;
@@ -108,6 +115,10 @@ export async function POST(req: NextRequest) {
         state.players = state.players.filter((p) => p.puuid !== body.puuid);
         break;
       }
+      case "resetTrophies": {
+        state.trophies = undefined;
+        break;
+      }
       case "newBingo": {
         for (const p of state.players) p.bingo = newBingo(Math.random, p.pool);
         break;
@@ -149,6 +160,48 @@ export async function POST(req: NextRequest) {
       }
       case "cancelTheme": {
         state.theme = undefined;
+        break;
+      }
+      case "newDraft": {
+        if (state.draft) return fail("Une draft inversée est déjà en cours");
+        const picks = drawDraft(state.players);
+        if (!Object.keys(picks).length) return fail("Il faut au moins 2 joueurs");
+        state.draft = { createdAt: Date.now(), picks: Object.fromEntries(Object.entries(picks).map(([t, by]) => [t, { by }])) };
+        break;
+      }
+      case "draftPick": {
+        const p = needMe();
+        const slot = state.draft?.picks[body.target];
+        if (!slot) return fail("Pas de draft pour ce joueur");
+        if (slot.by !== p.puuid) return fail("Ce n'est pas toi qui choisis pour ce joueur");
+        slot.champ = await champion(body.champ);
+        slot.at = Date.now();
+        break;
+      }
+      case "cancelDraft": {
+        state.draft = undefined;
+        break;
+      }
+      case "kingImpose": {
+        const p = needMe();
+        if (!state.king || state.king.puuid !== p.puuid) return fail("Seul le roi de la dernière game peut imposer un champion");
+        const target = state.players.find((x) => x.puuid === body.target);
+        if (!target || target.puuid === p.puuid) return fail("Choisis un coéquipier");
+        const champ = await champion(body.champ);
+        if (target.pool?.length && !target.pool.includes(champ)) return fail(`${target.gameName} ne joue que ${target.pool.join(" ou ")}`);
+        state.king = { ...state.king, target: target.puuid, champ, at: Date.now() };
+        break;
+      }
+      case "cancelKing": {
+        state.king = undefined;
+        break;
+      }
+      case "trophyVote": {
+        const p = needMe();
+        const key = body.key as TrophyKey;
+        if (!TROPHIES[key]) return fail("Trophée inconnu");
+        if (!state.players.some((x) => x.puuid === body.target)) return fail("Joueur inconnu");
+        state.trophies = { ...state.trophies, [key]: { ...state.trophies?.[key], [p.puuid]: body.target } };
         break;
       }
       default:
