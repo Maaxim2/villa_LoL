@@ -186,12 +186,27 @@ const DAYS = ["L", "M", "M", "J", "V", "S", "D"];
 const sameDay = (a: Date, b: Date) => a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
 const pad = (n: number) => String(n).padStart(2, "0");
 
-export function HexDateTime({ value, onChange, label, id }: {
+export function HexDateTime({ value, onChange, onCommit, label, id }: {
   /** epoch ms */
-  value: number; onChange: (t: number) => void; label: string; id?: string;
+  value: number; onChange: (t: number) => void;
+  /** Called by « Valider » with the chosen time. Closing any other way cancels the edit. */
+  onCommit?: (t: number) => void;
+  label: string; id?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const close = useCallback(() => setOpen(false), []);
+  const initial = useRef(value);
+  const latest = useRef(value);
+  latest.current = value;
+  useEffect(() => { if (open) initial.current = latest.current; }, [open]);
+  const close = useCallback(() => {
+    setOpen(false);
+    if (onCommit && latest.current !== initial.current) onChange(initial.current);
+  }, [onCommit, onChange]);
+  const commit = () => {
+    setOpen(false);
+    initial.current = latest.current;
+    onCommit?.(latest.current);
+  };
   const { anchor, panel, place } = usePopover(open, close, 300, 340);
   const sel = new Date(value);
   const [view, setView] = useState(() => new Date(sel.getFullYear(), sel.getMonth(), 1));
@@ -228,8 +243,8 @@ export function HexDateTime({ value, onChange, label, id }: {
         aria-haspopup="dialog"
         aria-expanded={open}
         aria-label={`${label} : ${text}`}
-        onClick={() => setOpen((o) => !o)}
-        onKeyDown={(e) => e.key === "Escape" && setOpen(false)}
+        onClick={() => (open ? close() : setOpen(true))}
+        onKeyDown={(e) => e.key === "Escape" && close()}
       >
         <svg viewBox="0 0 20 20" width="16" height="16" aria-hidden className="hx-cal-ico">
           <rect x="2.5" y="4" width="15" height="13" rx="1.5" fill="none" stroke="currentColor" strokeWidth="1.4" />
@@ -279,7 +294,7 @@ export function HexDateTime({ value, onChange, label, id }: {
           </div>
           <div className="hx-cal-foot">
             <button type="button" className="hx-link" onClick={() => onChange(Date.now())}>Maintenant</button>
-            <button type="button" className="btn" onClick={close}>Valider</button>
+            <button type="button" className="btn" onClick={commit}>Valider</button>
           </div>
         </Panel>
       )}

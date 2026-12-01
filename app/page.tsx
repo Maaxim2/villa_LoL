@@ -778,6 +778,8 @@ function Admin({ state, send, busy, setMsg }: Ctx) {
   const [special, setSpecial] = useState<string>();
   const [poolText, setPoolText] = useState("");
   const [start, setStart] = useState(state.config.startTime);
+  // Follow the saved value (another phone may change it, or a save may be refused).
+  useEffect(() => setStart(state.config.startTime), [state.config.startTime]);
   const c = state.config;
   const keyAge = c.keyUpdatedAt ? (Date.now() - c.keyUpdatedAt) / 3600_000 : undefined;
 
@@ -895,8 +897,8 @@ function Admin({ state, send, busy, setMsg }: Ctx) {
             ]} />
           <label className="muted" htmlFor="start" style={{ display: "block", marginTop: 10 }}>Seules les games après cette date comptent</label>
           <div className="row">
-            <HexDateTime id="start" label="Début du week-end" value={start} onChange={setStart} />
-            <button className="btn" disabled={busy} onClick={() => send("setConfig", { startTime: start })}>OK</button>
+            <HexDateTime id="start" label="Début du week-end" value={start} onChange={setStart}
+              onCommit={async (t) => { if (await send("setConfig", { startTime: t })) setMsg({ ok: true, text: "Date de début enregistrée" }); }} />
           </div>
         </Holo>
 
