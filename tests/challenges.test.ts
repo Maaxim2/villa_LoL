@@ -184,3 +184,17 @@ describe("fixed champion pool", () => {
     expect(s.matches[0].notes.some((n) => n.includes("✅"))).toBe(true);
   });
 });
+
+describe("theme classes", () => {
+  it("uses only the main Data Dragon class", async () => {
+    const { THEMES } = await import("../lib/challenges");
+    const data: ChampInfo[] = [
+      { id: "Varus", name: "Varus", tags: ["Marksman", "Mage"], range: 575 },
+      { id: "Lux", name: "Lux", tags: ["Mage", "Support"], range: 550 },
+    ];
+    const look = (c: string) => data.find((x) => x.id === c);
+    expect(THEMES.mages.test(["Varus"], look)).toBe(false);
+    expect(THEMES.mages.test(["Lux"], look)).toBe(true);
+    expect(THEMES.marksmen.test(["Varus"], look)).toBe(true);
+  });
+});

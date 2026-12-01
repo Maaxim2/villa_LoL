@@ -168,8 +168,10 @@ export const YORDLES = [
 
 type ThemeTest = (champs: string[], info: (c: string) => ChampInfo | undefined) => boolean;
 
+// Data Dragon lists a main class first, then a secondary one (Varus: Marksman, Mage).
+// Only the main class counts, otherwise marksmen with magic damage show up as mages.
 const allTag = (tag: string): ThemeTest => (champs, info) =>
-  champs.every((c) => info(c)?.tags.includes(tag));
+  champs.every((c) => info(c)?.tags[0] === tag);
 
 /** perChamp: false when the theme is about the whole team (any champion can fit). */
 export const THEMES: Record<string, { label: string; test: ThemeTest; perChamp?: false; hint?: string }> = {
