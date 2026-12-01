@@ -13,6 +13,10 @@ import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
 import { UnrealBloomPass } from "three/examples/jsm/postprocessing/UnrealBloomPass.js";
 import { ShaderPass } from "three/examples/jsm/postprocessing/ShaderPass.js";
 import { OutputPass } from "three/examples/jsm/postprocessing/OutputPass.js";
+import { FXAAPass } from "three/examples/jsm/postprocessing/FXAAPass.js";
+import { Line2 } from "three/examples/jsm/lines/Line2.js";
+import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
+import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { sfx } from "./fx";
 
@@ -370,7 +374,7 @@ function hologram(img: HTMLImageElement, width: number) {
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { map: { value: tex }, uTime: uniforms.uTime, uOn: { value: 0 }, uReveal: { value: 0 }, uGlitch: uniforms.uGlitch },
+    uniforms: { map: { value: tex }, uTime: uniforms.uTime, uOn: { value: 0 }, uReveal: { value: 0 }, uGlitch: uniforms.uGlitch, uRefl: { value: 0 } },
     vertexShader: /* glsl */ `
       uniform sampler2D map;
       varying vec2 vUv;
@@ -387,7 +391,7 @@ function hologram(img: HTMLImageElement, width: number) {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: /* glsl */ `
-      uniform sampler2D map; uniform float uTime, uOn, uReveal, uGlitch; varying vec2 vUv;
+      uniform sampler2D map; uniform float uTime, uOn, uReveal, uGlitch, uRefl; varying vec2 vUv;
       ${HASH}
       void main(){
         vec2 uv = vUv;
@@ -407,7 +411,7 @@ function hologram(img: HTMLImageElement, width: number) {
         float shown = smoothstep(edge, edge - 0.02, vUv.y);
         float lead = exp(-pow((vUv.y - edge) * 70.0, 2.0)) * (1.0 - step(1.0, uReveal)) * step(0.001, uReveal);
         float a = mask * smoothstep(0.02, 0.32, lum);
-        gl_FragColor = vec4((col * scan * band * a * shown + tint * lead * mask * 1.6) * uOn, 1.0);
+        gl_FragColor = vec4((col * scan * band * a * shown + tint * lead * mask * 1.6) * uOn * mix(1.0, pow(1.0 - vUv.y, 5.0) * 0.3, uRefl), 1.0);
       }`,
   });
   const fill = new THREE.Mesh(new THREE.PlaneGeometry(width, height, 240, 142), fillMat);
@@ -415,7 +419,17 @@ function hologram(img: HTMLImageElement, width: number) {
 
   const g = new THREE.Group();
   g.add(fill, points);
-  return { group: g, mat, fillMat, height, tex };
+
+  // Mirror image on the glossy floor.
+  const reflMat = fillMat.clone();
+  reflMat.uniforms = { ...fillMat.uniforms, uRefl: { value: 1 } };
+  reflMat.side = THREE.DoubleSide;
+  const refl = new THREE.Group();
+  const rm = new THREE.Mesh(fill.geometry, reflMat);
+  rm.position.set(0, height / 2, 0);
+  refl.add(rm);
+  refl.scale.y = -1;
+  return { group: g, refl, mat, fillMat, reflMat, height, tex };
 }
 
 /** A line of holographic text, drawn on a canvas and revealed by a scan line. */
@@ -472,6 +486,170 @@ function holoText(lines: { text: string; font: string; size: number; spacing?: n
   return { mesh, mat, tex, height };
 }
 
+/* Hextech lightning: jagged fat lines that re-strike every few frames. */
+const BOLT_SEG = 22;
+class Bolts {
+  items: { core: Line2; glow: Line2; geo: LineGeometry; a: THREE.Vector3; b: THREE.Vector3; jag: number; until: number; next: number }[] = [];
+  group = new THREE.Group();
+  private mats: LineMaterial[] = [];
+  constructor(n: number) {
+    const core = new LineMaterial({ color: 0xd8fbff, linewidth: 2.2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const glow = new LineMaterial({ color: 0x2bc8ff, linewidth: 9, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending });
+    core.color.multiplyScalar(2.2);
+    glow.color.multiplyScalar(1.6);
+    this.mats = [core, glow];
+    for (let i = 0; i < n; i++) {
+      const geo = new LineGeometry();
+      geo.setPositions(new Float32Array((BOLT_SEG + 1) * 3));
+      const c = new Line2(geo, core), g = new Line2(geo, glow);
+      c.frustumCulled = g.frustumCulled = false;
+      c.visible = g.visible = false;
+      this.group.add(g, c);
+      this.items.push({ core: c, glow: g, geo, a: new THREE.Vector3(), b: new THREE.Vector3(), jag: 1, until: 0, next: 0 });
+    }
+  }
+  setResolution(w: number, h: number) { this.mats.forEach((m) => m.resolution.set(w, h)); }
+  strike(a: THREE.Vector3, b: THREE.Vector3, now: number, life = 0.15, jag = 1) {
+    const it = this.items.find((x) => x.until <= now) ?? this.items[Math.floor(Math.random() * this.items.length)];
+    it.a.copy(a); it.b.copy(b); it.jag = jag; it.until = now + life; it.next = 0;
+  }
+  private shape(it: Bolts["items"][number]) {
+    const dir = it.b.clone().sub(it.a), len = dir.length();
+    const p1 = new THREE.Vector3().crossVectors(dir, new THREE.Vector3(0.3, 1, 0.1)).normalize();
+    const p2 = new THREE.Vector3().crossVectors(dir, p1).normalize();
+    const arr = (it.geo.attributes.instanceStart as THREE.InterleavedBufferAttribute).data;
+    const out = arr.array as Float32Array;
+    let o1 = 0, o2 = 0;
+    const pts: THREE.Vector3[] = [];
+    for (let i = 0; i <= BOLT_SEG; i++) {
+      const u = i / BOLT_SEG, env = Math.sin(Math.PI * u);
+      o1 += (Math.random() - 0.5) * len * 0.16 * it.jag;
+      o2 += (Math.random() - 0.5) * len * 0.16 * it.jag;
+      pts.push(it.a.clone().addScaledVector(dir, u).addScaledVector(p1, o1 * env).addScaledVector(p2, o2 * env));
+    }
+    for (let i = 0; i < BOLT_SEG; i++) {
+      out.set([pts[i].x, pts[i].y, pts[i].z, pts[i + 1].x, pts[i + 1].y, pts[i + 1].z], i * 6);
+    }
+    arr.needsUpdate = true;
+  }
+  update(now: number, fade: number) {
+    for (const it of this.items) {
+      const on = now < it.until && fade > 0;
+      it.core.visible = it.glow.visible = on;
+      if (!on) continue;
+      if (now >= it.next) { this.shape(it); it.next = now + 0.045; }
+    }
+    this.mats[0].opacity = fade;
+    this.mats[1].opacity = 0.35 * fade;
+  }
+  dispose() { this.items.forEach((i) => i.geo.dispose()); this.mats.forEach((m) => m.dispose()); }
+}
+
+let glowTex: THREE.Texture | undefined;
+function glowSprite() {
+  if (!glowTex) {
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const x = c.getContext("2d")!;
+    const g = x.createRadialGradient(64, 64, 0, 64, 64, 64);
+    g.addColorStop(0, "rgba(255,255,255,1)");
+    g.addColorStop(0.15, "rgba(255,255,255,0.8)");
+    g.addColorStop(0.4, "rgba(255,255,255,0.18)");
+    g.addColorStop(1, "rgba(255,255,255,0)");
+    x.fillStyle = g;
+    x.fillRect(0, 0, 128, 128);
+    glowTex = new THREE.CanvasTexture(c);
+  }
+  return new THREE.SpriteMaterial({ map: glowTex, blending: THREE.AdditiveBlending, depthWrite: false, transparent: true });
+}
+
+/** Five energy orbs, one per kill, flying from the floor pips into the crystal. */
+function orbs() {
+  const g = new THREE.Group();
+  const list = Array.from({ length: 5 }, () => {
+    const trail = Array.from({ length: 6 }, (_, k) => {
+      const s = new THREE.Sprite(glowSprite());
+      s.material.color.setRGB(1.6, 1.15, 0.55).multiplyScalar(1 - k * 0.14);
+      g.add(s);
+      return s;
+    });
+    return { trail, t0: -1 };
+  });
+  return { group: g, list };
+}
+
+/** Flat shockwave rings on impact. */
+function shock() {
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
+    uniforms: { uP: { value: -1 } },
+    vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform float uP; varying vec2 vUv;
+      void main(){
+        if (uP < 0.0 || uP > 1.0) discard;
+        float r = length(vUv - 0.5) * 2.0;
+        float ring = exp(-pow((r - 0.92) * 22.0, 2.0)) + exp(-pow((r - 0.8) * 60.0, 2.0)) * 0.5;
+        float a = pow(1.0 - uP, 2.0);
+        gl_FragColor = vec4(vec3(0.45, 0.95, 1.0) * ring * a * 3.0, 1.0);
+      }`,
+  });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
+  m.rotation.x = -Math.PI / 2;
+  m.position.y = 0.75;
+  return { mesh: m, mat };
+}
+
+/** Holographic HUD behind the image: rotating rings, ticks and corner brackets. */
+function hud(w: number, h: number) {
+  const size = Math.max(w, h) * 1.35;
+  const mat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uTime: { value: 0 }, uOn: { value: 0 }, uHalf: { value: new THREE.Vector2(w / size + 0.02, h / size + 0.03) } },
+    vertexShader: /* glsl */ `varying vec2 vP; void main(){ vP = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform float uTime, uOn; uniform vec2 uHalf; varying vec2 vP;
+      #define PI 3.14159265
+      float ring(float r, float c, float w){ return smoothstep(w, 0.0, abs(r - c)); }
+      void main(){
+        float r = length(vP), a = atan(vP.y, vP.x), t = uTime;
+        float v = 0.0;
+        v += ring(r, 0.93, 0.0025) * 0.25;
+        v += ring(r, 0.965, 0.004) * step(0.55, fract((a + t * 0.12) / (2.0 * PI) * 6.0)) * 0.35;
+        v += ring(r, 0.9, 0.01) * step(0.85, fract((a - t * 0.2) / (2.0 * PI) * 120.0)) * 0.22;
+        v += ring(r, 0.99, 0.0025) * step(0.3, fract((a - t * 0.05) / (2.0 * PI) * 2.0)) * 0.2;
+        // corner brackets around the image
+        vec2 q = abs(vP) - uHalf;
+        float bx = smoothstep(0.006, 0.0, abs(q.x)) * step(-0.09, q.y) * step(q.y, 0.0);
+        float by = smoothstep(0.006, 0.0, abs(q.y)) * step(-0.09, q.x) * step(q.x, 0.0);
+        v += (bx + by) * 1.4;
+        float fade = smoothstep(1.0, 0.85, r) + (bx + by);
+        gl_FragColor = vec4(vec3(0.3, 0.85, 1.0) * v * min(fade, 1.0) * uOn * 0.9, 1.0);
+      }`,
+  });
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
+  return { mesh: m, mat };
+}
+
+const GODRAYS = {
+  uniforms: { tDiffuse: { value: null }, uLight: { value: new THREE.Vector2(0.5, 0.2) }, uStrength: { value: 0 } },
+  vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: /* glsl */ `
+    uniform sampler2D tDiffuse; uniform vec2 uLight; uniform float uStrength; varying vec2 vUv;
+    void main(){
+      vec4 base = texture2D(tDiffuse, vUv);
+      if (uStrength <= 0.001) { gl_FragColor = base; return; }
+      vec2 d = (vUv - uLight) * (0.9 / 32.0);
+      vec2 uv = vUv; float decay = 1.0; vec3 acc = vec3(0.0);
+      for (int i = 0; i < 32; i++) {
+        uv -= d;
+        acc += max(texture2D(tDiffuse, uv).rgb - 0.7, 0.0) * decay;
+        decay *= 0.94;
+      }
+      gl_FragColor = vec4(base.rgb + acc * uStrength * 0.09, base.a);
+    }`,
+};
+
 const FINAL = {
   uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uCA: { value: 0 }, uFlash: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) } },
   vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
@@ -498,6 +676,8 @@ const FINAL = {
 /* Stage                                                                */
 /* ------------------------------------------------------------------ */
 
+const FOV = 38;
+
 type PentaOpts = { champ: string; champName: string; player: string; onDone: () => void };
 
 class PentaStage {
@@ -506,7 +686,7 @@ class PentaStage {
   private bloom: UnrealBloomPass;
   private final: ShaderPass;
   private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(38, 1, 0.1, 100);
+  private camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 100);
   private raf = 0;
   private t0 = 0;
   private ro: ResizeObserver;
@@ -521,6 +701,15 @@ class PentaStage {
   private title?: ReturnType<typeof holoText>;
   private sub?: ReturnType<typeof holoText>;
   private light = new THREE.PointLight(0x5fe6ff, 0, 8, 1.6);
+  private bolts = new Bolts(10);
+  private orbs = orbs();
+  private shock = shock();
+  private shock2 = shock();
+  private hud?: ReturnType<typeof hud>;
+  private rays!: ShaderPass;
+  private fxaa!: FXAAPass;
+  private nextBolt = 0;
+  private tmp = new THREE.Vector3();
   private fired = new Set<string>();
   private dist = 9;
   private exitAt = Infinity;
@@ -543,7 +732,7 @@ class PentaStage {
     this.scene.environment = this.env;
     this.scene.fog = new THREE.FogExp2(0x02070c, 0.06);
 
-    this.scene.add(this.floor.mesh, this.ped.group, this.rings.mesh, this.crystal.group, this.beam.mesh, this.dust.points, this.light);
+    this.scene.add(this.floor.mesh, this.ped.group, this.rings.mesh, this.crystal.group, this.beam.mesh, this.dust.points, this.light, this.bolts.group, this.orbs.group, this.shock.mesh, this.shock2.mesh);
     this.light.position.set(0, 0.9, 0.2);
     const rim = new THREE.DirectionalLight(0xffd08a, 0.6);
     rim.position.set(-3, 4, -2);
@@ -552,9 +741,13 @@ class PentaStage {
 
     this.composer = new EffectComposer(r);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
+    this.rays = new ShaderPass(GODRAYS);
+    this.composer.addPass(this.rays);
     this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.7, 0.5, 0.55);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
+    this.fxaa = new FXAAPass();
+    this.composer.addPass(this.fxaa);
     this.final = new ShaderPass(FINAL);
     this.composer.addPass(this.final);
 
@@ -581,7 +774,11 @@ class PentaStage {
       this.holo = hologram(img, 5.9);
       this.H = this.holo.height;
       this.holo.group.position.y = 1.2;
-      this.scene.add(this.holo.group);
+      this.holo.refl.position.y = -1.2;
+      this.scene.add(this.holo.group, this.holo.refl);
+      this.hud = hud(5.9, this.H);
+      this.hud.mesh.position.set(0, 1.2 + this.H / 2, -0.7);
+      this.scene.add(this.hud.mesh);
     }
     this.title = holoText([{ text: "PENTAKILL", font: "900", size: 230, spacing: 34 }], 5.0);
     this.title.mesh.position.set(0, 2.3, 1.2);
@@ -600,9 +797,10 @@ class PentaStage {
     this.renderer.setSize(w, h, false);
     this.composer.setSize(w, h);
     this.bloom.resolution.set(w / 2, h / 2);
+    this.bolts.setResolution(w, h);
     this.camera.aspect = w / h;
     // Keep the whole hologram in frame on portrait phones.
-    const halfV = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2));
+    const halfV = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
     const portrait = this.camera.aspect < 1;
     const needW = (portrait ? 2.3 : 3.0) / (halfV * this.camera.aspect), needH = 2.5 / halfV;
     this.dist = Math.max(needW, needH);
@@ -648,7 +846,7 @@ class PentaStage {
     // Impact
     const since = t - T_IMPACT;
     if (since >= 0) this.once("impact", () => sfx.impact());
-    const flash = since >= 0 ? Math.exp(-since * 6) : 0;
+    const flash = since >= 0 ? Math.exp(-since * 7) * 0.8 : 0;
     const built = this.holo ? since : -1;
 
     // Uniforms
@@ -696,6 +894,7 @@ class PentaStage {
       this.holo.fillMat.uniforms.uReveal.value = built >= 0 ? smooth(0.5, 1.9, built) : 0;
       u.uSettle.value = smooth(1.4, 2.4, built);
       this.holo.group.rotation.y = Math.sin(time * 0.35) * 0.08;
+      this.holo.refl.rotation.y = this.holo.group.rotation.y;
     }
     const titleT = t - T_TITLE;
     if (this.title && this.sub) {
@@ -714,6 +913,53 @@ class PentaStage {
       this.title.mesh.scale.setScalar(s * this.textScale);
     }
 
+    // Lightning, orbs, shockwaves, HUD
+    const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+    const CRYSTAL = V(0, 0.72, 0);
+    const pipPos = (i: number) => { const pa = -Math.PI / 2 + (i - 2) * 0.34; return V(Math.cos(pa) * 1.42, 0.22, -Math.sin(pa) * 1.42); };
+    if (out === 0) {
+      if (t > 0.3 && since < 0 && t >= this.nextBolt) {
+        const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 1.2;
+        this.bolts.strike(CRYSTAL, V(Math.cos(a) * r, 0.21, Math.sin(a) * r), t, 0.1 + Math.random() * 0.08, 0.9);
+        this.nextBolt = t + 0.07 + Math.random() * 0.1;
+      }
+      if (since >= 0 && since < 0.6 && t >= this.nextBolt) {
+        for (let k = 0; k < 2; k++) this.bolts.strike(CRYSTAL, V((Math.random() - 0.5) * 5.4, 1.4 + Math.random() * 3, (Math.random() - 0.5) * 0.6), t, 0.12, 0.7);
+        this.nextBolt = t + 0.04;
+      }
+      if (since >= 2 && t >= this.nextBolt) {
+        const side = Math.random() < 0.5 ? -1 : 1, y0 = 1.4 + Math.random() * (this.H - 0.4);
+        this.bolts.strike(V(side * 2.9, y0, 0), V(side * 2.6, y0 + 0.4 + Math.random() * 0.8, 0.2), t, 0.12, 1.3);
+        this.nextBolt = t + 0.7 + Math.random() * 1.4;
+      }
+    }
+    for (let i = 0; i < 5; i++) {
+      const o = this.orbs.list[i];
+      const tStart = 0.55 + i * 0.2;
+      if (t >= tStart && o.t0 < 0) { o.t0 = tStart; this.bolts.strike(pipPos(i), CRYSTAL, t, 0.22, 0.6); }
+      o.trail.forEach((s, k) => {
+        const u = (t - tStart - k * 0.035) / 0.42;
+        s.visible = u >= 0 && u <= 1 && out === 0;
+        if (!s.visible) return;
+        const e = u * u * (3 - 2 * u);
+        const a = pipPos(i), c = CRYSTAL;
+        const ctrl = V(a.x * 0.6, 1.6, a.z * 0.6);
+        const p = a.clone().multiplyScalar((1 - e) * (1 - e)).addScaledVector(ctrl, 2 * (1 - e) * e).addScaledVector(c, e * e);
+        s.position.copy(p);
+        s.scale.setScalar((0.34 - k * 0.04) * (1 - u * 0.4));
+      });
+    }
+    this.bolts.update(t, fadeOut);
+    this.shock.mat.uniforms.uP.value = since >= 0 ? since / 0.9 : -1;
+    this.shock.mesh.scale.setScalar(0.3 + Math.max(0, since) * 9);
+    this.shock2.mat.uniforms.uP.value = since >= 0.08 ? (since - 0.08) / 1.3 : -1;
+    this.shock2.mesh.scale.setScalar(0.3 + Math.max(0, since - 0.08) * 5);
+    if (this.hud) {
+      this.hud.mat.uniforms.uTime.value = time;
+      this.hud.mat.uniforms.uOn.value = smooth(1.2, 2.2, built) * fadeOut * (t < this.glitchUntil ? 0.4 : 1);
+      this.hud.mesh.rotation.y = this.holo ? this.holo.group.rotation.y : 0;
+    }
+
     // Camera: slow dolly-in and orbit, shake on impact.
     const intro = 1 - smooth(0, 2.6, t);
     const d = this.dist * (1 + intro * 0.35);
@@ -722,9 +968,15 @@ class PentaStage {
     const lookY = 2.5;
     this.camera.position.set(Math.sin(ang) * d + (Math.random() - 0.5) * shake, lookY + 0.15 + intro * 0.6 + (Math.random() - 0.5) * shake, Math.cos(ang) * d);
     this.camera.lookAt(0, lookY, 0);
+    const punch = since >= 0 ? Math.exp(-since * 3.5) * Math.min(1, since * 30) : 0;
+    this.camera.fov = FOV - punch * 6;
+    this.camera.updateProjectionMatrix();
+    this.tmp.set(0, 0.85, 0).project(this.camera);
+    (this.rays.uniforms.uLight.value as THREE.Vector2).set(this.tmp.x * 0.5 + 0.5, this.tmp.y * 0.5 + 0.5);
+    this.rays.uniforms.uStrength.value = (power * 0.12 + flash * 0.9) * fadeOut;
 
     this.final.uniforms.uTime.value = time;
-    this.final.uniforms.uFlash.value = flash * 0.55 + (out > 0 ? smooth(0.9, 1.3, out) * 0 : 0);
+    this.final.uniforms.uFlash.value = flash * 0.3 + (out > 0 ? smooth(0.9, 1.3, out) * 0 : 0);
     this.final.uniforms.uCA.value = flash * 0.03 + glitch * 0.006;
     this.bloom.strength = 0.7 + flash * 1.2;
     this.renderer.domElement.style.opacity = String(fadeOut < 1 ? Math.max(0, smooth(0, 1, fadeOut * 1.3)) : 1);
@@ -745,6 +997,7 @@ class PentaStage {
         x.dispose();
       });
     });
+    this.bolts.dispose();
     this.env.dispose();
     this.composer.dispose();
     this.renderer.dispose();
