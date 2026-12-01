@@ -93,14 +93,14 @@ class Captions {
       u.uSweep.value = o.titleT < 0 ? -1 : -0.3 + ((o.titleT - 0.6) * 0.45) % 2.4;
       u.uOn.value = o.fade;
       this.title.position.y = o.titleY;
-      this.title.scale.setScalar((Math.min(viewW * 0.86, 2.3) / this.title.geometry.parameters.width) * (1.04 - smooth(0, 3, o.titleT) * 0.04));
+      this.title.scale.setScalar(Math.min(Math.min(viewW * 0.86, 2.3) / this.title.geometry.parameters.width, 0.5) * (1.04 - smooth(0, 3, o.titleT) * 0.04));
     }
     if (this.sub) {
       const u = this.sub.material.uniforms;
       u.uReveal.value = smooth(0, 1, o.subT);
       u.uOn.value = o.fade * 0.95;
       this.sub.position.y = o.subY;
-      this.sub.scale.setScalar(Math.min(viewW * 0.84, 1.7) / this.sub.geometry.parameters.width);
+      this.sub.scale.setScalar(Math.min(Math.min(viewW * 0.84, 1.7) / this.sub.geometry.parameters.width, 0.3));
     }
   }
 

@@ -199,26 +199,40 @@ export const TITLE = {
     }`,
 };
 
-export function titleTexture(lines: { text: string; font: string; size: number; spacing: number; gold?: boolean; color?: string }[], width: number) {
+export type Fill = "gold" | "silver" | "white";
+export type Line = { text: string; font: string; size: number; spacing: number; gold?: boolean; color?: string; family?: string; fill?: Fill };
+
+export function titleTexture(lines: Line[], width: number) {
   const pad = 40;
   const hgt = lines.reduce((s, l) => s + l.size * 1.25, 0) + pad * 2;
   const c = document.createElement("canvas");
+  const x = c.getContext("2d")!;
+  // Crop the canvas to the widest line, so every typeface fills the same width on screen.
+  let need = 0;
+  for (const l of lines) {
+    x.font = `${l.font} ${l.size}px ${l.family ?? (l.gold ? "Orbitron" : "'Exo 2'")}, sans-serif`;
+    (x as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${l.spacing}px`;
+    need = Math.max(need, x.measureText(l.text).width + l.size * 0.5);
+  }
+  width = Math.min(width, Math.ceil(need + pad * 2));
   c.width = width;
   c.height = Math.ceil(hgt);
-  const x = c.getContext("2d")!;
   let y = pad;
   for (const l of lines) {
-    x.font = `${l.font} ${l.size}px ${l.gold ? "Orbitron" : "'Exo 2'"}, sans-serif`;
+    const fam = l.family ?? (l.gold ? "Orbitron" : "'Exo 2'");
+    const fill: Fill | undefined = l.fill ?? (l.gold ? "gold" : undefined);
+    x.font = `${l.font} ${l.size}px ${fam}, sans-serif`;
     (x as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${l.spacing}px`;
     x.textAlign = "center";
     x.textBaseline = "top";
     let size = l.size;
     while (x.measureText(l.text).width > width - pad * 2 && size > 10) {
       size *= 0.92;
-      x.font = `${l.font} ${size}px ${l.gold ? "Orbitron" : "'Exo 2'"}, sans-serif`;
+      x.font = `${l.font} ${size}px ${fam}, sans-serif`;
+      (x as CanvasRenderingContext2D & { letterSpacing: string }).letterSpacing = `${(l.spacing * size) / l.size}px`;
     }
     const ty = y + (l.size - size) / 2;
-    if (l.gold) {
+    if (fill === "gold") {
       const g = x.createLinearGradient(0, ty, 0, ty + size);
       g.addColorStop(0, "#fff6d8");
       g.addColorStop(0.45, "#f3cf7a");
@@ -232,6 +246,28 @@ export function titleTexture(lines: { text: string; font: string; size: number; 
       x.lineWidth = Math.max(1, size * 0.012);
       x.strokeStyle = "rgba(255, 240, 200, 0.8)";
       x.strokeText(l.text, width / 2, ty);
+    } else if (fill === "silver") {
+      const g = x.createLinearGradient(0, ty, 0, ty + size);
+      g.addColorStop(0, "#ffffff");
+      g.addColorStop(0.5, "#e4e9f0");
+      g.addColorStop(1, "#9aa4b2");
+      x.shadowColor = "rgba(200, 230, 255, 0.55)";
+      x.shadowBlur = size * 0.3;
+      x.fillStyle = g;
+      x.fillText(l.text, width / 2, ty);
+      x.shadowBlur = 0;
+      x.fillText(l.text, width / 2, ty);
+    } else if (fill === "white") {
+      x.shadowColor = "rgba(0, 0, 0, 0.85)";
+      x.shadowBlur = size * 0.18;
+      x.shadowOffsetY = size * 0.04;
+      const g = x.createLinearGradient(0, ty, 0, ty + size);
+      g.addColorStop(0, "#ffffff");
+      g.addColorStop(1, "#d8d2c6");
+      x.fillStyle = g;
+      x.fillText(l.text, width / 2, ty);
+      x.shadowColor = "transparent";
+      x.shadowOffsetY = 0;
     } else {
       x.shadowColor = "rgba(0, 0, 0, 0.7)";
       x.shadowBlur = 16;
@@ -245,6 +281,47 @@ export function titleTexture(lines: { text: string; font: string; size: number; 
   tex.anisotropy = 8;
   return { tex, aspect: c.width / c.height };
 }
+
+/** Title looks to choose from in the labo. */
+export type TitleStyle = "epique" | "trailer" | "brut" | "tech";
+export type KillStyle = "annonces" | "traits" | "losanges" | "aucun";
+export const TITLE_STYLES: Record<TitleStyle, { label: string; family: string; weight: string; spacing: number; fill: Fill; sub: string; subWeight: string; subSpacing: number }> = {
+  epique: { label: "Épique", family: "Cinzel", weight: "900", spacing: 0.1, fill: "gold", sub: "Cinzel", subWeight: "700", subSpacing: 0.25 },
+  trailer: { label: "Trailer", family: "Montserrat", weight: "200", spacing: 0.55, fill: "silver", sub: "Montserrat", subWeight: "500", subSpacing: 0.4 },
+  brut: { label: "Brut", family: "Anton", weight: "400", spacing: 0.04, fill: "white", sub: "Montserrat", subWeight: "600", subSpacing: 0.3 },
+  tech: { label: "Tech (actuelle)", family: "Orbitron", weight: "900", spacing: 0.18, fill: "gold", sub: "'Exo 2'", subWeight: "700", subSpacing: 0.23 },
+};
+export const KILL_STYLES: Record<KillStyle, string> = { annonces: "Annonces Double, Triple, Quadra", traits: "Traits de lumière", losanges: "Losanges (actuels)", aucun: "Aucun" };
+
+function titleLine(st: TitleStyle, text: string, size: number): Line {
+  const s = TITLE_STYLES[st];
+  return { text, font: s.weight, size, spacing: size * s.spacing, family: s.family, fill: s.fill };
+}
+
+/** Five tally marks drawn with light: four strokes, then the fifth slashes across. */
+export const TALLY = {
+  vertexShader: TITLE.vertexShader,
+  fragmentShader: /* glsl */ `
+    uniform float uCount, uOn, uAspect; varying vec2 vUv;
+    float seg(vec2 p, vec2 a, vec2 b, float k){ vec2 pa = p - a, ba = (b - a) * k; float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0); return length(pa - ba * h); }
+    void main(){
+      vec2 p = vUv * vec2(uAspect, 1.0);
+      float core = 0.0, glow = 0.0;
+      for (int i = 0; i < 5; i++) {
+        float k = clamp(uCount - float(i), 0.0, 1.0);
+        if (k <= 0.0) continue;
+        vec2 a, b;
+        if (i < 4) { float x = uAspect * (0.2 + float(i) * 0.2); a = vec2(x - 0.04, 0.12); b = vec2(x + 0.04, 0.88); }
+        else { a = vec2(uAspect * 0.06, 0.22); b = vec2(uAspect * 0.94, 0.74); }
+        k = 1.0 - pow(1.0 - k, 3.0);
+        float d = seg(p, a, b, k);
+        core += 1.0 - smoothstep(0.012, 0.022, d);
+        glow += exp(-d * 28.0) * 0.5;
+      }
+      vec3 col = vec3(1.0, 0.93, 0.78) * core + vec3(1.0, 0.72, 0.35) * glow;
+      gl_FragColor = vec4(col * uOn, clamp(core + glow, 0.0, 1.0) * uOn);
+    }`,
+};
 
 export const KILLS = {
   vertexShader: TITLE.vertexShader,
@@ -282,6 +359,8 @@ class CinemaStage extends Stage {
   private title?: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private sub?: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
   private kills = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.12), new THREE.ShaderMaterial({ ...KILLS, uniforms: { uCount: { value: 0 }, uOn: { value: 0 } }, transparent: true, depthWrite: false }));
+  private tally = new THREE.Mesh(new THREE.PlaneGeometry(0.5, 0.2), new THREE.ShaderMaterial({ ...TALLY, uniforms: { uCount: { value: 0 }, uOn: { value: 0 }, uAspect: { value: 2.5 } }, transparent: true, depthWrite: false }));
+  private calls: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>[] = [];
   private imgAspect = 16 / 9;
   private subject = new THREE.Vector2(0.5, 0.5);
   private light = new THREE.Vector2(0.5, 0.8);
@@ -289,7 +368,7 @@ class CinemaStage extends Stage {
   private D = 1;
   private a = 1;
 
-  constructor(canvas: HTMLCanvasElement, private o: { champ: string; champName: string; player: string }, opts: StageOpts) {
+  constructor(canvas: HTMLCanvasElement, private o: { champ: string; champName: string; player: string; titleStyle?: TitleStyle; killStyle?: KillStyle }, opts: StageOpts) {
     super(canvas, { autoExit: 10.5, outro: 1.6, ...opts });
     this.scene.fog = null;
     this.bloom.strength = 0.35;
@@ -311,13 +390,18 @@ class CinemaStage extends Stage {
       transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
     }));
     this.kills.position.z = 0.03;
-    this.scene.add(this.plane, this.dust, this.kills);
+    this.tally.position.z = 0.03;
+    this.scene.add(this.plane, this.dust, this.kills, this.tally);
     this.load();
     this.start();
   }
 
   private async load() {
-    const [img] = await Promise.all([loadImage(holoArt(this.o.champ)), loadFonts()]);
+    const st = TITLE_STYLES[this.o.titleStyle ?? "epique"];
+    const fontsReady = document.fonts?.load
+      ? Promise.all([document.fonts.load(`${st.weight} 100px ${st.family}`), document.fonts.load(`${st.subWeight} 60px ${st.sub}`), document.fonts.load(`400 60px Montserrat`)]).catch(() => {})
+      : Promise.resolve();
+    const [img] = await Promise.all([loadImage(holoArt(this.o.champ)), loadFonts(), fontsReady]);
     if (this.disposed) return;
     if (img) {
       const tex = new THREE.Texture(img);
@@ -340,11 +424,15 @@ class CinemaStage extends Stage {
       this.scene.add(m);
       return m;
     };
-    this.title = mk(titleTexture([{ text: "PENTAKILL", font: "900", size: 220, spacing: 40, gold: true }], 2400), 0.05);
+    const ts = this.o.titleStyle ?? "epique";
+    this.title = mk(titleTexture([titleLine(ts, "PENTAKILL", 220)], 2400), 0.05);
     this.sub = mk(titleTexture([
-      { text: this.o.player.toUpperCase(), font: "700", size: 96, spacing: 22 },
-      { text: `${this.o.champName}  ·  5 éliminations d'affilée`, font: "500", size: 56, spacing: 6, color: "#e9d6a8" },
+      { text: this.o.player.toUpperCase(), font: st.subWeight, size: 96, spacing: 96 * st.subSpacing, family: st.sub },
+      { text: `${this.o.champName}  ·  5 éliminations d'affilée`, font: "400", size: 54, spacing: 8, color: "#e9d6a8", family: "Montserrat" },
     ], 2000), 0.04);
+    if ((this.o.killStyle ?? "annonces") === "annonces") {
+      this.calls = ["DOUBLE KILL", "TRIPLE KILL", "QUADRA KILL"].map((w) => mk(titleTexture([titleLine(ts, w, 150)], 2400), 0.05));
+    }
     this.ready = this.now();
     this.layout();
   }
@@ -362,8 +450,8 @@ class CinemaStage extends Stage {
     this.dust.material.uniforms.uPx.value = this.pointScale;
     const viewW = 2 * this.a;
     const tw = Math.min(viewW * 0.86, 2.3);
-    if (this.title) this.title.scale.setScalar(tw / (this.title.geometry.parameters.width));
-    if (this.sub) this.sub.scale.setScalar(Math.min(viewW * 0.84, 1.7) / this.sub.geometry.parameters.width);
+    if (this.title) this.title.scale.setScalar(Math.min(tw / this.title.geometry.parameters.width, 0.5));
+    if (this.sub) this.sub.scale.setScalar(Math.min(Math.min(viewW * 0.84, 1.7) / this.sub.geometry.parameters.width, 0.3));
     this.kills.scale.setScalar(Math.min(viewW * 0.5, 0.75));
   }
 
@@ -419,22 +507,39 @@ class CinemaStage extends Stage {
     dm.uBand.value = u.uBand.value;
     dm.uResY.value = this.h * this.renderer.getPixelRatio();
 
-    // Five kills light up, then the title.
-    const kc = r >= 0 ? (r - 2.9) / 0.32 : 0;
+    // The kills, in the chosen style, then the title.
+    const ks = this.o.killStyle ?? "annonces";
+    const K0 = ks === "annonces" ? 2.6 : 2.9, KS = ks === "annonces" ? 0.7 : 0.32;
+    const kc = r >= 0 ? (r - K0) / KS : 0;
     const km = this.kills.material.uniforms;
     km.uCount.value = Math.max(0, Math.min(5, kc + 1));
-    km.uOn.value = smooth(2.6, 3.0, r) * fade;
-    for (let i = 0; i < 5; i++) if (r >= 2.9 + i * 0.32) this.once(`kill${i}`, () => sfx.pip(i));
+    km.uOn.value = ks === "losanges" ? smooth(K0 - 0.3, K0 + 0.1, r) * fade : 0;
     this.kills.position.y = wide ? -0.72 : -0.68;
+    const tu = this.tally.material.uniforms;
+    tu.uCount.value = Math.max(0, Math.min(5, (r - K0) / 0.28 + 0.6));
+    tu.uOn.value = ks === "traits" ? smooth(K0 - 0.1, K0 + 0.1, r) * fade : 0;
+    this.tally.scale.setScalar(Math.min(1, (2 * this.a * 0.4) / 0.5) * 0.9);
+    this.tally.position.y = wide ? -0.1 : -0.06;
+    if (ks === "losanges" || ks === "traits") for (let i = 0; i < 5; i++) if (r >= K0 + i * (ks === "traits" ? 0.28 : KS)) this.once(`kill${i}`, () => sfx.pip(i));
+    this.calls.forEach((m, i) => {
+      const c0 = K0 + i * KS, lt = r - c0;
+      const cu = m.material.uniforms;
+      cu.uReveal.value = smooth(0, 0.14, lt);
+      cu.uSweep.value = -1;
+      cu.uOn.value = smooth(0, 0.12, lt) * (1 - smooth(KS * 0.75, KS, lt)) * fade;
+      m.position.y = wide ? -0.32 : -0.28;
+      m.scale.setScalar(Math.min(Math.min(2 * this.a * 0.8, 2.0) / m.geometry.parameters.width, 0.42) * (1.12 - smooth(0, 0.35, lt) * 0.12));
+      if (lt >= 0) this.once(`call${i}`, () => sfx.pip(i + 1));
+    });
 
-    const tT = r - 4.6;
+    const tT = r - (ks === "annonces" ? K0 + 3 * KS : 4.6);
     if (this.title && this.sub) {
       const tm = this.title.material.uniforms, sm = this.sub.material.uniforms;
       tm.uReveal.value = smooth(0, 1.1, tT);
       tm.uSweep.value = tT < 0 ? -1 : -0.3 + ((tT - 0.6) * 0.45) % 2.4;
       tm.uOn.value = fade;
       this.title.position.y = wide ? -0.32 : -0.28;
-      this.title.scale.setScalar((Math.min(2 * this.a * 0.86, 2.3) / this.title.geometry.parameters.width) * (1.04 - smooth(0, 3, tT) * 0.04));
+      this.title.scale.setScalar(Math.min(Math.min(2 * this.a * 0.86, 2.3) / this.title.geometry.parameters.width, 0.5) * (1.04 - smooth(0, 3, tT) * 0.04));
       sm.uReveal.value = smooth(0.7, 1.7, tT);
       sm.uSweep.value = -1;
       sm.uOn.value = fade * 0.95;
@@ -444,6 +549,6 @@ class CinemaStage extends Stage {
   }
 }
 
-export function CinemaPentakill({ champ, champName, player, onClose }: { champ: string; champName: string; player: string; onClose: () => void }) {
-  return <Overlay label={`Pentakill de ${player} avec ${champName}`} onClose={onClose} make={(c, o) => new CinemaStage(c, { champ, champName, player }, o)} />;
+export function CinemaPentakill({ champ, champName, player, titleStyle, killStyle, onClose }: { champ: string; champName: string; player: string; titleStyle?: TitleStyle; killStyle?: KillStyle; onClose: () => void }) {
+  return <Overlay label={`Pentakill de ${player} avec ${champName}`} onClose={onClose} make={(c, o) => new CinemaStage(c, { champ, champName, player, titleStyle, killStyle }, o)} />;
 }

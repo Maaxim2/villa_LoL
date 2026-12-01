@@ -28,6 +28,9 @@ const KDAS = ["14/2/9", "6/4/12", "1/3/21", "2/11/3", "9/5/7"];
 
 type Show = "" | "penta" | "cine" | "glass" | "gold" | "dust" | "reveal" | "king" | "cere";
 
+const TITLE_OPTS = [{ value: "epique", label: "Épique (Cinzel, or)" }, { value: "trailer", label: "Trailer (fine, argent)" }, { value: "brut", label: "Brut (condensée, blanc)" }, { value: "tech", label: "Tech (actuelle)" }];
+const KILL_OPTS = [{ value: "annonces", label: "Double, Triple, Quadra" }, { value: "traits", label: "Traits de lumière" }, { value: "losanges", label: "Losanges (actuels)" }, { value: "aucun", label: "Aucun" }];
+
 const APPROACHES: { k: Show; n: string; title: string; text: string }[] = [
   { k: "cine", n: "A", title: "Plan de cinéma", text: "Le splash art devient une scène en profondeur. La caméra glisse dedans comme dans un trailer, la mise au point passe du décor au champion, puis « PENTAKILL » apparaît en or." },
   { k: "glass", n: "B", title: "Verre qui explose", text: "Chaque kill fissure une vitre fumée. Au cinquième, elle explose au ralenti en centaines d’éclats qui portent le splash art et révèlent le champion derrière." },
@@ -44,9 +47,14 @@ export default function Labo() {
   const [who, setWho] = useState("");
   const [champ, setChamp] = useState("Jinx");
   const [gl, setGl] = useState(true);
+  const [titleStyle, setTitleStyle] = useState("epique");
+  const [killStyle, setKillStyle] = useState("annonces");
 
   useEffect(() => {
     setGl(webglOk());
+    const q = new URLSearchParams(window.location.search);
+    if (q.get("titre")) setTitleStyle(q.get("titre")!);
+    if (q.get("kills")) setKillStyle(q.get("kills")!);
     fetch("/api/state").then((r) => (r.ok ? r.json() : undefined)).then((s) => s && setState(s)).catch(() => {});
   }, []);
 
@@ -119,6 +127,10 @@ export default function Labo() {
             <h2><i>★</i>Nouvelles approches</h2>
           </header>
           <p>Quatre styles complètement différents de l&apos;hologramme, sur le même pentakill. Le joueur et le champion sont ceux choisis dans la section 1. Lance-les et dis-moi lequel tu gardes.</p>
+          <div className="labo-controls">
+            <HexSelect label="Typo du titre (A)" value={titleStyle} onChange={setTitleStyle} options={TITLE_OPTS} />
+            <HexSelect label="Kills (A)" value={killStyle} onChange={setKillStyle} options={KILL_OPTS} />
+          </div>
           <div className="labo-approaches">
             {APPROACHES.map((x) => (
               <button key={x.k} className="labo-approach" onClick={() => setShow(x.k)} aria-label={`Lancer : ${x.title}`}>
@@ -216,7 +228,7 @@ export default function Labo() {
       {show === "penta" && (gl
         ? <HoloPentakill champ={champ} champName={champName(champ)} player={player} onClose={close} />
         : <PentaKill champ={champ} champName={champName(champ)} player={player} onClose={close} />)}
-      {show === "cine" && <CinemaPentakill champ={champ} champName={champName(champ)} player={player} onClose={close} />}
+      {show === "cine" && <CinemaPentakill champ={champ} champName={champName(champ)} player={player} titleStyle={titleStyle as "epique"} killStyle={killStyle as "annonces"} onClose={close} />}
       {show === "glass" && <ShatterPentakill champ={champ} champName={champName(champ)} player={player} onClose={close} />}
       {show === "gold" && <GoldPentakill champ={champ} champName={champName(champ)} player={player} onClose={close} />}
       {show === "dust" && <DissolvePentakill champ={champ} champName={champName(champ)} player={player} onClose={close} />}
