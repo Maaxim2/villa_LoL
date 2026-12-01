@@ -9,24 +9,33 @@ import { ClientBackground } from "../hextech";
 import { GoldText, champIcon, sfx, sound, splashArt } from "../fx";
 import { Ceremony, Coronation, GameReveal, LiveBoard, PentaKill, ReactiveCrystal, type CrystalMood, type RevealPlayer } from "../fx-scenes";
 
+// three.js only loads on this page, and only in the browser.
+const HoloPentakill = dynamic(() => import("../holo/scenes").then((m) => m.HoloPentakill), { ssr: false });
+const HoloReveal = dynamic(() => import("../holo/scenes").then((m) => m.HoloReveal), { ssr: false });
+const HoloCoronation = dynamic(() => import("../holo/scenes").then((m) => m.HoloCoronation), { ssr: false });
+const HoloCeremony = dynamic(() => import("../holo/scenes").then((m) => m.HoloCeremony), { ssr: false });
+const HoloCrystal = dynamic(() => import("../holo/scenes").then((m) => m.HoloCrystal), { ssr: false });
+
 const webglOk = () => { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } };
-const HoloPentakill = dynamic(() => import("../holo"), { ssr: false });
 
 const FALLBACK_NAMES = ["Maaxim", "Kévin", "Lulu Enjoyer", "TopDiff", "LePalouf"];
 const FALLBACK_CHAMPS = ["Jinx", "LeeSin", "Lulu", "Garen", "Veigar"];
 const KDAS = ["14/2/9", "6/4/12", "1/3/21", "2/11/3", "9/5/7"];
 
+type Show = "" | "penta" | "reveal" | "king" | "cere";
+
 export default function Labo() {
   const [state, setState] = useState<PublicState>();
   const [soundOn, setSoundOn] = useState(false);
-  const [penta, setPenta] = useState(false);
-  const [cere, setCere] = useState(false);
+  const [show, setShow] = useState<Show>("");
   const [runs, setRuns] = useState({ reveal: 0, king: 0, board: 0 });
   const [mood, setMood] = useState<CrystalMood>("calm");
   const [who, setWho] = useState("");
   const [champ, setChamp] = useState("Jinx");
+  const [gl, setGl] = useState(true);
 
   useEffect(() => {
+    setGl(webglOk());
     fetch("/api/state").then((r) => (r.ok ? r.json() : undefined)).then((s) => s && setState(s)).catch(() => {});
   }, []);
 
@@ -62,6 +71,8 @@ export default function Labo() {
 
   const replay = (k: keyof typeof runs) => setRuns((r) => ({ ...r, [k]: r[k] + 1 }));
   const toggleSound = () => { const on = !soundOn; sound.set(on); setSoundOn(on); if (on) sfx.vote(); };
+  const close = () => setShow("");
+  const launch = (s: Show, fallbackRun?: keyof typeof runs) => (gl || !fallbackRun ? setShow(s) : replay(fallbackRun));
 
   return (
     <>
@@ -70,7 +81,7 @@ export default function Labo() {
         <div className="labo-head">
           <div>
             <h1><GoldText text="LABO D'EFFETS" /></h1>
-            <p>Les grands moments de l&apos;app, avec vos vrais joueurs et les splash arts de Riot. Lance chaque effet, dis ce qu&apos;il faut retoucher, puis on les branche sur les vraies games.</p>
+            <p>Les grands moments de l&apos;app en hologrammes 3D, avec vos vrais joueurs et les splash arts de Riot. Lance chaque effet, dis ce qu&apos;il faut retoucher, puis on les branche sur les vraies games.</p>
           </div>
           <button className={`btn ${soundOn ? "" : "ghost"}`} onClick={toggleSound} aria-pressed={soundOn}>{soundOn ? "Son activé" : "Activer le son"}</button>
         </div>
@@ -82,11 +93,11 @@ export default function Labo() {
               <HexSelect label="Joueur" value={player} onChange={setWho} options={names.map((n) => ({ value: n, label: n }))} />
               <HexSelect searchable label="Champion" value={champ} onChange={setChamp}
                 options={(state?.champList ?? FALLBACK_CHAMPS.map((c) => ({ id: c, name: c }))).map((c) => ({ value: c.id, label: c.name, img: champIcon(v, c.id) }))} />
-              <button className="btn" onClick={() => setPenta(true)}>Lancer</button>
+              <button className="btn" onClick={() => setShow("penta")}>Lancer</button>
             </div>
           </header>
-          <p>Le cristal se charge pendant que les 5 kills s&apos;allument, puis explose : onde de choc, flash, aberration chromatique, et le splash art du champion joué se déchire à travers l&apos;écran. « PENTAKILL » tombe en or forgé, avec des braises qui montent.</p>
-          <button className="labo-preview" onClick={() => setPenta(true)} aria-label="Lancer la cinématique de pentakill">
+          <p>Le projecteur hextech s&apos;allume, les 5 kills envoient leur énergie dans le cristal, puis tout explose : onde de choc, éclairs, et le splash art du champion se projette en hologramme 3D. « PENTAKILL » s&apos;écrit en lettres de lumière.</p>
+          <button className="labo-preview" onClick={() => setShow("penta")} aria-label="Lancer la cinématique de pentakill">
             <img src={splashArt(champ)} alt="" />
             <GoldText text="PENTAKILL" />
           </button>
@@ -95,18 +106,38 @@ export default function Labo() {
         <section className="labo-sec">
           <header>
             <h2><i>2</i>Écran de fin de game</h2>
-            <button className="btn" onClick={() => replay("reveal")}>Lancer</button>
+            <button className="btn" onClick={() => launch("reveal", "reveal")}>Lancer</button>
           </header>
-          <GameReveal players={revealPlayers} win gage="fait la vaisselle." run={runs.reveal} />
+          {gl ? (
+            <>
+              <p>Cinq cartes holographiques se projettent une à une avec les loading arts des champions joués. Le MVP s&apos;avance et passe en or, le boulet se dérègle en rouge avec son tampon, puis le gage tombe.</p>
+              <button className="labo-preview" onClick={() => setShow("reveal")} aria-label="Lancer l'écran de fin de game">
+                <img src={splashArt(champOf(0))} alt="" />
+                <GoldText text="VICTOIRE" />
+              </button>
+            </>
+          ) : (
+            <GameReveal players={revealPlayers} win gage="fait la vaisselle." run={runs.reveal} />
+          )}
         </section>
 
         <div className="labo-grid">
           <section className="labo-sec">
             <header>
               <h2><i>3</i>Couronnement du roi</h2>
-              <button className="btn" onClick={() => replay("king")}>Lancer</button>
+              <button className="btn" onClick={() => launch("king", "king")}>Lancer</button>
             </header>
-            <Coronation name={names[0]} champ={champOf(0)} kda="9.3" ddVersion={v} run={runs.king} />
+            {gl ? (
+              <>
+                <p>Le roi apparaît en hologramme doré, une vraie couronne en or descend du ciel et se pose au-dessus de lui dans une pluie d&apos;éclats.</p>
+                <button className="labo-preview" onClick={() => setShow("king")} aria-label="Lancer le couronnement">
+                  <img src={splashArt(champOf(0))} alt="" />
+                  <GoldText text="ROI" />
+                </button>
+              </>
+            ) : (
+              <Coronation name={names[0]} champ={champOf(0)} kda="9.3" ddVersion={v} run={runs.king} />
+            )}
           </section>
 
           <section className="labo-sec">
@@ -118,17 +149,17 @@ export default function Labo() {
                 ))}
               </div>
             </header>
-            <ReactiveCrystal mood={mood} />
+            {gl ? <HoloCrystal mood={mood} /> : <ReactiveCrystal mood={mood} />}
           </section>
         </div>
 
         <section className="labo-sec">
           <header>
             <h2><i>4</i>Cérémonie des trophées</h2>
-            <button className="btn" onClick={() => setCere(true)}>Lancer la cérémonie</button>
+            <button className="btn" onClick={() => setShow("cere")}>Lancer la cérémonie</button>
           </header>
-          <p>Le mode dimanche soir, à projeter sur la télé. Le cristal devient le trophée, les noms défilent sur un rouleau qui ralentit, compte à rebours, puis le gagnant apparaît en or devant le splash art de son champion, sous une pluie d&apos;éclats hextech.</p>
-          <button className="labo-preview" onClick={() => setCere(true)} aria-label="Lancer la cérémonie des trophées">
+          <p>Le mode dimanche soir, à projeter sur la télé. Le cristal devient le trophée, les noms défilent en hologramme et ralentissent, puis le gagnant apparaît en or avec son champion, sous une pluie d&apos;éclats d&apos;or. Touche l&apos;écran pour passer au trophée suivant.</p>
+          <button className="labo-preview" onClick={() => setShow("cere")} aria-label="Lancer la cérémonie des trophées">
             <img src={splashArt(champOf(0))} alt="" />
             <GoldText text="TROPHÉES" />
           </button>
@@ -155,8 +186,12 @@ export default function Labo() {
         </div>
       </main>
 
-      {penta && (webglOk() ? <HoloPentakill champ={champ} champName={champName(champ)} player={player} onClose={() => setPenta(false)} /> : <PentaKill champ={champ} champName={champName(champ)} player={player} onClose={() => setPenta(false)} />)}
-      {cere && <Ceremony trophies={trophies} names={names} onClose={() => setCere(false)} />}
+      {show === "penta" && (gl
+        ? <HoloPentakill champ={champ} champName={champName(champ)} player={player} onClose={close} />
+        : <PentaKill champ={champ} champName={champName(champ)} player={player} onClose={close} />)}
+      {show === "reveal" && <HoloReveal players={revealPlayers} win gage="fait la vaisselle." onClose={close} />}
+      {show === "king" && <HoloCoronation champ={champOf(0)} name={names[0]} kda="9.3" onClose={close} />}
+      {show === "cere" && (gl ? <HoloCeremony trophies={trophies} names={names} onClose={close} /> : <Ceremony trophies={trophies} names={names} onClose={close} />)}
     </>
   );
 }

@@ -1,12 +1,8 @@
-"use client";
-
 /**
  * Holographic scenes rendered in WebGL (three.js): a hextech projector on a dark floor
  * casts a volumetric beam, and the champion's splash art is rebuilt as a 3D point cloud
  * hologram, with bloom, chromatic aberration and film grain on top.
  */
-import { useEffect, useRef } from "react";
-import { createPortal } from "react-dom";
 import * as THREE from "three";
 import { EffectComposer } from "three/examples/jsm/postprocessing/EffectComposer.js";
 import { RenderPass } from "three/examples/jsm/postprocessing/RenderPass.js";
@@ -18,7 +14,6 @@ import { Line2 } from "three/examples/jsm/lines/Line2.js";
 import { LineGeometry } from "three/examples/jsm/lines/LineGeometry.js";
 import { LineMaterial } from "three/examples/jsm/lines/LineMaterial.js";
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
-import { sfx } from "./fx";
 
 /** Same-origin art, so WebGL can read the pixels. */
 export const holoArt = (champ: string, kind: "splash" | "loading" = "splash") => `/api/art?kind=${kind}&id=${encodeURIComponent(champ)}`;
@@ -32,10 +27,12 @@ export function webglOk() {
   }
 }
 
-const CYAN = new THREE.Color(0.35, 0.92, 1.0);
-const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
+export const CYAN = new THREE.Color(0.35, 0.92, 1.0);
+export const GOLD = new THREE.Color(1.0, 0.7, 0.28);
+export const RED = new THREE.Color(1.0, 0.22, 0.2);
+export const smooth = (a: number, b: number, x: number) => { const t = Math.min(1, Math.max(0, (x - a) / (b - a))); return t * t * (3 - 2 * t); };
 
-const HASH = /* glsl */ `
+export const HASH = /* glsl */ `
   float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 `;
 
@@ -43,16 +40,16 @@ const HASH = /* glsl */ `
 /* Scene pieces                                                         */
 /* ------------------------------------------------------------------ */
 
-function floor() {
+export function floor(tint = CYAN) {
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
-    uniforms: { uTime: { value: 0 }, uWave: { value: -1 }, uPower: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uWave: { value: -1 }, uPower: { value: 0 }, uTint: { value: tint.clone() } },
     vertexShader: /* glsl */ `
       varying vec2 vP;
       void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime, uWave, uPower;
+      uniform float uTime, uWave, uPower; uniform vec3 uTint;
       varying vec2 vP;
       float hexDist(vec2 p){ p = abs(p); return max(dot(p, normalize(vec2(1.0, 1.7320508))), p.x); }
       void main(){
@@ -66,8 +63,8 @@ function floor() {
         float fade = exp(-d * 0.32);
         float wave = uWave < 0.0 ? 0.0 : exp(-pow((d - uWave * 9.0) * 2.2, 2.0)) * (1.0 - smoothstep(0.4, 1.0, uWave));
         float glow = exp(-d * 1.6) * uPower;
-        vec3 col = vec3(0.10, 0.55, 0.75) * line * (0.35 * fade + wave * 1.3 + glow * 1.2);
-        col += vec3(0.25, 0.8, 1.0) * glow * 0.18;
+        vec3 col = uTint * 0.6 * line * (0.35 * fade + wave * 1.3 + glow * 1.2);
+        col += uTint * glow * 0.18;
         gl_FragColor = vec4(col, (line * 0.9 + 0.1) * (fade + wave));
       }`,
   });
@@ -77,17 +74,17 @@ function floor() {
 }
 
 /** Rotating rune rings on the floor around the projector, with the 5 kill pips. */
-function rings() {
+export function rings(tint = CYAN) {
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { uTime: { value: 0 }, uPower: { value: 0 }, uPips: { value: 0 }, uFlash: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uPower: { value: 0 }, uPips: { value: 0 }, uFlash: { value: 0 }, uShowPips: { value: 1 }, uTint: { value: tint.clone() } },
     vertexShader: /* glsl */ `
       varying vec2 vP;
       void main(){ vP = position.xy; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime, uPower, uPips, uFlash;
+      uniform float uTime, uPower, uPips, uFlash, uShowPips; uniform vec3 uTint;
       varying vec2 vP;
       #define PI 3.14159265
       float ring(float r, float c, float w){ return smoothstep(w, 0.0, abs(r - c)); }
@@ -111,16 +108,16 @@ function rings() {
         float tick = step(0.92, fract((a - t * 0.1) / (2.0 * PI) * 90.0));
         v += smoothstep(0.08, 0.0, abs(r - 2.0)) * tick * 0.5;
         // 5 kill pips around the base
-        vec3 col = vec3(0.3, 0.9, 1.0) * v * uPower;
+        vec3 col = uTint * v * uPower;
         for (int i = 0; i < 5; i++) {
           float pa = -PI * 0.5 + (float(i) - 2.0) * 0.34;
           vec2 pc = vec2(cos(pa), sin(pa)) * 1.42;
           float d = length(vP - pc);
           float on = step(float(i) + 0.5, uPips);
           float pip = smoothstep(0.09, 0.06, d) * (0.25 + on * 1.75) + smoothstep(0.2, 0.0, d) * on * 0.5;
-          col += mix(vec3(0.2, 0.6, 0.8), vec3(1.0, 0.8, 0.45), on) * pip * min(1.0, uPower * 2.0);
+          col += mix(vec3(0.2, 0.6, 0.8), vec3(1.0, 0.8, 0.45), on) * pip * min(1.0, uPower * 2.0) * uShowPips;
         }
-        col += vec3(0.5, 0.95, 1.0) * uFlash * exp(-r * 0.9) * 2.5;
+        col += mix(uTint, vec3(1.0), 0.4) * uFlash * exp(-r * 0.9) * 2.5;
         float fade = smoothstep(2.6, 2.2, r);
         gl_FragColor = vec4(col * fade, 1.0);
       }`,
@@ -132,7 +129,7 @@ function rings() {
 }
 
 /** Hexagonal metal pedestal with a gold rim. */
-function pedestal() {
+export function pedestal(tint = CYAN) {
   const g = new THREE.Group();
   const metal = new THREE.MeshStandardMaterial({ color: 0x1b2532, metalness: 0.92, roughness: 0.32 });
   const base = new THREE.Mesh(new THREE.CylinderGeometry(0.95, 1.15, 0.2, 6), metal);
@@ -142,17 +139,17 @@ function pedestal() {
   const rim = new THREE.Mesh(new THREE.CylinderGeometry(0.97, 0.97, 0.035, 6, 1, true), gold);
   rim.position.y = 0.19;
   rim.rotation.y = Math.PI / 6;
-  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.03, 48), new THREE.MeshStandardMaterial({ color: 0x0a2c3a, emissive: 0x2fd8ff, emissiveIntensity: 0.4, metalness: 0.2, roughness: 0.1 }));
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.42, 0.03, 48), new THREE.MeshStandardMaterial({ color: 0x0a2c3a, emissive: tint.clone().multiplyScalar(0.85), emissiveIntensity: 0.4, metalness: 0.2, roughness: 0.1 }));
   lens.position.y = 0.205;
   g.add(base, rim, lens);
   return { group: g, lens: lens.material as THREE.MeshStandardMaterial };
 }
 
 /** Faceted hextech crystal with orbiting shards. */
-function crystal() {
+export function crystal(tint = CYAN, deep = new THREE.Color(0.02, 0.18, 0.32)) {
   const g = new THREE.Group();
   const mat = new THREE.ShaderMaterial({
-    uniforms: { uPower: { value: 0 }, uTime: { value: 0 } },
+    uniforms: { uPower: { value: 0 }, uTime: { value: 0 }, uTint: { value: tint.clone() }, uDeep: { value: deep } },
     vertexShader: /* glsl */ `
       varying vec3 vN; varying vec3 vV; varying vec3 vP;
       void main(){
@@ -163,15 +160,15 @@ function crystal() {
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uPower, uTime;
+      uniform float uPower, uTime; uniform vec3 uTint, uDeep;
       varying vec3 vN; varying vec3 vV; varying vec3 vP;
       void main(){
         float f = pow(1.0 - abs(dot(normalize(vN), vV)), 2.2);
         float facet = 0.5 + 0.5 * dot(normalize(vN), normalize(vec3(0.4, 0.8, 0.3)));
         float core = exp(-length(vP.xz) * 4.0);
-        vec3 deep = vec3(0.02, 0.18, 0.32);
-        vec3 col = deep * (0.6 + facet) + vec3(0.4, 0.95, 1.0) * f * (0.8 + uPower * 2.2);
-        col += vec3(0.7, 1.0, 1.0) * core * uPower * (1.2 + 0.3 * sin(uTime * 7.0));
+        vec3 deep = uDeep;
+        vec3 col = deep * (0.6 + facet) + uTint * f * (0.8 + uPower * 2.2);
+        col += mix(uTint, vec3(1.0), 0.6) * core * uPower * (1.2 + 0.3 * sin(uTime * 7.0));
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
@@ -192,13 +189,13 @@ function crystal() {
 }
 
 /** Volumetric projection beam. */
-function beam() {
+export function beam(tint = CYAN, top = 2.7, height = 4.3) {
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     side: THREE.DoubleSide,
     blending: THREE.AdditiveBlending,
-    uniforms: { uTime: { value: 0 }, uPower: { value: 0 }, uFlash: { value: 0 } },
+    uniforms: { uTime: { value: 0 }, uPower: { value: 0 }, uFlash: { value: 0 }, uTint: { value: tint.clone() } },
     vertexShader: /* glsl */ `
       varying vec2 vUv; varying float vF;
       void main(){
@@ -210,7 +207,7 @@ function beam() {
         gl_Position = projectionMatrix * viewMatrix * wp;
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime, uPower, uFlash;
+      uniform float uTime, uPower, uFlash; uniform vec3 uTint;
       varying vec2 vUv; varying float vF;
       ${HASH}
       void main(){
@@ -221,18 +218,18 @@ function beam() {
         float bands = 0.75 + 0.25 * sin(y * 30.0 - uTime * 3.0);
         float n = hash(vec2(floor(vUv.x * 120.0), floor(y * 60.0 - uTime * 20.0)));
         float a = vert * soft * streak * bands * (0.85 + 0.15 * n);
-        vec3 col = vec3(0.25, 0.85, 1.0) * a * (0.055 * uPower + uFlash * 0.5);
+        vec3 col = uTint * a * (0.055 * uPower + uFlash * 0.5);
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
-  const geo = new THREE.CylinderGeometry(2.7, 0.36, 4.3, 96, 1, true);
+  const geo = new THREE.CylinderGeometry(top, 0.36, height, 96, 1, true);
   const m = new THREE.Mesh(geo, mat);
-  m.position.y = 0.22 + 4.3 / 2;
+  m.position.y = 0.22 + height / 2;
   return { mesh: m, mat };
 }
 
 /** Dust rising in the beam. */
-function dust() {
+export function dust(tint = CYAN) {
   const N = 700;
   const pos = new Float32Array(N * 3), rnd = new Float32Array(N);
   for (let i = 0; i < N; i++) {
@@ -249,12 +246,12 @@ function dust() {
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { uTime: { value: 0 }, uPower: { value: 0 }, uScale: { value: 1 } },
+    uniforms: { uTime: { value: 0 }, uPower: { value: 0 }, uScale: { value: 1 }, uRise: { value: 1 }, uTint: { value: tint.clone() } },
     vertexShader: /* glsl */ `
-      uniform float uTime, uScale; attribute float aR; varying float vA;
+      uniform float uTime, uScale, uRise; attribute float aR; varying float vA;
       void main(){
         vec3 p = position;
-        p.y = 0.2 + mod(p.y + uTime * (0.12 + aR * 0.25), 4.3);
+        p.y = 0.2 + mod(p.y + uTime * uRise * (0.12 + aR * 0.25), 4.3);
         p.x += sin(uTime * 0.7 + aR * 30.0) * 0.06;
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
@@ -262,15 +259,14 @@ function dust() {
         vA = (1.0 - (p.y - 0.2) / 4.3) * (0.4 + 0.6 * sin(uTime * 3.0 + aR * 50.0) * 0.5 + 0.3);
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uPower; varying float vA;
-      void main(){ float d = length(gl_PointCoord - 0.5); gl_FragColor = vec4(vec3(0.5, 0.95, 1.0) * smoothstep(0.5, 0.0, d) * vA * uPower, 1.0); }`,
+      uniform float uPower; uniform vec3 uTint; varying float vA;
+      void main(){ float d = length(gl_PointCoord - 0.5); gl_FragColor = vec4(mix(uTint, vec3(1.0), 0.3) * smoothstep(0.5, 0.0, d) * vA * uPower, 1.0); }`,
   });
   return { points: new THREE.Points(geo, mat), mat };
 }
 
 /** The champion as a 3D point cloud hologram, plus a faint solid layer behind it. */
-function hologram(img: HTMLImageElement, width: number) {
-  const SW = 320;
+export function hologram(img: HTMLImageElement, width: number, tint = CYAN, SW = 320) {
   const SH = Math.round((SW * img.naturalHeight) / img.naturalWidth);
   const cv = document.createElement("canvas");
   cv.width = SW;
@@ -306,7 +302,7 @@ function hologram(img: HTMLImageElement, width: number) {
   geo.setAttribute("aRnd", new THREE.Float32BufferAttribute(rnd, 4));
   const uniforms = {
     uTime: { value: 0 }, uBuild: { value: 0 }, uDissolve: { value: 0 }, uGlitch: { value: 0 },
-    uScale: { value: 1 }, uSweep: { value: -1 }, uSettle: { value: 0 }, uH: { value: height }, uSpacing: { value: width / SW },
+    uScale: { value: 1 }, uSweep: { value: -1 }, uSettle: { value: 0 }, uTint: { value: tint.clone() }, uTintMix: { value: 0.3 }, uH: { value: height }, uSpacing: { value: width / SW },
   };
   const mat = new THREE.ShaderMaterial({
     transparent: true,
@@ -347,14 +343,14 @@ function hologram(img: HTMLImageElement, width: number) {
         vA = aRnd.w * smoothstep(0.0, 0.25, k) * (1.0 - d) * (1.0 - uSettle * 0.75);
       }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime, uSweep;
+      uniform float uTime, uSweep, uTintMix; uniform vec3 uTint;
       varying vec3 vColor; varying float vA; varying float vY;
       void main(){
         float d = length(gl_PointCoord - 0.5);
         float a = smoothstep(0.5, 0.1, d);
         float lum = dot(vColor, vec3(0.299, 0.587, 0.114));
-        vec3 tint = vec3(0.35, 0.9, 1.0);
-        vec3 col = mix(vColor * 1.1, tint * (lum * 1.3 + 0.1), 0.3);
+        vec3 tint = uTint;
+        vec3 col = mix(vColor * 1.1, tint * (lum * 1.3 + 0.1), uTintMix);
         float scan = 0.62 + 0.38 * smoothstep(-0.3, 1.0, sin(vY * 260.0 - uTime * 5.0));
         float sweep = exp(-pow((vY - uSweep) * 9.0, 2.0));
         col = col * scan + tint * sweep * 0.9;
@@ -374,7 +370,7 @@ function hologram(img: HTMLImageElement, width: number) {
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { map: { value: tex }, uTime: uniforms.uTime, uOn: { value: 0 }, uReveal: { value: 0 }, uGlitch: uniforms.uGlitch, uRefl: { value: 0 } },
+    uniforms: { map: { value: tex }, uTime: uniforms.uTime, uOn: { value: 0 }, uReveal: { value: 0 }, uGlitch: uniforms.uGlitch, uRefl: { value: 0 }, uTint: uniforms.uTint, uTintMix: uniforms.uTintMix },
     vertexShader: /* glsl */ `
       uniform sampler2D map;
       varying vec2 vUv;
@@ -391,7 +387,7 @@ function hologram(img: HTMLImageElement, width: number) {
         gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
       }`,
     fragmentShader: /* glsl */ `
-      uniform sampler2D map; uniform float uTime, uOn, uReveal, uGlitch, uRefl; varying vec2 vUv;
+      uniform sampler2D map; uniform float uTime, uOn, uReveal, uGlitch, uRefl, uTintMix; uniform vec3 uTint; varying vec2 vUv;
       ${HASH}
       void main(){
         vec2 uv = vUv;
@@ -402,8 +398,8 @@ function hologram(img: HTMLImageElement, width: number) {
         float lum = dot(c, vec3(0.299, 0.587, 0.114));
         vec2 e = (vUv - 0.5) * 2.0;
         float mask = smoothstep(1.0, 0.62, sqrt(e.x * e.x * 0.85 + e.y * e.y * 1.15));
-        vec3 tint = vec3(0.35, 0.9, 1.0);
-        vec3 col = mix(c, tint * lum * 1.4, 0.15);
+        vec3 tint = uTint;
+        vec3 col = mix(c, tint * lum * 1.4, uTintMix * 0.5);
         col = pow(col, vec3(0.85)) * 1.05;
         float scan = 0.84 + 0.16 * sin(gl_FragCoord.y * 2.1);
         float band = 0.92 + 0.08 * sin(vUv.y * 14.0 - uTime * 2.5);
@@ -433,23 +429,31 @@ function hologram(img: HTMLImageElement, width: number) {
 }
 
 /** A line of holographic text, drawn on a canvas and revealed by a scan line. */
-function holoText(lines: { text: string; font: string; size: number; spacing?: number; color?: string }[], width: number) {
+export type TextLine = { text: string; font: string; size: number; spacing?: number; color?: string };
+export function holoText(lines: TextLine[], width: number, tint = CYAN) {
   const W = 2048;
   const H = Math.round(lines.reduce((s, l) => s + l.size * 1.35, 0) + 40);
   const cv = document.createElement("canvas");
   cv.width = W;
   cv.height = H;
   const cx = cv.getContext("2d")!;
-  cx.textAlign = "center";
-  cx.textBaseline = "middle";
-  let y = 20;
-  for (const l of lines) {
-    cx.font = `${l.font} ${l.size}px ${l.font.includes("900") || l.font.includes("800") ? "Orbitron" : "'Exo 2'"}, sans-serif`;
-    (cx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${l.spacing ?? 0}px`;
-    cx.fillStyle = l.color ?? "#fff";
-    cx.fillText(l.text, W / 2, y + (l.size * 1.35) / 2);
-    y += l.size * 1.35;
-  }
+  const draw = (ls: TextLine[]) => {
+    cx.clearRect(0, 0, W, H);
+    cx.textAlign = "center";
+    cx.textBaseline = "middle";
+    let y = 20;
+    for (const l of ls) {
+      cx.font = `${l.font} ${l.size}px ${l.font.includes("900") || l.font.includes("800") ? "Orbitron" : "'Exo 2'"}, sans-serif`;
+      (cx as CanvasRenderingContext2D & { letterSpacing?: string }).letterSpacing = `${l.spacing ?? 0}px`;
+      cx.fillStyle = l.color ?? "#fff";
+      // Shrink lines that would overflow the canvas.
+      const w = cx.measureText(l.text).width;
+      if (w > W * 0.96) cx.font = `${l.font} ${Math.floor((l.size * W * 0.96) / w)}px ${l.font.includes("900") || l.font.includes("800") ? "Orbitron" : "'Exo 2'"}, sans-serif`;
+      cx.fillText(l.text, W / 2, y + (l.size * 1.35) / 2);
+      y += l.size * 1.35;
+    }
+  };
+  draw(lines);
   const tex = new THREE.CanvasTexture(cv);
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.anisotropy = 4;
@@ -457,10 +461,10 @@ function holoText(lines: { text: string; font: string; size: number; spacing?: n
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { map: { value: tex }, uReveal: { value: 0 }, uTime: { value: 0 }, uGlitch: { value: 0 }, uGain: { value: 1.6 } },
+    uniforms: { map: { value: tex }, uReveal: { value: 0 }, uTime: { value: 0 }, uGlitch: { value: 0 }, uGain: { value: 1.6 }, uTint: { value: tint.clone() } },
     vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
-      uniform sampler2D map; uniform float uReveal, uTime, uGlitch, uGain; varying vec2 vUv;
+      uniform sampler2D map; uniform float uReveal, uTime, uGlitch, uGain; uniform vec3 uTint; varying vec2 vUv;
       ${HASH}
       void main(){
         vec2 uv = vUv;
@@ -475,28 +479,32 @@ function holoText(lines: { text: string; font: string; size: number; spacing?: n
         float scan = 0.72 + 0.28 * sin(vUv.y * 420.0 - uTime * 9.0);
         float flick = 0.9 + 0.1 * sin(uTime * 53.0) * sin(uTime * 17.0);
         vec3 base = t.rgb * t.a;
-        vec3 col = vec3(r * 0.55, t.a * 0.9, b) * vec3(0.45, 0.95, 1.0) * 0.6 + base * vec3(0.7, 1.0, 1.0) * 0.6;
+        vec3 col = vec3(r * 0.55, t.a * 0.9, b) * uTint * 0.6 + base * mix(uTint, vec3(1.0), 0.6) * 0.6;
         col = col * scan * flick * shown * uGain;
-        col += vec3(0.6, 1.0, 1.0) * lead * 1.2 * smoothstep(0.1, 0.5, vUv.y) * smoothstep(0.9, 0.5, vUv.y);
+        col += mix(uTint, vec3(1.0), 0.5) * lead * 1.2 * smoothstep(0.1, 0.5, vUv.y) * smoothstep(0.9, 0.5, vUv.y);
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
   const height = (width * H) / W;
   const mesh = new THREE.Mesh(new THREE.PlaneGeometry(width, height), mat);
-  return { mesh, mat, tex, height };
+  const set = (ls: TextLine[]) => { draw(ls); tex.needsUpdate = true; };
+  return { mesh, mat, tex, height, set };
 }
 
 /* Hextech lightning: jagged fat lines that re-strike every few frames. */
 const BOLT_SEG = 22;
-class Bolts {
+export class Bolts {
   items: { core: Line2; glow: Line2; geo: LineGeometry; a: THREE.Vector3; b: THREE.Vector3; jag: number; until: number; next: number }[] = [];
   group = new THREE.Group();
   private mats: LineMaterial[] = [];
-  constructor(n: number) {
-    const core = new LineMaterial({ color: 0xd8fbff, linewidth: 2.2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    const glow = new LineMaterial({ color: 0x2bc8ff, linewidth: 9, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending });
+  private tint: LineMaterial[] = [];
+  setTint(c: THREE.Color) { this.tint[0].color.copy(c).lerp(new THREE.Color(1, 1, 1), 0.75).multiplyScalar(2.2); this.tint[1].color.copy(c).multiplyScalar(1.3); }
+  constructor(n: number, tint = CYAN) {
+    const core = new LineMaterial({ color: tint.clone().lerp(new THREE.Color(1, 1, 1), 0.75), linewidth: 2.2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+    const glow = new LineMaterial({ color: tint.clone().multiplyScalar(0.8), linewidth: 9, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending });
     core.color.multiplyScalar(2.2);
     glow.color.multiplyScalar(1.6);
+    this.tint = [core, glow];
     this.mats = [core, glow];
     for (let i = 0; i < n; i++) {
       const geo = new LineGeometry();
@@ -546,7 +554,7 @@ class Bolts {
 }
 
 let glowTex: THREE.Texture | undefined;
-function glowSprite() {
+export function glowSprite() {
   if (!glowTex) {
     const c = document.createElement("canvas");
     c.width = c.height = 128;
@@ -564,7 +572,7 @@ function glowSprite() {
 }
 
 /** Five energy orbs, one per kill, flying from the floor pips into the crystal. */
-function orbs() {
+export function orbs() {
   const g = new THREE.Group();
   const list = Array.from({ length: 5 }, () => {
     const trail = Array.from({ length: 6 }, (_, k) => {
@@ -579,19 +587,19 @@ function orbs() {
 }
 
 /** Flat shockwave rings on impact. */
-function shock() {
+export function shock(tint = CYAN) {
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, side: THREE.DoubleSide, blending: THREE.AdditiveBlending,
-    uniforms: { uP: { value: -1 } },
+    uniforms: { uP: { value: -1 }, uTint: { value: tint.clone() } },
     vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
-      uniform float uP; varying vec2 vUv;
+      uniform float uP; uniform vec3 uTint; varying vec2 vUv;
       void main(){
         if (uP < 0.0 || uP > 1.0) discard;
         float r = length(vUv - 0.5) * 2.0;
         float ring = exp(-pow((r - 0.92) * 22.0, 2.0)) + exp(-pow((r - 0.8) * 60.0, 2.0)) * 0.5;
         float a = pow(1.0 - uP, 2.0);
-        gl_FragColor = vec4(vec3(0.45, 0.95, 1.0) * ring * a * 3.0, 1.0);
+        gl_FragColor = vec4(uTint * ring * a * 3.0, 1.0);
       }`,
   });
   const m = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), mat);
@@ -601,14 +609,14 @@ function shock() {
 }
 
 /** Holographic HUD behind the image: rotating rings, ticks and corner brackets. */
-function hud(w: number, h: number) {
+export function hud(w: number, h: number, tint = CYAN) {
   const size = Math.max(w, h) * 1.35;
   const mat = new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
-    uniforms: { uTime: { value: 0 }, uOn: { value: 0 }, uHalf: { value: new THREE.Vector2(w / size + 0.02, h / size + 0.03) } },
+    uniforms: { uTint: { value: tint.clone() }, uTime: { value: 0 }, uOn: { value: 0 }, uHalf: { value: new THREE.Vector2(w / size + 0.02, h / size + 0.03) } },
     vertexShader: /* glsl */ `varying vec2 vP; void main(){ vP = uv * 2.0 - 1.0; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
     fragmentShader: /* glsl */ `
-      uniform float uTime, uOn; uniform vec2 uHalf; varying vec2 vP;
+      uniform float uTime, uOn; uniform vec2 uHalf; uniform vec3 uTint; varying vec2 vP;
       #define PI 3.14159265
       float ring(float r, float c, float w){ return smoothstep(w, 0.0, abs(r - c)); }
       void main(){
@@ -624,14 +632,14 @@ function hud(w: number, h: number) {
         float by = smoothstep(0.006, 0.0, abs(q.y)) * step(-0.09, q.x) * step(q.x, 0.0);
         v += (bx + by) * 1.4;
         float fade = smoothstep(1.0, 0.85, r) + (bx + by);
-        gl_FragColor = vec4(vec3(0.3, 0.85, 1.0) * v * min(fade, 1.0) * uOn * 0.9, 1.0);
+        gl_FragColor = vec4(uTint * v * min(fade, 1.0) * uOn * 0.9, 1.0);
       }`,
   });
   const m = new THREE.Mesh(new THREE.PlaneGeometry(size, size), mat);
   return { mesh: m, mat };
 }
 
-const GODRAYS = {
+export const GODRAYS = {
   uniforms: { tDiffuse: { value: null }, uLight: { value: new THREE.Vector2(0.5, 0.2) }, uStrength: { value: 0 } },
   vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
@@ -650,11 +658,11 @@ const GODRAYS = {
     }`,
 };
 
-const FINAL = {
-  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uCA: { value: 0 }, uFlash: { value: 0 }, uRes: { value: new THREE.Vector2(1, 1) } },
+export const FINAL = {
+  uniforms: { tDiffuse: { value: null }, uTime: { value: 0 }, uCA: { value: 0 }, uFlash: { value: 0 }, uFlashColor: { value: new THREE.Color(0.55, 0.95, 1.0) }, uVignette: { value: 0.85 }, uRes: { value: new THREE.Vector2(1, 1) } },
   vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
   fragmentShader: /* glsl */ `
-    uniform sampler2D tDiffuse; uniform float uTime, uCA, uFlash; uniform vec2 uRes; varying vec2 vUv;
+    uniform sampler2D tDiffuse; uniform float uTime, uCA, uFlash, uVignette; uniform vec3 uFlashColor; uniform vec2 uRes; varying vec2 vUv;
     ${HASH}
     void main(){
       vec2 d = vUv - 0.5;
@@ -664,8 +672,8 @@ const FINAL = {
       c.r = texture2D(tDiffuse, vUv + off).r;
       c.g = texture2D(tDiffuse, vUv).g;
       c.b = texture2D(tDiffuse, vUv - off).b;
-      c *= 1.0 - smoothstep(0.18, 0.75, r2 * 1.5) * 0.85;
-      c += vec3(0.55, 0.95, 1.0) * uFlash;
+      c *= 1.0 - smoothstep(0.18, 0.75, r2 * 1.5) * uVignette;
+      c += uFlashColor * uFlash;
       c += (hash(vUv * uRes + fract(uTime) * 100.0) - 0.5) * 0.035;
       c *= 0.96 + 0.04 * sin(vUv.y * uRes.y * 1.5);
       gl_FragColor = vec4(c, 1.0);
@@ -676,50 +684,187 @@ const FINAL = {
 /* Stage                                                                */
 /* ------------------------------------------------------------------ */
 
-const FOV = 38;
 
-type PentaOpts = { champ: string; champName: string; player: string; onDone: () => void };
+/* ------------------------------------------------------------------ */
+/* Helpers                                                              */
+/* ------------------------------------------------------------------ */
 
-class PentaStage {
-  private renderer: THREE.WebGLRenderer;
-  private composer: EffectComposer;
-  private bloom: UnrealBloomPass;
-  private final: ShaderPass;
-  private scene = new THREE.Scene();
-  private camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 100);
+export const FOV = 38;
+
+export function loadImage(src: string) {
+  return new Promise<HTMLImageElement | undefined>((res) => {
+    const img = new Image();
+    img.decoding = "async";
+    img.onload = () => res(img);
+    img.onerror = () => res(undefined);
+    img.src = src;
+  });
+}
+
+export function loadFonts() {
+  if (!document.fonts?.load) return Promise.resolve();
+  return Promise.all([document.fonts.load("900 120px Orbitron"), document.fonts.load("700 80px 'Exo 2'"), document.fonts.load("500 80px 'Exo 2'")]).then(() => {}, () => {});
+}
+
+export const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
+
+/** The projector: floor grid, rune rings, pedestal, crystal, beam, dust and its light. */
+export function rig(tint = CYAN, deep?: THREE.Color) {
+  const p = { floor: floor(tint), rings: rings(tint), ped: pedestal(tint), crystal: crystal(tint, deep), beam: beam(tint), dust: dust(tint) };
+  const light = new THREE.PointLight(tint.clone(), 0, 8, 1.6);
+  light.position.set(0, 0.9, 0.2);
+  const group = new THREE.Group();
+  group.add(p.floor.mesh, p.ped.group, p.rings.mesh, p.crystal.group, p.beam.mesh, p.dust.points, light);
+  const tinted = [p.floor.mat, p.rings.mat, p.crystal.mat, p.beam.mat, p.dust.mat];
+  return {
+    ...p,
+    light,
+    group,
+    crystalPos: V(0, 0.72, 0),
+    setTint(c: THREE.Color, deep?: THREE.Color) {
+      tinted.forEach((m) => (m.uniforms.uTint.value as THREE.Color).copy(c));
+      if (deep) (p.crystal.mat.uniforms.uDeep.value as THREE.Color).copy(deep);
+      light.color.copy(c);
+      p.ped.lens.emissive.copy(c).multiplyScalar(0.85);
+    },
+    /** power 0..1 idle energy, flash 0..1 impact, beam 0..1 projection on. */
+    update(time: number, power: number, flash: number, beamOn: number, spin = 1) {
+      p.floor.mat.uniforms.uTime.value = time;
+      p.floor.mat.uniforms.uPower.value = power;
+      const r = p.rings.mat.uniforms;
+      r.uTime.value = time * spin * (1 + flash * 3);
+      r.uPower.value = power * (1 + flash * 1.5);
+      r.uFlash.value = flash;
+      p.crystal.mat.uniforms.uPower.value = power + flash * 2;
+      p.crystal.mat.uniforms.uTime.value = time;
+      p.crystal.group.rotation.y = time * (0.6 * spin + flash * 6);
+      p.crystal.core.position.y = Math.sin(time * 1.4) * 0.04;
+      p.crystal.shards.forEach((s, i) => {
+        const a = time * 1.3 * spin + (i / 6) * Math.PI * 2;
+        s.position.set(Math.cos(a) * 0.48, Math.sin(time * 2 + i) * 0.12, Math.sin(a) * 0.48);
+        s.rotation.set(time * 2 + i, time * 3, 0);
+      });
+      p.ped.lens.emissiveIntensity = 0.4 + power * 1.2 + flash * 6;
+      light.intensity = power * 6 + flash * 40;
+      p.beam.mat.uniforms.uTime.value = time;
+      p.beam.mat.uniforms.uPower.value = beamOn;
+      p.beam.mat.uniforms.uFlash.value = flash;
+      p.dust.mat.uniforms.uTime.value = time;
+      p.dust.mat.uniforms.uPower.value = Math.max(0.3, beamOn) * power;
+    },
+  };
+}
+export type Rig = ReturnType<typeof rig>;
+
+/** A real gold crown with hextech gems. */
+export function crown() {
+  const g = new THREE.Group();
+  const gold = new THREE.MeshStandardMaterial({ color: 0xffc865, metalness: 1, roughness: 0.2, emissive: 0x3a2200, emissiveIntensity: 0.12, side: THREE.DoubleSide });
+  const gem = new THREE.MeshStandardMaterial({ color: 0x0a3040, emissive: 0x37e0ff, emissiveIntensity: 2.2, metalness: 0.3, roughness: 0.1 });
+  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.62, 0.56, 0.26, 64, 1, true), gold);
+  const top = new THREE.Mesh(new THREE.TorusGeometry(0.62, 0.035, 12, 64), gold);
+  top.rotation.x = Math.PI / 2;
+  top.position.y = 0.13;
+  const bot = new THREE.Mesh(new THREE.TorusGeometry(0.56, 0.045, 12, 64), gold);
+  bot.rotation.x = Math.PI / 2;
+  bot.position.y = -0.13;
+  g.add(band, top, bot);
+  const spike = new THREE.ConeGeometry(0.1, 0.42, 4);
+  const ball = new THREE.SphereGeometry(0.045, 16, 12);
+  const stone = new THREE.OctahedronGeometry(0.065, 0);
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2;
+    const s = new THREE.Mesh(spike, gold);
+    s.position.set(Math.cos(a) * 0.6, 0.34, Math.sin(a) * 0.6);
+    s.rotation.y = -a;
+    const b = new THREE.Mesh(ball, i % 2 ? gold : gem);
+    b.position.set(Math.cos(a) * 0.6, 0.57, Math.sin(a) * 0.6);
+    const st = new THREE.Mesh(stone, gem);
+    const a2 = a + Math.PI / 8;
+    st.position.set(Math.cos(a2) * 0.6, 0, Math.sin(a2) * 0.6);
+    st.scale.set(1, 1.3, 0.5);
+    st.lookAt(0, 0, 0);
+    g.add(s, b, st);
+  }
+  return { group: g, gem };
+}
+
+/** Falling gold hex shards (instanced, metallic). */
+export function confetti(n = 180, color = 0xffc865) {
+  const geo = new THREE.TetrahedronGeometry(0.06, 0);
+  const mat = new THREE.MeshStandardMaterial({ color, metalness: 1, roughness: 0.25, emissive: color, emissiveIntensity: 0.25 });
+  const mesh = new THREE.InstancedMesh(geo, mat, n);
+  mesh.frustumCulled = false;
+  const parts = Array.from({ length: n }, () => ({
+    p: V(0, 0, 0), v: V(0, 0, 0), r: V(Math.random() * 6, Math.random() * 6, Math.random() * 6), w: V((Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12, (Math.random() - 0.5) * 12), s: 0.6 + Math.random() * 1.2,
+  }));
+  const m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(), sc = new THREE.Vector3();
+  let t0 = -1;
+  let origin = V(0, 2.5, 0);
+  mesh.visible = false;
+  return {
+    mesh,
+    burst(t: number, at = V(0, 2.5, 0)) {
+      t0 = t;
+      origin = at;
+      parts.forEach((x) => {
+        const a = Math.random() * Math.PI * 2, up = 2 + Math.random() * 5, out = 1 + Math.random() * 3.5;
+        x.v.set(Math.cos(a) * out, up, Math.sin(a) * out * 0.6 + 0.8);
+      });
+      mesh.visible = true;
+    },
+    update(t: number) {
+      if (t0 < 0) return;
+      const dt = t - t0;
+      if (dt > 4.5) { mesh.visible = false; return; }
+      parts.forEach((x, i) => {
+        const drag = Math.exp(-dt * 0.6);
+        x.p.set(origin.x + x.v.x * (1 - drag) / 0.6, origin.y + x.v.y * (1 - drag) / 0.6 - 2.4 * dt * dt, origin.z + x.v.z * (1 - drag) / 0.6);
+        if (x.p.y < 0.03) x.p.y = 0.03;
+        e.set(x.r.x + x.w.x * dt, x.r.y + x.w.y * dt, x.r.z + x.w.z * dt);
+        q.setFromEuler(e);
+        sc.setScalar(x.s * (dt > 3.5 ? 1 - (dt - 3.5) : 1));
+        m4.compose(x.p, q, sc);
+        mesh.setMatrixAt(i, m4);
+      });
+      mesh.instanceMatrix.needsUpdate = true;
+    },
+  };
+}
+
+/* ------------------------------------------------------------------ */
+/* Stage: renderer, post-processing, loop, resize, exit                 */
+/* ------------------------------------------------------------------ */
+
+export type StageOpts = { onDone?: () => void; autoExit?: number; outro?: number };
+
+export abstract class Stage {
+  protected renderer: THREE.WebGLRenderer;
+  protected composer: EffectComposer;
+  protected bloom: UnrealBloomPass;
+  protected rays: ShaderPass;
+  protected final: ShaderPass;
+  protected scene = new THREE.Scene();
+  protected camera = new THREE.PerspectiveCamera(FOV, 1, 0.1, 100);
+  protected env: THREE.Texture;
+  protected disposed = false;
+  protected w = 1;
+  protected h = 1;
+  protected halfV = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
+  protected pointScale = 1;
+  protected offset = 0;
+  protected exitAt = Infinity;
+  protected glitchUntil = 0;
+  protected nextGlitch = Infinity;
+  protected tmp = new THREE.Vector3();
+  private fxaa: FXAAPass;
   private raf = 0;
   private t0 = 0;
-  private ro: ResizeObserver;
-  private env: THREE.Texture;
-  private floor = floor();
-  private rings = rings();
-  private ped = pedestal();
-  private crystal = crystal();
-  private beam = beam();
-  private dust = dust();
-  private holo?: ReturnType<typeof hologram>;
-  private title?: ReturnType<typeof holoText>;
-  private sub?: ReturnType<typeof holoText>;
-  private light = new THREE.PointLight(0x5fe6ff, 0, 8, 1.6);
-  private bolts = new Bolts(10);
-  private orbs = orbs();
-  private shock = shock();
-  private shock2 = shock();
-  private hud?: ReturnType<typeof hud>;
-  private rays!: ShaderPass;
-  private fxaa!: FXAAPass;
-  private nextBolt = 0;
-  private tmp = new THREE.Vector3();
+  private ro?: ResizeObserver;
   private fired = new Set<string>();
-  private dist = 9;
-  private exitAt = Infinity;
-  private glitchUntil = 0;
-  private nextGlitch = 4;
-  private disposed = false;
-  private H = 3.1;
-  private textScale = 1;
+  private extra: { dispose(): void }[] = [];
 
-  constructor(private canvas: HTMLCanvasElement, private o: PentaOpts) {
+  constructor(protected canvas: HTMLCanvasElement, protected opts: StageOpts = {}) {
     const r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
     r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     r.toneMapping = THREE.ACESFilmicToneMapping;
@@ -731,13 +876,9 @@ class PentaStage {
     pm.dispose();
     this.scene.environment = this.env;
     this.scene.fog = new THREE.FogExp2(0x02070c, 0.06);
-
-    this.scene.add(this.floor.mesh, this.ped.group, this.rings.mesh, this.crystal.group, this.beam.mesh, this.dust.points, this.light, this.bolts.group, this.orbs.group, this.shock.mesh, this.shock2.mesh);
-    this.light.position.set(0, 0.9, 0.2);
     const rim = new THREE.DirectionalLight(0xffd08a, 0.6);
     rim.position.set(-3, 4, -2);
-    const fill = new THREE.HemisphereLight(0x3a6a88, 0x020408, 0.25);
-    this.scene.add(rim, fill);
+    this.scene.add(rim, new THREE.HemisphereLight(0x3a6a88, 0x020408, 0.25));
 
     this.composer = new EffectComposer(r);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
@@ -750,279 +891,106 @@ class PentaStage {
     this.composer.addPass(this.fxaa);
     this.final = new ShaderPass(FINAL);
     this.composer.addPass(this.final);
+  }
 
+  /** Subclasses call this at the end of their constructor. */
+  protected start() {
     this.ro = new ResizeObserver(() => this.resize());
-    this.ro.observe(canvas);
+    this.ro.observe(this.canvas);
     this.resize();
-    this.load();
     this.t0 = performance.now();
     this.raf = requestAnimationFrame(this.frame);
   }
 
-  private async load() {
-    const fonts = document.fonts?.load ? Promise.all([document.fonts.load("900 120px Orbitron"), document.fonts.load("700 80px 'Exo 2'")]).catch(() => {}) : Promise.resolve();
-    const img = new Image();
-    img.decoding = "async";
-    const ok = await new Promise<boolean>((res) => {
-      img.onload = () => res(true);
-      img.onerror = () => res(false);
-      img.src = holoArt(this.o.champ);
-    });
-    await fonts;
-    if (this.disposed) return;
-    if (ok) {
-      this.holo = hologram(img, 5.9);
-      this.H = this.holo.height;
-      this.holo.group.position.y = 1.2;
-      this.holo.refl.position.y = -1.2;
-      this.scene.add(this.holo.group, this.holo.refl);
-      this.hud = hud(5.9, this.H);
-      this.hud.mesh.position.set(0, 1.2 + this.H / 2, -0.7);
-      this.scene.add(this.hud.mesh);
-    }
-    this.title = holoText([{ text: "PENTAKILL", font: "900", size: 230, spacing: 34 }], 5.0);
-    this.title.mesh.position.set(0, 2.3, 1.2);
-    this.sub = holoText([
-      { text: this.o.player.toUpperCase(), font: "700", size: 120, spacing: 18 },
-      { text: `${this.o.champName}  ·  5 éliminations d'affilée`, font: "500", size: 70, spacing: 6, color: "#bfefff" },
-    ], 3.4);
-    this.sub.mesh.position.set(0, 1.68, 1.2);
-    this.sub.mat.uniforms.uGain.value = 1.1;
-    this.scene.add(this.title.mesh, this.sub.mesh);
-    this.resize();
-  }
+  protected abstract update(t: number, out: number, fade: number): void;
+  protected layout() {}
+  protected track<T extends { dispose(): void }>(x: T) { this.extra.push(x); return x; }
 
-  private resize() {
+  protected resize() {
     const w = this.canvas.clientWidth || window.innerWidth, h = this.canvas.clientHeight || window.innerHeight;
+    this.w = w;
+    this.h = h;
     this.renderer.setSize(w, h, false);
     this.composer.setSize(w, h);
     this.bloom.resolution.set(w / 2, h / 2);
-    this.bolts.setResolution(w, h);
     this.camera.aspect = w / h;
-    // Keep the whole hologram in frame on portrait phones.
-    const halfV = Math.tan(THREE.MathUtils.degToRad(FOV / 2));
-    const portrait = this.camera.aspect < 1;
-    const needW = (portrait ? 2.3 : 3.0) / (halfV * this.camera.aspect), needH = 2.5 / halfV;
-    this.dist = Math.max(needW, needH);
-    // Shrink the text so it always fits the screen width.
-    const halfW = (this.dist - 1.2) * halfV * this.camera.aspect;
-    this.textScale = Math.min(1, (halfW * 2 * 0.92) / 5.0);
-    this.sub?.mesh.scale.setScalar(Math.min(1, (halfW * 2 * 0.95) / 3.4));
     this.camera.updateProjectionMatrix();
     const pr = this.renderer.getPixelRatio();
-    const scale = (h * pr) / (2 * halfV);
-    this.dust.mat.uniforms.uScale.value = scale;
-    if (this.holo) this.holo.mat.uniforms.uScale.value = scale;
+    this.pointScale = (h * pr) / (2 * this.halfV);
     (this.final.uniforms.uRes.value as THREE.Vector2).set(w * pr, h * pr);
+    this.layout();
   }
 
-  private once(k: string, f: () => void) {
+  protected now() {
+    const ov = (window as unknown as { __holoT?: number }).__holoT;
+    return (typeof ov === "number" ? ov : Math.max(0, (performance.now() - this.t0) / 1000)) + this.offset;
+  }
+
+  protected once(k: string, f: () => void) {
     if (!this.fired.has(k)) { this.fired.add(k); f(); }
   }
 
-  /** Start the outro now (e.g. on tap). */
-  exit() {
-    const t = (performance.now() - this.t0) / 1000;
-    this.exitAt = Math.min(this.exitAt, t);
-  }
-
-  private frame = (now: number) => {
-    if (this.disposed) return;
-    this.raf = requestAnimationFrame(this.frame);
-    const ov = (window as unknown as { __holoT?: number }).__holoT;
-    const t = typeof ov === "number" ? ov : Math.max(0, (now - this.t0) / 1000);
-    const T_IMPACT = 1.75, T_TITLE = 3.4, AUTO_EXIT = 9.5;
-    if (t > AUTO_EXIT) this.exitAt = Math.min(this.exitAt, AUTO_EXIT);
-    const out = Math.max(0, t - this.exitAt);
-    if (out > 1.3) { this.disposed = true; this.o.onDone(); return; }
-    const fadeOut = 1 - smooth(0.4, 1.3, out);
-
-    // Ignition + kill pips
-    const power = smooth(0.0, 0.9, t) * fadeOut;
-    const pips = Math.min(5, Math.max(0, Math.floor((t - 0.55) / 0.2) + 1));
-    for (let i = 1; i <= pips; i++) this.once(`pip${i}`, () => sfx.pip(i));
-    this.once("charge", () => sfx.charge());
-
-    // Impact
-    const since = t - T_IMPACT;
-    if (since >= 0) this.once("impact", () => sfx.impact());
-    const flash = since >= 0 ? Math.exp(-since * 7) * 0.8 : 0;
-    const built = this.holo ? since : -1;
-
-    // Uniforms
-    const time = t;
-    this.floor.mat.uniforms.uTime.value = time;
-    this.floor.mat.uniforms.uPower.value = power;
-    this.floor.mat.uniforms.uWave.value = since >= 0 ? Math.min(1, since / 1.6) : -1;
-    const rU = this.rings.mat.uniforms;
-    rU.uTime.value = time * (1 + flash * 3);
-    rU.uPower.value = power * (1 + flash * 1.5);
-    rU.uPips.value = since >= 0 ? 5 : pips;
-    rU.uFlash.value = flash;
-    this.crystal.mat.uniforms.uPower.value = power * (0.6 + smooth(0, 1.6, t) * 0.4) + flash * 2;
-    this.crystal.mat.uniforms.uTime.value = time;
-    this.crystal.group.rotation.y = time * (0.6 + flash * 6);
-    this.crystal.core.position.y = Math.sin(time * 1.4) * 0.04;
-    this.crystal.shards.forEach((s, i) => {
-      const a = time * 1.3 + (i / 6) * Math.PI * 2;
-      s.position.set(Math.cos(a) * 0.48, Math.sin(time * 2 + i) * 0.12, Math.sin(a) * 0.48);
-      s.rotation.set(time * 2 + i, time * 3, 0);
-    });
-    this.ped.lens.emissiveIntensity = 0.4 + power * 1.2 + flash * 6;
-    this.light.intensity = (power * 6 + flash * 40) * fadeOut;
-    this.beam.mat.uniforms.uTime.value = time;
-    this.beam.mat.uniforms.uPower.value = (since >= 0 ? 1 : smooth(0.3, 1.6, t) * 0.25) * fadeOut;
-    this.beam.mat.uniforms.uFlash.value = flash;
-    this.dust.mat.uniforms.uTime.value = time;
-    this.dust.mat.uniforms.uPower.value = (since >= 0 ? 1 : 0.3) * power;
-
-    // Glitches: one on impact, then random small ones
-    if (t > this.nextGlitch && since > 2) {
+  /** Random short glitches once `from` is reached. Returns 0..1. */
+  protected glitch(t: number, from: number) {
+    if (this.nextGlitch === Infinity) this.nextGlitch = from;
+    if (t > this.nextGlitch) {
       this.glitchUntil = t + 0.1 + Math.random() * 0.12;
       this.nextGlitch = t + 1.4 + Math.random() * 2.2;
     }
-    const glitch = (t < this.glitchUntil ? 0.7 : 0) + (since >= 0 && since < 0.35 ? 1 : 0) + (out > 0 && out < 0.3 ? 1 : 0);
+    return t < this.glitchUntil ? 0.7 : 0;
+  }
 
-    if (this.holo) {
-      const u = this.holo.mat.uniforms;
-      u.uTime.value = time;
-      u.uBuild.value = built >= 0 ? built / 1.35 : 0;
-      u.uGlitch.value = glitch;
-      u.uDissolve.value = out > 0 ? out / 1.0 : 0;
-      u.uSweep.value = built >= 0 ? ((built * 0.55) % 1.6) - 0.2 : -1;
-      this.holo.fillMat.uniforms.uOn.value = fadeOut * (t < this.glitchUntil ? 0.6 : 1);
-      this.holo.fillMat.uniforms.uReveal.value = built >= 0 ? smooth(0.5, 1.9, built) : 0;
-      u.uSettle.value = smooth(1.4, 2.4, built);
-      this.holo.group.rotation.y = Math.sin(time * 0.35) * 0.08;
-      this.holo.refl.rotation.y = this.holo.group.rotation.y;
-    }
-    const titleT = t - T_TITLE;
-    if (this.title && this.sub) {
-      if (titleT >= 0) this.once("title", () => { for (let i = 0; i < 5; i++) setTimeout(() => !this.disposed && sfx.slam(), i * 70); });
-      const tu = this.title.mat.uniforms;
-      tu.uReveal.value = titleT >= 0 ? Math.min(1, titleT / 0.55) : 0;
-      tu.uTime.value = time;
-      tu.uGlitch.value = glitch + (titleT >= 0 && titleT < 0.2 ? 1 : 0);
-      tu.uGain.value = 1.05 * fadeOut;
-      const su = this.sub.mat.uniforms;
-      su.uReveal.value = titleT >= 0.5 ? Math.min(1, (titleT - 0.5) / 0.5) : 0;
-      su.uTime.value = time;
-      su.uGlitch.value = glitch * 0.6;
-      su.uGain.value = 0.95 * fadeOut;
-      const s = 1 + (titleT >= 0 ? Math.exp(-titleT * 9) * 0.25 : 0);
-      this.title.mesh.scale.setScalar(s * this.textScale);
-    }
-
-    // Lightning, orbs, shockwaves, HUD
-    const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
-    const CRYSTAL = V(0, 0.72, 0);
-    const pipPos = (i: number) => { const pa = -Math.PI / 2 + (i - 2) * 0.34; return V(Math.cos(pa) * 1.42, 0.22, -Math.sin(pa) * 1.42); };
-    if (out === 0) {
-      if (t > 0.3 && since < 0 && t >= this.nextBolt) {
-        const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 1.2;
-        this.bolts.strike(CRYSTAL, V(Math.cos(a) * r, 0.21, Math.sin(a) * r), t, 0.1 + Math.random() * 0.08, 0.9);
-        this.nextBolt = t + 0.07 + Math.random() * 0.1;
-      }
-      if (since >= 0 && since < 0.6 && t >= this.nextBolt) {
-        for (let k = 0; k < 2; k++) this.bolts.strike(CRYSTAL, V((Math.random() - 0.5) * 5.4, 1.4 + Math.random() * 3, (Math.random() - 0.5) * 0.6), t, 0.12, 0.7);
-        this.nextBolt = t + 0.04;
-      }
-      if (since >= 2 && t >= this.nextBolt) {
-        const side = Math.random() < 0.5 ? -1 : 1, y0 = 1.4 + Math.random() * (this.H - 0.4);
-        this.bolts.strike(V(side * 2.9, y0, 0), V(side * 2.6, y0 + 0.4 + Math.random() * 0.8, 0.2), t, 0.12, 1.3);
-        this.nextBolt = t + 0.7 + Math.random() * 1.4;
-      }
-    }
-    for (let i = 0; i < 5; i++) {
-      const o = this.orbs.list[i];
-      const tStart = 0.55 + i * 0.2;
-      if (t >= tStart && o.t0 < 0) { o.t0 = tStart; this.bolts.strike(pipPos(i), CRYSTAL, t, 0.22, 0.6); }
-      o.trail.forEach((s, k) => {
-        const u = (t - tStart - k * 0.035) / 0.42;
-        s.visible = u >= 0 && u <= 1 && out === 0;
-        if (!s.visible) return;
-        const e = u * u * (3 - 2 * u);
-        const a = pipPos(i), c = CRYSTAL;
-        const ctrl = V(a.x * 0.6, 1.6, a.z * 0.6);
-        const p = a.clone().multiplyScalar((1 - e) * (1 - e)).addScaledVector(ctrl, 2 * (1 - e) * e).addScaledVector(c, e * e);
-        s.position.copy(p);
-        s.scale.setScalar((0.34 - k * 0.04) * (1 - u * 0.4));
-      });
-    }
-    this.bolts.update(t, fadeOut);
-    this.shock.mat.uniforms.uP.value = since >= 0 ? since / 0.9 : -1;
-    this.shock.mesh.scale.setScalar(0.3 + Math.max(0, since) * 9);
-    this.shock2.mat.uniforms.uP.value = since >= 0.08 ? (since - 0.08) / 1.3 : -1;
-    this.shock2.mesh.scale.setScalar(0.3 + Math.max(0, since - 0.08) * 5);
-    if (this.hud) {
-      this.hud.mat.uniforms.uTime.value = time;
-      this.hud.mat.uniforms.uOn.value = smooth(1.2, 2.2, built) * fadeOut * (t < this.glitchUntil ? 0.4 : 1);
-      this.hud.mesh.rotation.y = this.holo ? this.holo.group.rotation.y : 0;
-    }
-
-    // Camera: slow dolly-in and orbit, shake on impact.
-    const intro = 1 - smooth(0, 2.6, t);
-    const d = this.dist * (1 + intro * 0.35);
-    const ang = Math.sin(time * 0.22) * 0.2 - intro * 0.35;
-    const shake = flash * 0.12;
-    const lookY = 2.5;
-    this.camera.position.set(Math.sin(ang) * d + (Math.random() - 0.5) * shake, lookY + 0.15 + intro * 0.6 + (Math.random() - 0.5) * shake, Math.cos(ang) * d);
-    this.camera.lookAt(0, lookY, 0);
-    const punch = since >= 0 ? Math.exp(-since * 3.5) * Math.min(1, since * 30) : 0;
-    this.camera.fov = FOV - punch * 6;
-    this.camera.updateProjectionMatrix();
-    this.tmp.set(0, 0.85, 0).project(this.camera);
+  /** God rays from a world point. */
+  protected raysFrom(p: THREE.Vector3, strength: number) {
+    this.tmp.copy(p).project(this.camera);
     (this.rays.uniforms.uLight.value as THREE.Vector2).set(this.tmp.x * 0.5 + 0.5, this.tmp.y * 0.5 + 0.5);
-    this.rays.uniforms.uStrength.value = (power * 0.12 + flash * 0.9) * fadeOut;
+    this.rays.uniforms.uStrength.value = strength;
+  }
 
-    this.final.uniforms.uTime.value = time;
-    this.final.uniforms.uFlash.value = flash * 0.3 + (out > 0 ? smooth(0.9, 1.3, out) * 0 : 0);
-    this.final.uniforms.uCA.value = flash * 0.03 + glitch * 0.006;
-    this.bloom.strength = 0.7 + flash * 1.2;
-    this.renderer.domElement.style.opacity = String(fadeOut < 1 ? Math.max(0, smooth(0, 1, fadeOut * 1.3)) : 1);
+  /** Fit a vertical span [y0, y1] and a half width in view; returns the camera distance. */
+  protected fit(y0: number, y1: number, halfW: number, margin = 1.08) {
+    const needH = ((y1 - y0) / 2) * margin / this.halfV;
+    const needW = (halfW * margin) / (this.halfV * this.camera.aspect);
+    return Math.max(needH, needW);
+  }
 
+  /** Start the outro now (tap). */
+  exit() {
+    if (!this.opts.onDone) return;
+    this.exitAt = Math.min(this.exitAt, this.now());
+  }
+
+  private frame = () => {
+    if (this.disposed) return;
+    this.raf = requestAnimationFrame(this.frame);
+    const t = this.now();
+    const auto = this.opts.autoExit ?? Infinity, outro = this.opts.outro ?? 1.3;
+    if (t > auto) this.exitAt = Math.min(this.exitAt, auto);
+    const out = Math.max(0, t - this.exitAt);
+    if (out > outro && this.opts.onDone) { this.disposed = true; this.opts.onDone(); return; }
+    const fade = 1 - smooth(outro * 0.3, outro, out);
+    this.update(t, out, fade);
+    this.final.uniforms.uTime.value = t;
+    this.renderer.domElement.style.opacity = fade < 1 ? String(smooth(0, 1, fade * 1.3)) : "1";
     this.composer.render();
   };
 
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.raf);
-    this.ro.disconnect();
+    this.ro?.disconnect();
     this.scene.traverse((o) => {
       const m = o as THREE.Mesh;
       m.geometry?.dispose();
       const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
       mats.forEach((x) => {
-        Object.values((x as THREE.ShaderMaterial).uniforms ?? {}).forEach((u) => (u.value as THREE.Texture)?.isTexture && (u.value as THREE.Texture).dispose());
+        Object.values((x as THREE.ShaderMaterial).uniforms ?? {}).forEach((u) => (u.value as THREE.Texture)?.isTexture && u.value !== glowTex && (u.value as THREE.Texture).dispose());
         x.dispose();
       });
     });
-    this.bolts.dispose();
+    this.extra.forEach((x) => x.dispose());
     this.env.dispose();
     this.composer.dispose();
     this.renderer.dispose();
   }
-}
-
-/** Full-screen holographic pentakill. Tap to end early. */
-export default function HoloPentakill({ champ, champName, player, onClose }: { champ: string; champName: string; player: string; onClose: () => void }) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const stage = useRef<PentaStage>(undefined);
-  const done = useRef(onClose);
-  done.current = onClose;
-
-  useEffect(() => {
-    const s = new PentaStage(canvas.current!, { champ, champName, player, onDone: () => done.current() });
-    stage.current = s;
-    return () => s.dispose();
-  }, [champ, champName, player]);
-
-  if (typeof document === "undefined") return null;
-  return createPortal(
-    <div className="holo-stage" role="dialog" aria-label={`Pentakill de ${player} avec ${champName}`} onClick={() => stage.current?.exit()}>
-      <canvas ref={canvas} />
-      <div className="fx-hint">Touche pour fermer</div>
-    </div>,
-    document.body,
-  );
 }
