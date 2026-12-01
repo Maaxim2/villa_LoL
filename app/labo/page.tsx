@@ -2,11 +2,15 @@
 
 /** Effects lab: try every big moment of the app with your real players and champions before it goes live. */
 import { useEffect, useMemo, useState } from "react";
+import dynamic from "next/dynamic";
 import type { PublicState } from "@/lib/state";
 import { HexSelect } from "../controls";
 import { ClientBackground } from "../hextech";
 import { GoldText, champIcon, sfx, sound, splashArt } from "../fx";
 import { Ceremony, Coronation, GameReveal, LiveBoard, PentaKill, ReactiveCrystal, type CrystalMood, type RevealPlayer } from "../fx-scenes";
+
+const webglOk = () => { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } };
+const HoloPentakill = dynamic(() => import("../holo"), { ssr: false });
 
 const FALLBACK_NAMES = ["Maaxim", "Kévin", "Lulu Enjoyer", "TopDiff", "LePalouf"];
 const FALLBACK_CHAMPS = ["Jinx", "LeeSin", "Lulu", "Garen", "Veigar"];
@@ -151,7 +155,7 @@ export default function Labo() {
         </div>
       </main>
 
-      {penta && <PentaKill champ={champ} champName={champName(champ)} player={player} onClose={() => setPenta(false)} />}
+      {penta && (webglOk() ? <HoloPentakill champ={champ} champName={champName(champ)} player={player} onClose={() => setPenta(false)} /> : <PentaKill champ={champ} champName={champName(champ)} player={player} onClose={() => setPenta(false)} />)}
       {cere && <Ceremony trophies={trophies} names={names} onClose={() => setCere(false)} />}
     </>
   );
