@@ -89,7 +89,7 @@ const Chevron = ({ open }: { open: boolean }) => (
 /* Select                                                               */
 /* ------------------------------------------------------------------ */
 
-export type Option = { value: string; label: string; hint?: string };
+export type Option = { value: string; label: string; hint?: string; img?: string };
 
 export function HexSelect({ value, options, onChange, label, placeholder, variant = "field", id, className = "" }: {
   value: string; options: Option[]; onChange: (v: string) => void; label: string; placeholder?: string;
@@ -151,7 +151,7 @@ export function HexSelect({ value, options, onChange, label, placeholder, varian
         onClick={() => setOpen((o) => !o)}
         onKeyDown={onKey}
       >
-        <span className={`hx-val ${current ? "" : "ph"}`}>{current?.label ?? placeholder ?? label}</span>
+        <span className={`hx-val ${current ? "" : "ph"}`}>{current?.img && <img className="hx-img" src={current.img} alt="" />}{current?.label ?? placeholder ?? label}</span>
         <Chevron open={open} />
       </button>
       {open && (
@@ -167,7 +167,7 @@ export function HexSelect({ value, options, onChange, label, placeholder, varian
               onPointerEnter={() => setActive(i)}
               onClick={() => pick(o)}
             >
-              <i className="hx-gem" aria-hidden />
+              {o.img ? <img className="hx-img" src={o.img} alt="" loading="lazy" /> : <i className="hx-gem" aria-hidden />}
               <span>{o.label}{o.hint && <small>{o.hint}</small>}</span>
             </div>
           ))}

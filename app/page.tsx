@@ -640,7 +640,7 @@ function RegionGroups({ state, groups, open: startOpen }: { state: PublicState; 
 /** Pick a champion: a fixed pool when there is one, every champion otherwise. */
 function ChampPick({ state, pool, value, onChange, label }: { state: PublicState; pool?: string[]; value: string; onChange: (v: string) => void; label: string }) {
   const list = pool?.length ? state.champList.filter((c) => pool.includes(c.id)) : state.champList;
-  return <HexSelect label={label} value={value} onChange={onChange} placeholder="Champion" options={list.map((c) => ({ value: c.id, label: c.name }))} />;
+  return <HexSelect label={label} value={value} onChange={onChange} placeholder="Champion" options={list.map((c) => ({ value: c.id, label: c.name, img: icon(state.ddVersion, c.id) }))} />;
 }
 
 function ReverseDraft({ state, me, send, busy }: Ctx) {
