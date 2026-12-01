@@ -189,7 +189,7 @@ export function crystal(tint = CYAN, deep = new THREE.Color(0.02, 0.18, 0.32)) {
 }
 
 /** Volumetric projection beam. */
-export function beam(tint = CYAN, top = 2.7, height = 4.3) {
+export function beam(tint = CYAN, top = 2.7, height = 4.3, bottom = 0.36) {
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -222,7 +222,7 @@ export function beam(tint = CYAN, top = 2.7, height = 4.3) {
         gl_FragColor = vec4(col, 1.0);
       }`,
   });
-  const geo = new THREE.CylinderGeometry(top, 0.36, height, 96, 1, true);
+  const geo = new THREE.CylinderGeometry(top, bottom, height, 96, 1, true);
   const m = new THREE.Mesh(geo, mat);
   m.position.y = 0.22 + height / 2;
   return { mesh: m, mat };
@@ -256,7 +256,7 @@ export function dust(tint = CYAN) {
         vec4 mv = modelViewMatrix * vec4(p, 1.0);
         gl_Position = projectionMatrix * mv;
         gl_PointSize = uScale * (0.012 + aR * 0.02) / -mv.z;
-        vA = (1.0 - (p.y - 0.2) / 4.3) * (0.4 + 0.6 * sin(uTime * 3.0 + aR * 50.0) * 0.5 + 0.3);
+        vA = (1.0 - (p.y - 0.2) / 4.3) * (0.4 + 0.6 * sin(uTime * 0.8 + aR * 50.0) * 0.5 + 0.3);
       }`,
     fragmentShader: /* glsl */ `
       uniform float uPower; uniform vec3 uTint; varying float vA;
@@ -340,7 +340,7 @@ export function hologram(img: HTMLImageElement, width: number, tint = CYAN, SW =
         gl_PointSize = uScale * uSpacing * (1.55 - uSettle * 0.5) * flight * (0.7 + aRnd.z * 0.6) / -mv.z;
         vColor = aColor;
         vY = yn;
-        vA = aRnd.w * smoothstep(0.0, 0.25, k) * (1.0 - d) * (1.0 - uSettle * 0.75);
+        vA = aRnd.w * smoothstep(0.0, 0.25, k) * (1.0 - d) * (1.0 - uSettle);
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime, uSweep, uTintMix; uniform vec3 uTint;
@@ -351,7 +351,7 @@ export function hologram(img: HTMLImageElement, width: number, tint = CYAN, SW =
         float lum = dot(vColor, vec3(0.299, 0.587, 0.114));
         vec3 tint = uTint;
         vec3 col = mix(vColor * 1.1, tint * (lum * 1.3 + 0.1), uTintMix);
-        float scan = 0.62 + 0.38 * smoothstep(-0.3, 1.0, sin(vY * 260.0 - uTime * 5.0));
+        float scan = 0.8 + 0.2 * smoothstep(-0.3, 1.0, sin(vY * 260.0 - uTime * 1.5));
         float sweep = exp(-pow((vY - uSweep) * 9.0, 2.0));
         col = col * scan + tint * sweep * 0.9;
         gl_FragColor = vec4(pow(col, vec3(0.85)) * a * vA * 0.34, 1.0);
@@ -393,20 +393,24 @@ export function hologram(img: HTMLImageElement, width: number, tint = CYAN, SW =
         vec2 uv = vUv;
         float row = floor(uv.y * 26.0);
         uv.x += step(0.82, hash(vec2(row, floor(uTime * 16.0)))) * uGlitch * (hash(vec2(row, 3.1)) - 0.5) * 0.12;
-        float ca = 0.0009 + uGlitch * 0.006;
+        float ca = 0.0004 + uGlitch * 0.006;
         vec3 c = vec3(texture2D(map, uv + vec2(ca, 0.0)).r, texture2D(map, uv).g, texture2D(map, uv - vec2(ca, 0.0)).b);
+        // Unsharp mask: crisp, high-definition detail.
+        vec2 px = 1.0 / vec2(textureSize(map, 0));
+        vec3 blur = (texture2D(map, uv + vec2(px.x, 0.0)).rgb + texture2D(map, uv - vec2(px.x, 0.0)).rgb + texture2D(map, uv + vec2(0.0, px.y)).rgb + texture2D(map, uv - vec2(0.0, px.y)).rgb) * 0.25;
+        c = max(c + (c - blur) * 0.9, 0.0);
         float lum = dot(c, vec3(0.299, 0.587, 0.114));
         vec2 e = (vUv - 0.5) * 2.0;
         float mask = smoothstep(1.0, 0.62, sqrt(e.x * e.x * 0.85 + e.y * e.y * 1.15));
         vec3 tint = uTint;
         vec3 col = mix(c, tint * lum * 1.4, uTintMix * 0.5);
-        col = pow(col, vec3(0.85)) * 1.05;
-        float scan = 0.84 + 0.16 * sin(gl_FragCoord.y * 2.1);
-        float band = 0.92 + 0.08 * sin(vUv.y * 14.0 - uTime * 2.5);
+        col = pow(col, vec3(0.8)) * 1.22;
+        float scan = 0.95 + 0.05 * sin(gl_FragCoord.y * 2.1);
+        float band = 0.97 + 0.03 * sin(vUv.y * 10.0 - uTime * 1.2);
         float edge = uReveal * 1.1 - 0.05;
         float shown = smoothstep(edge, edge - 0.02, vUv.y);
         float lead = exp(-pow((vUv.y - edge) * 70.0, 2.0)) * (1.0 - step(1.0, uReveal)) * step(0.001, uReveal);
-        float a = mask * smoothstep(0.02, 0.32, lum);
+        float a = mask * (0.18 + 0.82 * smoothstep(0.02, 0.26, lum));
         gl_FragColor = vec4((col * scan * band * a * shown + tint * lead * mask * 1.6) * uOn * mix(1.0, pow(1.0 - vUv.y, 5.0) * 0.3, uRefl), 1.0);
       }`,
   });
@@ -476,8 +480,8 @@ export function holoText(lines: TextLine[], width: number, tint = CYAN) {
         float edge = uReveal * 1.15 - 0.05;
         float shown = smoothstep(edge, edge - 0.03, uv.x);
         float lead = exp(-pow((uv.x - edge) * 40.0, 2.0)) * (1.0 - step(1.0, uReveal)) * smoothstep(0.0, 0.05, uReveal);
-        float scan = 0.72 + 0.28 * sin(vUv.y * 420.0 - uTime * 9.0);
-        float flick = 0.9 + 0.1 * sin(uTime * 53.0) * sin(uTime * 17.0);
+        float scan = 0.9 + 0.1 * sin(vUv.y * 420.0 - uTime * 1.5);
+        float flick = 1.0;
         vec3 base = t.rgb * t.a;
         vec3 col = vec3(r * 0.55, t.a * 0.9, b) * uTint * 0.6 + base * mix(uTint, vec3(1.0), 0.6) * 0.6;
         col = col * scan * flick * shown * uGain;
@@ -494,32 +498,32 @@ export function holoText(lines: TextLine[], width: number, tint = CYAN) {
 /* Hextech lightning: jagged fat lines that re-strike every few frames. */
 const BOLT_SEG = 22;
 export class Bolts {
-  items: { core: Line2; glow: Line2; geo: LineGeometry; a: THREE.Vector3; b: THREE.Vector3; jag: number; until: number; next: number }[] = [];
+  items: { core: Line2; glow: Line2; cm: LineMaterial; gm: LineMaterial; geo: LineGeometry; a: THREE.Vector3; b: THREE.Vector3; jag: number; from: number; until: number; next: number }[] = [];
   group = new THREE.Group();
-  private mats: LineMaterial[] = [];
-  private tint: LineMaterial[] = [];
-  setTint(c: THREE.Color) { this.tint[0].color.copy(c).lerp(new THREE.Color(1, 1, 1), 0.75).multiplyScalar(2.2); this.tint[1].color.copy(c).multiplyScalar(1.3); }
+  private color = CYAN.clone();
   constructor(n: number, tint = CYAN) {
-    const core = new LineMaterial({ color: tint.clone().lerp(new THREE.Color(1, 1, 1), 0.75), linewidth: 2.2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
-    const glow = new LineMaterial({ color: tint.clone().multiplyScalar(0.8), linewidth: 9, transparent: true, opacity: 0.35, depthWrite: false, blending: THREE.AdditiveBlending });
-    core.color.multiplyScalar(2.2);
-    glow.color.multiplyScalar(1.6);
-    this.tint = [core, glow];
-    this.mats = [core, glow];
+    this.color.copy(tint);
     for (let i = 0; i < n; i++) {
       const geo = new LineGeometry();
       geo.setPositions(new Float32Array((BOLT_SEG + 1) * 3));
-      const c = new Line2(geo, core), g = new Line2(geo, glow);
+      const cm = new LineMaterial({ linewidth: 2, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+      const gm = new LineMaterial({ linewidth: 8, transparent: true, depthWrite: false, blending: THREE.AdditiveBlending });
+      const c = new Line2(geo, cm), g = new Line2(geo, gm);
       c.frustumCulled = g.frustumCulled = false;
       c.visible = g.visible = false;
       this.group.add(g, c);
-      this.items.push({ core: c, glow: g, geo, a: new THREE.Vector3(), b: new THREE.Vector3(), jag: 1, until: 0, next: 0 });
+      this.items.push({ core: c, glow: g, cm, gm, geo, a: new THREE.Vector3(), b: new THREE.Vector3(), jag: 1, from: 0, until: 0, next: 0 });
     }
+    this.setTint(tint);
   }
-  setResolution(w: number, h: number) { this.mats.forEach((m) => m.resolution.set(w, h)); }
+  setTint(c: THREE.Color) {
+    this.color.copy(c);
+    this.items.forEach((i) => { i.cm.color.copy(c).lerp(new THREE.Color(1, 1, 1), 0.75).multiplyScalar(2); i.gm.color.copy(c).multiplyScalar(1.2); });
+  }
+  setResolution(w: number, h: number) { this.items.forEach((i) => { i.cm.resolution.set(w, h); i.gm.resolution.set(w, h); }); }
   strike(a: THREE.Vector3, b: THREE.Vector3, now: number, life = 0.15, jag = 1) {
     const it = this.items.find((x) => x.until <= now) ?? this.items[Math.floor(Math.random() * this.items.length)];
-    it.a.copy(a); it.b.copy(b); it.jag = jag; it.until = now + life; it.next = 0;
+    it.a.copy(a); it.b.copy(b); it.jag = jag; it.from = now; it.until = now + Math.max(life, 0.3); it.next = 0;
   }
   private shape(it: Bolts["items"][number]) {
     const dir = it.b.clone().sub(it.a), len = dir.length();
@@ -531,26 +535,27 @@ export class Bolts {
     const pts: THREE.Vector3[] = [];
     for (let i = 0; i <= BOLT_SEG; i++) {
       const u = i / BOLT_SEG, env = Math.sin(Math.PI * u);
-      o1 += (Math.random() - 0.5) * len * 0.16 * it.jag;
-      o2 += (Math.random() - 0.5) * len * 0.16 * it.jag;
+      o1 += (Math.random() - 0.5) * len * 0.13 * it.jag;
+      o2 += (Math.random() - 0.5) * len * 0.13 * it.jag;
       pts.push(it.a.clone().addScaledVector(dir, u).addScaledVector(p1, o1 * env).addScaledVector(p2, o2 * env));
     }
-    for (let i = 0; i < BOLT_SEG; i++) {
-      out.set([pts[i].x, pts[i].y, pts[i].z, pts[i + 1].x, pts[i + 1].y, pts[i + 1].z], i * 6);
-    }
+    for (let i = 0; i < BOLT_SEG; i++) out.set([pts[i].x, pts[i].y, pts[i].z, pts[i + 1].x, pts[i + 1].y, pts[i + 1].z], i * 6);
     arr.needsUpdate = true;
   }
+  /** Bolts fade in and out smoothly and only re-shape a few times, so they glide instead of blinking. */
   update(now: number, fade: number) {
     for (const it of this.items) {
       const on = now < it.until && fade > 0;
       it.core.visible = it.glow.visible = on;
       if (!on) continue;
-      if (now >= it.next) { this.shape(it); it.next = now + 0.045; }
+      if (now >= it.next) { this.shape(it); it.next = now + 0.16; }
+      const u = (now - it.from) / (it.until - it.from);
+      const a = Math.sin(Math.PI * Math.min(1, Math.max(0, u))) * fade;
+      it.cm.opacity = a;
+      it.gm.opacity = a * 0.35;
     }
-    this.mats[0].opacity = fade;
-    this.mats[1].opacity = 0.35 * fade;
   }
-  dispose() { this.items.forEach((i) => i.geo.dispose()); this.mats.forEach((m) => m.dispose()); }
+  dispose() { this.items.forEach((i) => { i.geo.dispose(); i.cm.dispose(); i.gm.dispose(); }); }
 }
 
 let glowTex: THREE.Texture | undefined;
@@ -654,7 +659,7 @@ export const GODRAYS = {
         acc += max(texture2D(tDiffuse, uv).rgb - 0.7, 0.0) * decay;
         decay *= 0.94;
       }
-      gl_FragColor = vec4(base.rgb + acc * uStrength * 0.09, base.a);
+      gl_FragColor = vec4(base.rgb + acc * uStrength * 0.09 * exp(-length((vUv - uLight) * vec2(1.0, 0.8)) * 3.5), base.a);
     }`,
 };
 
@@ -667,15 +672,14 @@ export const FINAL = {
     void main(){
       vec2 d = vUv - 0.5;
       float r2 = dot(d, d);
-      vec2 off = d * (0.006 + uCA) * (0.4 + r2 * 3.0);
+      vec2 off = d * (0.0025 + uCA) * (0.4 + r2 * 3.0);
       vec3 c;
       c.r = texture2D(tDiffuse, vUv + off).r;
       c.g = texture2D(tDiffuse, vUv).g;
       c.b = texture2D(tDiffuse, vUv - off).b;
       c *= 1.0 - smoothstep(0.18, 0.75, r2 * 1.5) * uVignette;
       c += uFlashColor * uFlash;
-      c += (hash(vUv * uRes + fract(uTime) * 100.0) - 0.5) * 0.035;
-      c *= 0.96 + 0.04 * sin(vUv.y * uRes.y * 1.5);
+      c += (hash(vUv * uRes + fract(uTime) * 100.0) - 0.5) * 0.015;
       gl_FragColor = vec4(c, 1.0);
     }`,
 };
@@ -708,49 +712,193 @@ export function loadFonts() {
 
 export const V = (x: number, y: number, z: number) => new THREE.Vector3(x, y, z);
 
-/** The projector: floor grid, rune rings, pedestal, crystal, beam, dust and its light. */
-export function rig(tint = CYAN, deep?: THREE.Color) {
-  const p = { floor: floor(tint), rings: rings(tint), ped: pedestal(tint), crystal: crystal(tint, deep), beam: beam(tint), dust: dust(tint) };
-  const light = new THREE.PointLight(tint.clone(), 0, 8, 1.6);
-  light.position.set(0, 0.9, 0.2);
+/** Where holograms stand: their base sits this high above the floor. */
+export const HOLO_Y = 1.8;
+
+const RUNE_GLYPHS: number[][][] = [
+  [[-0.3, 0.2, 0, -0.3, 0.3, 0.2]],
+  [[-0.3, -0.2, 0.3, -0.2], [0, -0.2, 0, 0.3]],
+  [[-0.25, 0.3, 0, -0.3, 0.25, 0.3], [-0.12, 0.05, 0.12, 0.05]],
+  [[0, -0.3, 0.28, 0, 0, 0.3, -0.28, 0, 0, -0.3]],
+  [[-0.3, 0, 0.3, 0], [0.1, -0.2, 0.3, 0, 0.1, 0.2]],
+];
+let runeTex: THREE.Texture[] | undefined;
+function runeTextures() {
+  if (runeTex) return runeTex;
+  runeTex = RUNE_GLYPHS.map((g) => {
+    const c = document.createElement("canvas");
+    c.width = c.height = 128;
+    const x = c.getContext("2d")!;
+    x.translate(64, 64);
+    x.lineCap = x.lineJoin = "round";
+    for (const [w, a] of [[10, 0.25], [5, 0.6], [2.4, 1]] as const) {
+      x.strokeStyle = `rgba(255,255,255,${a})`;
+      x.lineWidth = w;
+      for (const line of g) {
+        x.beginPath();
+        for (let i = 0; i < line.length; i += 2) x.lineTo(line[i] * 150, line[i + 1] * 150);
+        x.stroke();
+      }
+    }
+    return new THREE.CanvasTexture(c);
+  });
+  return runeTex;
+}
+
+/** The app's hextech crystal, built for real: a glass icosahedron with gold edges,
+ *  glowing runes on its faces, an energy core inside and two orbit rings. */
+export function artifact(tint = CYAN) {
+  const R = 0.42;
   const group = new THREE.Group();
-  group.add(p.floor.mesh, p.ped.group, p.rings.mesh, p.crystal.group, p.beam.mesh, p.dust.points, light);
-  const tinted = [p.floor.mat, p.rings.mat, p.crystal.mat, p.beam.mat, p.dust.mat];
+  const spinner = new THREE.Group();
+  group.add(spinner);
+
+  const glass = new THREE.MeshPhysicalMaterial({
+    color: new THREE.Color(0.55, 0.85, 0.95), metalness: 0, roughness: 0.06, transmission: 1, thickness: 0.7, ior: 1.5,
+    attenuationColor: tint.clone(), attenuationDistance: 0.9, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.6,
+    specularIntensity: 1, flatShading: true,
+  });
+  const shellGeo = new THREE.IcosahedronGeometry(R, 0);
+  spinner.add(new THREE.Mesh(shellGeo, glass));
+
+  // Energy core
+  const coreMat = new THREE.MeshStandardMaterial({ color: 0x000000, emissive: tint.clone(), emissiveIntensity: 2.5, flatShading: true });
+  const core = new THREE.Mesh(new THREE.IcosahedronGeometry(R * 0.36, 1), coreMat);
+  spinner.add(core);
+  const halo = new THREE.Sprite(glowSprite());
+  halo.material.color.copy(tint);
+  halo.scale.setScalar(R * 3.2);
+  group.add(halo);
+
+  // Gold edges and vertex caps
+  const gold = new THREE.MeshStandardMaterial({ color: 0xd8ac5a, metalness: 1, roughness: 0.22 });
+  const pos = shellGeo.getAttribute("position");
+  const verts: THREE.Vector3[] = [];
+  for (let i = 0; i < pos.count; i++) {
+    const v = new THREE.Vector3().fromBufferAttribute(pos, i);
+    if (!verts.some((u) => u.distanceTo(v) < 1e-4)) verts.push(v);
+  }
+  const edgeLen = Math.min(...verts.slice(1).map((v) => v.distanceTo(verts[0])));
+  const rod = new THREE.CylinderGeometry(0.011, 0.011, 1, 8, 1, true);
+  const cap = new THREE.SphereGeometry(0.022, 12, 8);
+  const up = new THREE.Vector3(0, 1, 0);
+  verts.forEach((a, i) => {
+    const c = new THREE.Mesh(cap, gold);
+    c.position.copy(a);
+    spinner.add(c);
+    verts.forEach((b, j) => {
+      if (j <= i || Math.abs(a.distanceTo(b) - edgeLen) > 1e-3) return;
+      const m = new THREE.Mesh(rod, gold);
+      m.position.copy(a).add(b).multiplyScalar(0.5);
+      m.scale.y = edgeLen;
+      m.quaternion.setFromUnitVectors(up, b.clone().sub(a).normalize());
+      spinner.add(m);
+    });
+  });
+
+  // Runes on every face
+  const runeMats = runeTextures().map((map) => new THREE.MeshBasicMaterial({ map, color: tint.clone().multiplyScalar(2.2), transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }));
+  const runeGeo = new THREE.PlaneGeometry(R * 0.5, R * 0.5);
+  for (let f = 0; f < pos.count / 3; f++) {
+    const a = new THREE.Vector3().fromBufferAttribute(pos, f * 3), b = new THREE.Vector3().fromBufferAttribute(pos, f * 3 + 1), c = new THREE.Vector3().fromBufferAttribute(pos, f * 3 + 2);
+    const ctr = a.add(b).add(c).divideScalar(3);
+    const m = new THREE.Mesh(runeGeo, runeMats[f % runeMats.length]);
+    m.position.copy(ctr).multiplyScalar(1.004);
+    m.lookAt(ctr.clone().multiplyScalar(2));
+    spinner.add(m);
+  }
+
+  // Orbit rings: one brass, one of light
+  const ringGold = new THREE.Mesh(new THREE.TorusGeometry(R * 1.7, 0.012, 10, 160), gold);
+  ringGold.rotation.x = Math.PI / 2 - 0.32;
+  const ringLightMat = new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, blending: THREE.AdditiveBlending,
+    uniforms: { uTint: { value: tint.clone() }, uTime: { value: 0 }, uPower: { value: 1 } },
+    vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uTint; uniform float uTime, uPower; varying vec2 vUv;
+      void main(){
+        float dash = smoothstep(0.0, 0.06, fract(vUv.x * 36.0 - uTime * 0.25)) * smoothstep(0.7, 0.62, fract(vUv.x * 36.0 - uTime * 0.25));
+        gl_FragColor = vec4(uTint * dash * 1.6 * uPower, 1.0);
+      }`,
+  });
+  const ringLight = new THREE.Mesh(new THREE.TorusGeometry(R * 1.95, 0.006, 6, 200), ringLightMat);
+  ringLight.rotation.set(Math.PI / 2 + 0.28, 0.25, 0);
+  group.add(ringGold, ringLight);
+
+  const light = new THREE.PointLight(tint.clone(), 0, 6, 1.6);
+  group.add(light);
+
+  return {
+    group, spinner, R, glass, light,
+    setTint(c: THREE.Color) {
+      glass.attenuationColor.copy(c);
+      coreMat.emissive.copy(c);
+      halo.material.color.copy(c);
+      runeMats.forEach((m) => m.color.copy(c).multiplyScalar(2.2));
+      (ringLightMat.uniforms.uTint.value as THREE.Color).copy(c);
+      light.color.copy(c);
+    },
+    update(time: number, power: number, flash: number, spin = 1) {
+      spinner.rotation.y = time * 0.35 * spin;
+      spinner.rotation.x = 0.35 + Math.sin(time * 0.3) * 0.12;
+      core.rotation.set(-time * 0.5, time * 0.8, 0);
+      coreMat.emissiveIntensity = 1.6 + power * 2.2 + flash * 8;
+      runeMats.forEach((m) => (m.opacity = 0.5 + power * 0.5));
+      halo.material.opacity = 0.35 + power * 0.45 + flash;
+      halo.scale.setScalar(R * (3 + power * 0.8 + flash * 3));
+      ringGold.rotation.z = time * 0.25 * spin;
+      ringLight.rotation.z = -time * 0.18 * spin;
+      ringLightMat.uniforms.uTime.value = time * spin;
+      ringLightMat.uniforms.uPower.value = 0.4 + power * 0.8;
+      light.intensity = 2 + power * 5 + flash * 30;
+      group.position.y = 0.95 + Math.sin(time * 0.9) * 0.03;
+      group.scale.setScalar(1.2);
+    },
+  };
+}
+
+/** The projector: reflective floor, rune rings, plinth, the crystal artifact, its light fan and dust. */
+export function rig(tint = CYAN, _deep?: THREE.Color) {
+  void _deep;
+  const art = artifact(tint);
+  const fan = beam(tint, 2.7, 1.5, 0.16);
+  fan.mesh.position.y = 1.2 + 1.5 / 2;
+  const p = { floor: floor(tint), rings: rings(tint), ped: pedestal(tint), crystal: { group: art.group }, beam: fan, dust: dust(tint) };
+  const mirror = new THREE.Mesh(new THREE.CircleGeometry(60, 96), new THREE.MeshStandardMaterial({ color: 0x03080d, metalness: 0.9, roughness: 0.28, envMapIntensity: 0.5 }));
+  mirror.rotation.x = -Math.PI / 2;
+  mirror.position.y = -0.002;
+  const light = art.light;
+  const group = new THREE.Group();
+  group.add(mirror, p.floor.mesh, p.ped.group, p.rings.mesh, art.group, p.beam.mesh, p.dust.points);
+  const tinted = [p.floor.mat, p.rings.mat, p.beam.mat, p.dust.mat];
   return {
     ...p,
+    art,
     light,
     group,
-    crystalPos: V(0, 0.72, 0),
-    setTint(c: THREE.Color, deep?: THREE.Color) {
+    crystalPos: V(0, 0.95, 0),
+    setTint(c: THREE.Color, _d?: THREE.Color) {
+      void _d;
       tinted.forEach((m) => (m.uniforms.uTint.value as THREE.Color).copy(c));
-      if (deep) (p.crystal.mat.uniforms.uDeep.value as THREE.Color).copy(deep);
-      light.color.copy(c);
+      art.setTint(c);
       p.ped.lens.emissive.copy(c).multiplyScalar(0.85);
     },
     /** power 0..1 idle energy, flash 0..1 impact, beam 0..1 projection on. */
     update(time: number, power: number, flash: number, beamOn: number, spin = 1) {
       p.floor.mat.uniforms.uTime.value = time;
-      p.floor.mat.uniforms.uPower.value = power;
+      p.floor.mat.uniforms.uPower.value = power * 0.6;
       const r = p.rings.mat.uniforms;
-      r.uTime.value = time * spin * (1 + flash * 3);
-      r.uPower.value = power * (1 + flash * 1.5);
-      r.uFlash.value = flash;
-      p.crystal.mat.uniforms.uPower.value = power + flash * 2;
-      p.crystal.mat.uniforms.uTime.value = time;
-      p.crystal.group.rotation.y = time * (0.6 * spin + flash * 6);
-      p.crystal.core.position.y = Math.sin(time * 1.4) * 0.04;
-      p.crystal.shards.forEach((s, i) => {
-        const a = time * 1.3 * spin + (i / 6) * Math.PI * 2;
-        s.position.set(Math.cos(a) * 0.48, Math.sin(time * 2 + i) * 0.12, Math.sin(a) * 0.48);
-        s.rotation.set(time * 2 + i, time * 3, 0);
-      });
-      p.ped.lens.emissiveIntensity = 0.4 + power * 1.2 + flash * 6;
-      light.intensity = power * 6 + flash * 40;
+      r.uTime.value = time * spin * 0.5;
+      r.uPower.value = power * 0.7 * (1 + flash);
+      r.uFlash.value = flash * 0.5;
+      art.update(time, power, flash, spin);
+      p.ped.lens.emissiveIntensity = 0.3 + power * 0.8 + flash * 3;
       p.beam.mat.uniforms.uTime.value = time;
-      p.beam.mat.uniforms.uPower.value = beamOn;
-      p.beam.mat.uniforms.uFlash.value = flash;
+      p.beam.mat.uniforms.uPower.value = beamOn * 1.6;
+      p.beam.mat.uniforms.uFlash.value = flash * 0.5;
       p.dust.mat.uniforms.uTime.value = time;
-      p.dust.mat.uniforms.uPower.value = Math.max(0.3, beamOn) * power;
+      p.dust.mat.uniforms.uPower.value = Math.max(0.3, beamOn) * power * 0.7;
     },
   };
 }
@@ -867,9 +1015,9 @@ export abstract class Stage {
   constructor(protected canvas: HTMLCanvasElement, protected opts: StageOpts = {}) {
     const r = new THREE.WebGLRenderer({ canvas, antialias: false, powerPreference: "high-performance" });
     r.setPixelRatio(Math.min(window.devicePixelRatio, 2));
-    r.toneMapping = THREE.ACESFilmicToneMapping;
-    r.toneMappingExposure = 1.05;
-    r.setClearColor(0x02070c, 1);
+    r.toneMapping = THREE.NeutralToneMapping;
+    r.toneMappingExposure = 1.0;
+    r.setClearColor(new THREE.Color(0x02070c).convertSRGBToLinear(), 1);
     this.renderer = r;
     const pm = new THREE.PMREMGenerator(r);
     this.env = pm.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -884,7 +1032,7 @@ export abstract class Stage {
     this.composer.addPass(new RenderPass(this.scene, this.camera));
     this.rays = new ShaderPass(GODRAYS);
     this.composer.addPass(this.rays);
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.7, 0.5, 0.55);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.6, 0.45, 0.72);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.fxaa = new FXAAPass();
@@ -922,7 +1070,9 @@ export abstract class Stage {
   }
 
   protected now() {
-    const ov = (window as unknown as { __holoT?: number }).__holoT;
+    const w = window as unknown as { __holoT?: number; __holoStage?: unknown };
+    const ov = w.__holoT;
+    if (typeof ov === "number") w.__holoStage = this;
     return (typeof ov === "number" ? ov : Math.max(0, (performance.now() - this.t0) / 1000)) + this.offset;
   }
 
@@ -932,12 +1082,9 @@ export abstract class Stage {
 
   /** Random short glitches once `from` is reached. Returns 0..1. */
   protected glitch(t: number, from: number) {
-    if (this.nextGlitch === Infinity) this.nextGlitch = from;
-    if (t > this.nextGlitch) {
-      this.glitchUntil = t + 0.1 + Math.random() * 0.12;
-      this.nextGlitch = t + 1.4 + Math.random() * 2.2;
-    }
-    return t < this.glitchUntil ? 0.7 : 0;
+    void t;
+    void from;
+    return 0;
   }
 
   /** God rays from a world point. */

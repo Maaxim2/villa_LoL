@@ -7,7 +7,7 @@ import * as THREE from "three";
 import { sfx } from "../fx";
 import {
   Bolts, CYAN, GOLD, RED, Stage, type StageOpts, V, confetti, crown, floor, beam, holoArt, hologram, holoText,
-  hud, loadFonts, loadImage, orbs, rig, shock, smooth, type Rig,
+  hud, loadFonts, loadImage, orbs, rig, shock, smooth, type Rig, HOLO_Y,
 } from "./core";
 
 type Holo = ReturnType<typeof hologram>;
@@ -18,11 +18,12 @@ function driveHolo(h: Holo, time: number, built: number, glitch: number, out: nu
   const u = h.mat.uniforms;
   u.uTime.value = time;
   u.uBuild.value = built >= 0 ? built / 1.35 : 0;
-  u.uGlitch.value = glitch;
+  u.uGlitch.value = 0;
+  void glitch;
   u.uDissolve.value = out > 0 ? out : 0;
   u.uSweep.value = built >= 0 ? ((built * 0.55) % 1.6) - 0.2 : -1;
   u.uSettle.value = smooth(1.4, 2.4, built);
-  h.fillMat.uniforms.uOn.value = fade * (glitch > 0.5 ? 0.6 : 1);
+  h.fillMat.uniforms.uOn.value = fade;
   h.fillMat.uniforms.uReveal.value = built >= 0 ? smooth(0.5, 1.9, built) : 0;
 }
 
@@ -31,7 +32,8 @@ function driveText(x: Text, time: number, since: number, glitch: number, gain: n
   const u = x.mat.uniforms;
   u.uReveal.value = since >= 0 ? Math.min(1, since / dur) : 0;
   u.uTime.value = time;
-  u.uGlitch.value = glitch + (since >= 0 && since < 0.2 ? 1 : 0);
+  u.uGlitch.value = 0;
+  void glitch;
   u.uGain.value = gain;
 }
 
@@ -70,19 +72,19 @@ class PentaStage extends Stage {
     if (img) {
       this.holo = hologram(img, 5.9);
       this.H = this.holo.height;
-      this.holo.group.position.y = 1.2;
-      this.holo.refl.position.y = -1.2;
+      this.holo.group.position.y = HOLO_Y;
+      this.holo.refl.position.y = -HOLO_Y;
       this.hud = hud(5.9, this.H);
-      this.hud.mesh.position.set(0, 1.2 + this.H / 2, -0.7);
+      this.hud.mesh.position.set(0, HOLO_Y + this.H / 2, -0.7);
       this.scene.add(this.holo.group, this.holo.refl, this.hud.mesh);
     }
     this.title = holoText([{ text: "PENTAKILL", font: "900", size: 230, spacing: 34 }], 5.0);
-    this.title.mesh.position.set(0, 2.3, 1.2);
+    this.title.mesh.position.set(0, 2.9, 1.2);
     this.sub = holoText([
       { text: this.o.player.toUpperCase(), font: "700", size: 120, spacing: 18 },
       { text: `${this.o.champName}  ·  5 éliminations d'affilée`, font: "500", size: 70, spacing: 6, color: "#bfefff" },
     ], 3.4);
-    this.sub.mesh.position.set(0, 1.68, 1.2);
+    this.sub.mesh.position.set(0, 2.28, 1.2);
     this.scene.add(this.title.mesh, this.sub.mesh);
     this.resize();
   }
@@ -90,7 +92,7 @@ class PentaStage extends Stage {
   protected layout() {
     this.bolts.setResolution(this.w, this.h);
     const portrait = this.camera.aspect < 1;
-    this.dist = this.fit(0, 5, portrait ? 2.1 : 2.8);
+    this.dist = this.fit(-0.1, 5.6, portrait ? 2.1 : 2.8, 1.14);
     const halfW = (this.dist - 1.2) * this.halfV * this.camera.aspect;
     this.textScale = Math.min(1, (halfW * 2 * 0.92) / 5.0);
     this.sub?.mesh.scale.setScalar(Math.min(1, (halfW * 2 * 0.95) / 3.4));
@@ -133,17 +135,12 @@ class PentaStage extends Stage {
     if (out === 0) {
       if (t > 0.3 && since < 0 && t >= this.nextBolt) {
         const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 1.2;
-        this.bolts.strike(C, V(Math.cos(a) * r, 0.21, Math.sin(a) * r), t, 0.1 + Math.random() * 0.08, 0.9);
-        this.nextBolt = t + 0.07 + Math.random() * 0.1;
+        this.bolts.strike(C, V(Math.cos(a) * r, 0.21, Math.sin(a) * r), t, 0.35, 0.7);
+        this.nextBolt = t + 0.22 + Math.random() * 0.15;
       }
       if (since >= 0 && since < 0.6 && t >= this.nextBolt) {
-        for (let k = 0; k < 2; k++) this.bolts.strike(C, V((Math.random() - 0.5) * 5.4, 1.4 + Math.random() * 3, (Math.random() - 0.5) * 0.6), t, 0.12, 0.7);
-        this.nextBolt = t + 0.04;
-      }
-      if (since >= 2 && t >= this.nextBolt) {
-        const side = Math.random() < 0.5 ? -1 : 1, y0 = 1.4 + Math.random() * (this.H - 0.4);
-        this.bolts.strike(V(side * 2.9, y0, 0), V(side * 2.6, y0 + 0.4 + Math.random() * 0.8, 0.2), t, 0.12, 1.3);
-        this.nextBolt = t + 0.7 + Math.random() * 1.4;
+        this.bolts.strike(C, V((Math.random() - 0.5) * 4.5, HOLO_Y + 0.2 + Math.random() * 2.5, (Math.random() - 0.5) * 0.6), t, 0.35, 0.6);
+        this.nextBolt = t + 0.12;
       }
     }
     this.orbs.list.forEach((o, i) => {
@@ -165,7 +162,7 @@ class PentaStage extends Stage {
     this.shock2.mesh.scale.setScalar(0.3 + Math.max(0, since - 0.08) * 5);
     if (this.hud) {
       this.hud.mat.uniforms.uTime.value = t;
-      this.hud.mat.uniforms.uOn.value = smooth(1.2, 2.2, built) * fade * (glitch > 0.5 ? 0.4 : 1);
+      this.hud.mat.uniforms.uOn.value = smooth(1.2, 2.2, built) * fade;
       this.hud.mesh.rotation.y = this.holo ? this.holo.group.rotation.y : 0;
     }
 
@@ -174,12 +171,13 @@ class PentaStage extends Stage {
     const d = this.dist * (1 + intro * 0.35);
     const ang = Math.sin(t * 0.22) * 0.2 - intro * 0.35;
     const shake = flash * 0.12;
-    this.camera.position.set(Math.sin(ang) * d + (Math.random() - 0.5) * shake, 2.65 + intro * 0.6 + (Math.random() - 0.5) * shake, Math.cos(ang) * d);
-    this.camera.lookAt(0, 2.5, 0);
+    void shake;
+    this.camera.position.set(Math.sin(ang) * d, 3.1 + intro * 0.6, Math.cos(ang) * d);
+    this.camera.lookAt(0, 2.75, 0);
     const punch = since >= 0 ? Math.exp(-since * 3.5) * Math.min(1, since * 30) : 0;
     this.camera.fov = 38 - punch * 6;
     this.camera.updateProjectionMatrix();
-    this.raysFrom(V(0, 0.85, 0), (power * 0.12 + flash * 0.9) * fade);
+    this.raysFrom(V(0, 0.95, 0), (power * 0.12 + flash * 0.9) * fade);
     this.final.uniforms.uFlash.value = flash * 0.3;
     this.final.uniforms.uCA.value = flash * 0.03 + glitch * 0.006;
     this.bloom.strength = 0.7 + flash * 1.2;
@@ -224,26 +222,26 @@ class CrownStage extends Stage {
       this.holo = hologram(img, 5.0, GOLD);
       this.holo.mat.uniforms.uTintMix.value = 0.38;
       this.H = this.holo.height;
-      this.holo.group.position.y = 1.2;
-      this.holo.refl.position.y = -1.2;
+      this.holo.group.position.y = HOLO_Y;
+      this.holo.refl.position.y = -HOLO_Y;
       this.hud = hud(5.0, this.H, GOLD);
-      this.hud.mesh.position.set(0, 1.2 + this.H / 2, -0.7);
+      this.hud.mesh.position.set(0, HOLO_Y + this.H / 2, -0.7);
       this.scene.add(this.holo.group, this.holo.refl, this.hud.mesh);
     }
     this.title = holoText([{ text: "ROI DE LA VILLA", font: "900", size: 190, spacing: 26 }], 5.2, GOLD);
-    this.title.mesh.position.set(0, 2.05, 1.2);
+    this.title.mesh.position.set(0, 2.65, 1.2);
     this.sub = holoText([
       { text: this.o.name.toUpperCase(), font: "700", size: 120, spacing: 18 },
       { text: `Meilleur KDA ${this.o.kda}  ·  impose un champion à la prochaine game`, font: "500", size: 66, spacing: 4, color: "#ffe6b0" },
     ], 3.6, GOLD);
-    this.sub.mesh.position.set(0, 1.45, 1.2);
+    this.sub.mesh.position.set(0, 2.05, 1.2);
     this.scene.add(this.title.mesh, this.sub.mesh);
     this.resize();
   }
 
   protected layout() {
     this.bolts.setResolution(this.w, this.h);
-    this.dist = this.fit(0, 5.9, this.camera.aspect < 1 ? 2.0 : 2.7);
+    this.dist = this.fit(-0.1, 6.5, this.camera.aspect < 1 ? 2.0 : 2.7, 1.12);
     const halfW = (this.dist - 1.2) * this.halfV * this.camera.aspect;
     this.textScale = Math.min(1, (halfW * 2 * 0.92) / 5.2);
     this.sub?.mesh.scale.setScalar(Math.min(1, (halfW * 2 * 0.95) / 3.6));
@@ -258,7 +256,7 @@ class CrownStage extends Stage {
     const built = this.holo ? t - T_BUILD : -1;
     if (built >= 0) this.once("build", () => sfx.whoosh());
     const land = t - T_LAND;
-    if (land >= 0) this.once("land", () => { sfx.crown(); this.confetti.burst(t, V(0, 1.2 + this.H + 0.4, 0)); });
+    if (land >= 0) this.once("land", () => { sfx.crown(); this.confetti.burst(t, V(0, HOLO_Y + this.H + 0.4, 0)); });
     const flash = (land >= 0 ? Math.exp(-land * 6) * 0.7 : 0) + (built >= 0 ? Math.exp(-built * 8) * 0.35 : 0);
 
     this.rig.update(t, power, flash, (built >= 0 ? 1 : smooth(0.2, 1, t) * 0.3) * fade, 0.8);
@@ -277,7 +275,7 @@ class CrownStage extends Stage {
     }
 
     // The crown falls from the sky, slows, and settles above the hologram with a small bounce.
-    const rest = 1.2 + this.H + 0.42;
+    const rest = HOLO_Y + this.H + 0.42;
     const c = t - T_CROWN, dur = T_LAND - T_CROWN;
     let y = 9;
     if (c >= 0) {
@@ -297,17 +295,12 @@ class CrownStage extends Stage {
 
     if (out === 0) {
       if (c >= 0 && land < 0 && t >= this.nextBolt) {
-        this.bolts.strike(V(0, y - 0.15, 0), V((Math.random() - 0.5) * 3, y - 0.8 - Math.random(), (Math.random() - 0.5)), t, 0.1, 0.9);
-        this.nextBolt = t + 0.12;
+        this.bolts.strike(V(0, y - 0.15, 0), V((Math.random() - 0.5) * 3, y - 0.8 - Math.random(), (Math.random() - 0.5)), t, 0.35, 0.7);
+        this.nextBolt = t + 0.25;
       }
       if (land >= 0 && land < 0.5 && t >= this.nextBolt) {
-        for (let k = 0; k < 2; k++) this.bolts.strike(V(0, rest, 0), V((Math.random() - 0.5) * 5, 1.4 + Math.random() * this.H, (Math.random() - 0.5) * 0.5), t, 0.12, 0.7);
-        this.nextBolt = t + 0.05;
-      }
-      if (land >= 1.5 && t >= this.nextBolt) {
-        const a = Math.random() * Math.PI * 2;
-        this.bolts.strike(V(Math.cos(a) * 0.6, rest + 0.55, Math.sin(a) * 0.6), V(Math.cos(a) * 1.2, rest + 1 + Math.random() * 0.4, Math.sin(a) * 1.2), t, 0.12, 1.2);
-        this.nextBolt = t + 0.5 + Math.random() * 1.2;
+        this.bolts.strike(V(0, rest, 0), V((Math.random() - 0.5) * 4.5, HOLO_Y + 0.2 + Math.random() * this.H, (Math.random() - 0.5) * 0.5), t, 0.35, 0.6);
+        this.nextBolt = t + 0.12;
       }
     }
     this.bolts.update(t, fade);
@@ -326,11 +319,12 @@ class CrownStage extends Stage {
     const intro = 1 - smooth(0, 3, t);
     const d = this.dist * (1 + intro * 0.3);
     const ang = Math.sin(t * 0.2) * 0.22 + intro * 0.3;
-    const lookY = 3.0 + (c >= 0 && land < 0 ? 0.25 : 0) * (1 - smooth(0, 1, land));
+    const lookY = 3.3 + (c >= 0 && land < 0 ? 0.25 : 0) * (1 - smooth(0, 1, land));
     const shake = flash * 0.1;
-    this.camera.position.set(Math.sin(ang) * d + (Math.random() - 0.5) * shake, lookY + 0.2 - intro * 0.8 + (Math.random() - 0.5) * shake, Math.cos(ang) * d);
+    void shake;
+    this.camera.position.set(Math.sin(ang) * d, lookY + 0.2 - intro * 0.8, Math.cos(ang) * d);
     this.camera.lookAt(0, lookY, 0);
-    this.raysFrom(V(0, land >= 0 ? rest : 0.85, 0), (power * 0.1 + flash * 1.1 + (land >= 0 ? 0.12 : 0)) * fade);
+    this.raysFrom(V(0, land >= 0 ? rest : 0.85, 0), (power * 0.08 + flash * 0.6) * fade);
     this.final.uniforms.uFlash.value = flash * 0.3;
     (this.final.uniforms.uFlashColor.value as THREE.Color).set(1.0, 0.85, 0.5);
     this.final.uniforms.uCA.value = flash * 0.02 + glitch * 0.006;
@@ -444,7 +438,7 @@ class RevealStage extends Stage {
       c.root.scale.setScalar(1 + lift * 0.12);
       c.root.rotation.y = c.rot * (1 - lift);
       let glitch = g0;
-      if (isBoulet) glitch += boT < 0.5 ? 1.2 : Math.sin(t * 9) > 0.93 ? 0.8 : 0;
+      void isBoulet;
       if (c.holo) {
         driveHolo(c.holo, t, built, glitch, out, fade);
         const col = c.holo.mat.uniforms.uTint.value as THREE.Color;
@@ -472,9 +466,9 @@ class RevealStage extends Stage {
         flash = Math.max(flash, Math.exp(-mvpT * 6) * 0.5);
         if (out === 0 && mvpT < 2.5 && t >= this.nextBolt) {
           const y = c.root.position.y + Math.random() * 2.4;
-          this.bolts.strike(V(c.root.position.x - 0.75, y, c.root.position.z + 0.1), V(c.root.position.x - 0.75 + (Math.random() - 0.5) * 0.4, y + 0.5, c.root.position.z + 0.1), t, 0.1, 1.2);
-          this.bolts.strike(V(c.root.position.x + 0.75, y, c.root.position.z + 0.1), V(c.root.position.x + 0.75 + (Math.random() - 0.5) * 0.4, y + 0.5, c.root.position.z + 0.1), t, 0.1, 1.2);
-          this.nextBolt = t + 0.18;
+          this.bolts.strike(V(c.root.position.x - 0.75, y, c.root.position.z + 0.1), V(c.root.position.x - 0.75 + (Math.random() - 0.5) * 0.4, y + 0.5, c.root.position.z + 0.1), t, 0.4, 1.0);
+          this.bolts.strike(V(c.root.position.x + 0.75, y, c.root.position.z + 0.1), V(c.root.position.x + 0.75 + (Math.random() - 0.5) * 0.4, y + 0.5, c.root.position.z + 0.1), t, 0.4, 1.0);
+          this.nextBolt = t + 0.4;
         }
       }
       if (isBoulet && this.stamp) {
@@ -547,21 +541,21 @@ class CeremonyStage extends Stage {
       if (!img) return undefined;
       const h = hologram(img, 5.2, GOLD);
       h.mat.uniforms.uTintMix.value = 0.32;
-      h.group.position.y = 1.2;
-      h.refl.position.y = -1.2;
+      h.group.position.y = HOLO_Y;
+      h.refl.position.y = -HOLO_Y;
       h.group.visible = h.refl.visible = false;
       this.scene.add(h.group, h.refl);
       return h;
     });
     const H = this.holos.find(Boolean)?.height ?? 3.07;
     this.hud = hud(5.2, H, GOLD);
-    this.hud.mesh.position.set(0, 1.2 + H / 2, -0.7);
+    this.hud.mesh.position.set(0, HOLO_Y + H / 2, -0.7);
     this.label = holoText([{ text: " ", font: "800", size: 150, spacing: 20 }], 4.6, GOLD);
-    this.label.mesh.position.set(0, 1.2 + H + 0.35, 0.3);
+    this.label.mesh.position.set(0, HOLO_Y + H + 0.35, 0.3);
     this.reel = holoText([{ text: " ", font: "900", size: 220, spacing: 18 }], 5.0, CYAN);
-    this.reel.mesh.position.set(0, 2.15, 1.2);
+    this.reel.mesh.position.set(0, 2.75, 1.2);
     this.votes = holoText([{ text: " ", font: "500", size: 90, spacing: 6, color: "#ffe6b0" }], 3.4, GOLD);
-    this.votes.mesh.position.set(0, 1.6, 1.2);
+    this.votes.mesh.position.set(0, 2.2, 1.2);
     this.scene.add(this.hud.mesh, this.label.mesh, this.reel.mesh, this.votes.mesh);
     this.resize();
   }
@@ -576,7 +570,7 @@ class CeremonyStage extends Stage {
 
   protected layout() {
     this.bolts.setResolution(this.w, this.h);
-    this.dist = this.fit(0, 5.0, this.camera.aspect < 1 ? 2.1 : 2.8);
+    this.dist = this.fit(-0.1, 5.6, this.camera.aspect < 1 ? 2.1 : 2.8, 1.14);
     const halfW = (this.dist - 1.2) * this.halfV * this.camera.aspect;
     this.textScale = Math.min(1, (halfW * 2 * 0.92) / 5.0);
     this.votes?.mesh.scale.setScalar(Math.min(1, (halfW * 2 * 0.95) / 3.4));
@@ -617,7 +611,7 @@ class CeremonyStage extends Stage {
       const ru = this.reel.mat.uniforms;
       ru.uReveal.value = smooth(0.2, 0.5, lt);
       ru.uTime.value = t;
-      ru.uGlitch.value = lt < T_REEL_END ? 0.45 : win >= 0 && win < 0.25 ? 1 : 0;
+      ru.uGlitch.value = 0;
       ru.uGain.value = (lt < T_REEL_END ? 0.75 : 1.15) * fade * (1 - smooth(T_DISSOLVE, SEG - 0.1, lt));
       (ru.uTint.value as THREE.Color).copy(win >= 0 ? GOLD : CYAN);
       this.reel.mesh.scale.setScalar((1 + (win >= 0 ? Math.exp(-win * 9) * 0.3 : 0)) * this.textScale);
@@ -649,12 +643,12 @@ class CeremonyStage extends Stage {
     if (out === 0) {
       if (lt < T_REEL_END && lt > 0.6 && t >= this.nextBolt) {
         const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 1.2;
-        this.bolts.strike(C, V(Math.cos(a) * r, 0.21, Math.sin(a) * r), t, 0.1, 0.9);
-        this.nextBolt = t + 0.25 - (lt / T_REEL_END) * 0.17;
+        this.bolts.strike(C, V(Math.cos(a) * r, 0.21, Math.sin(a) * r), t, 0.35, 0.7);
+        this.nextBolt = t + 0.4 - (lt / T_REEL_END) * 0.2;
       }
       if (win >= 0 && win < 0.5 && t >= this.nextBolt) {
-        for (let i = 0; i < 2; i++) this.bolts.strike(C, V((Math.random() - 0.5) * 5, 1.4 + Math.random() * 3, (Math.random() - 0.5) * 0.5), t, 0.12, 0.7);
-        this.nextBolt = t + 0.05;
+        this.bolts.strike(C, V((Math.random() - 0.5) * 4.5, HOLO_Y + 0.2 + Math.random() * 2.5, (Math.random() - 0.5) * 0.5), t, 0.35, 0.6);
+        this.nextBolt = t + 0.12;
       }
     }
     this.bolts.update(t, fade);
@@ -664,8 +658,9 @@ class CeremonyStage extends Stage {
     const d = this.dist;
     const ang = Math.sin(t * 0.17) * 0.2;
     const shake = flash * 0.1;
-    this.camera.position.set(Math.sin(ang) * d + (Math.random() - 0.5) * shake, 2.75 + (Math.random() - 0.5) * shake, Math.cos(ang) * d);
-    this.camera.lookAt(0, 2.6, 0);
+    void shake;
+    this.camera.position.set(Math.sin(ang) * d, 3.3, Math.cos(ang) * d);
+    this.camera.lookAt(0, 2.85, 0);
     this.raysFrom(V(0, 0.9, 0), (power * 0.12 + flash * 1.0) * fade);
     this.final.uniforms.uFlash.value = flash * 0.3;
     (this.final.uniforms.uFlashColor.value as THREE.Color).set(1.0, 0.85, 0.5);
@@ -698,8 +693,7 @@ class CrystalStage extends Stage {
   constructor(canvas: HTMLCanvasElement, mood: CrystalMood) {
     super(canvas, {});
     this.mood = mood;
-    this.rig.beam.mesh.scale.set(0.55, 0.6, 0.55);
-    this.rig.beam.mesh.position.y = 0.22 + (4.3 * 0.6) / 2;
+    this.rig.beam.mesh.visible = false;
     this.scene.add(this.rig.group, this.bolts.group);
     this.track(this.bolts);
     this.start();
@@ -725,7 +719,7 @@ class CrystalStage extends Stage {
     c.deep.lerp(m.deep, k);
     for (const key of ["power", "spin", "bolts", "rise", "beam"] as const) c[key] += (m[key] - c[key]) * k;
     this.rig.setTint(c.tint, c.deep);
-    const flick = this.mood === "lose" ? (Math.sin(t * 23) * Math.sin(t * 7.3) > 0.7 ? 0.45 : 1) : 1;
+    const flick = 1;
     const pulse = this.mood === "sync" ? 0.15 * Math.sin(t * 8) : 0;
     const since = this.wave >= 0 ? t - this.wave : 99;
     const flash = since < 1 ? Math.exp(-since * 5) * 0.5 : 0;
@@ -737,13 +731,13 @@ class CrystalStage extends Stage {
     this.rig.floor.mat.uniforms.uWave.value = w;
     if (c.bolts > 0.1 && t >= this.nextBolt) {
       const a = Math.random() * Math.PI * 2, r = 1 + Math.random() * 1.2;
-      this.bolts.strike(this.rig.crystalPos, this.mood === "streak" ? V(Math.cos(a) * 0.8, 1.6 + Math.random(), Math.sin(a) * 0.8) : V(Math.cos(a) * r, 0.21, Math.sin(a) * r), t, 0.1 + Math.random() * 0.08, 0.9);
-      this.nextBolt = t + (0.6 + Math.random()) / c.bolts;
+      this.bolts.strike(this.rig.crystalPos, this.mood === "streak" ? V(Math.cos(a) * 0.8, 1.6 + Math.random(), Math.sin(a) * 0.8) : V(Math.cos(a) * r, 0.21, Math.sin(a) * r), t, 0.4, 0.7);
+      this.nextBolt = t + (1.2 + Math.random() * 1.5) / c.bolts;
     }
     this.bolts.update(t, 1);
     const a = t * 0.25;
     const d = this.camera.aspect < 1 ? 6.2 : 4.6;
-    this.camera.position.set(Math.sin(a) * d, 1.7, Math.cos(a) * d);
+    this.camera.position.set(Math.sin(a) * d, 1.55, Math.cos(a) * d);
     this.camera.lookAt(0, 0.85, 0);
     this.raysFrom(V(0, 0.8, 0), (0.08 + c.power * 0.1 + flash) * flick);
     this.final.uniforms.uFlash.value = flash * 0.15;
