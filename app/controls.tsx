@@ -91,21 +91,33 @@ const Chevron = ({ open }: { open: boolean }) => (
 
 export type Option = { value: string; label: string; hint?: string; img?: string };
 
-export function HexSelect({ value, options, onChange, label, placeholder, variant = "field", id, className = "" }: {
+const fold = (s: string) => s.normalize("NFD").replace(/[^a-z0-9]/gi, "").toLowerCase();
+
+export function HexSelect({ value, options: all, onChange, label, placeholder, variant = "field", id, className = "", searchable = false }: {
   value: string; options: Option[]; onChange: (v: string) => void; label: string; placeholder?: string;
   variant?: "field" | "me"; id?: string; className?: string;
+  /** Show a search box on top of the list (long lists such as champions). */
+  searchable?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
+  const [q, setQ] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const options = searchable && q ? all.filter((o) => fold(o.label).includes(fold(q))) : all;
   const close = useCallback(() => setOpen(false), []);
   const { anchor, panel, place } = usePopover(open, close, variant === "me" ? 200 : 0);
   const listId = useId();
-  const current = options.find((o) => o.value === value);
+  const current = all.find((o) => o.value === value);
 
   useEffect(() => {
-    if (!open) return;
-    setActive(Math.max(0, options.findIndex((o) => o.value === value)));
-  }, [open, options, value]);
+    if (!open) return setQ("");
+    setActive(Math.max(0, all.findIndex((o) => o.value === value)));
+  }, [open, all, value]);
+
+  // The panel is hidden until it is placed, so focus the search box once it is visible.
+  useEffect(() => {
+    if (open && place && searchable) searchRef.current?.focus({ preventScroll: true });
+  }, [open, !!place, searchable]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     if (open) panel.current?.querySelector<HTMLElement>(`[data-i="${active}"]`)?.scrollIntoView({ block: "nearest" });
@@ -119,7 +131,7 @@ export function HexSelect({ value, options, onChange, label, placeholder, varian
       if (!open) return setOpen(true);
       const d = e.key === "ArrowDown" ? 1 : -1;
       setActive((i) => (i + d + options.length) % options.length);
-    } else if (e.key === "Enter" || e.key === " ") {
+    } else if (e.key === "Enter" || (e.key === " " && !searchable)) {
       e.preventDefault();
       if (open && options[active]) pick(options[active]);
       else setOpen(true);
@@ -128,7 +140,7 @@ export function HexSelect({ value, options, onChange, label, placeholder, varian
     } else if (e.key === "Home" || e.key === "End") {
       e.preventDefault();
       setActive(e.key === "Home" ? 0 : options.length - 1);
-    } else if (e.key.length === 1) {
+    } else if (e.key.length === 1 && !searchable) {
       const k = e.key.toLowerCase();
       const i = options.findIndex((o, j) => j > active && o.label.toLowerCase().startsWith(k));
       const j = i >= 0 ? i : options.findIndex((o) => o.label.toLowerCase().startsWith(k));
@@ -155,7 +167,23 @@ export function HexSelect({ value, options, onChange, label, placeholder, varian
         <Chevron open={open} />
       </button>
       {open && (
-        <Panel place={place} panelRef={panel} label={label} id={listId} role="listbox" className="hx-list">
+        <Panel place={place} panelRef={panel} label={label} id={searchable ? undefined : listId} role={searchable ? undefined : "listbox"} className="hx-list">
+          {searchable && (
+            <input
+              ref={searchRef}
+              className="hx-search"
+              type="search"
+              placeholder="Rechercher"
+              aria-label={`Rechercher : ${label}`}
+              aria-controls={listId}
+              aria-activedescendant={options.length ? `${listId}-${active}` : undefined}
+              value={q}
+              onChange={(e) => { setQ(e.target.value); setActive(0); }}
+              onKeyDown={onKey}
+            />
+          )}
+          <div id={searchable ? listId : undefined} role={searchable ? "listbox" : undefined} aria-label={searchable ? label : undefined} style={{ display: "contents" }}>
+          {searchable && options.length === 0 && <p className="hx-empty">Aucun résultat</p>}
           {options.map((o, i) => (
             <div
               key={o.value}
@@ -171,6 +199,7 @@ export function HexSelect({ value, options, onChange, label, placeholder, varian
               <span>{o.label}{o.hint && <small>{o.hint}</small>}</span>
             </div>
           ))}
+          </div>
         </Panel>
       )}
     </>
