@@ -14,6 +14,7 @@ const HoloPentakill = dynamic(() => import("../holo/scenes").then((m) => m.HoloP
 const HoloReveal = dynamic(() => import("../holo/scenes").then((m) => m.HoloReveal), { ssr: false });
 const HoloCoronation = dynamic(() => import("../holo/scenes").then((m) => m.HoloCoronation), { ssr: false });
 const HoloCeremony = dynamic(() => import("../holo/scenes").then((m) => m.HoloCeremony), { ssr: false });
+const CinemaPentakill = dynamic(() => import("../holo/cinema").then((m) => m.CinemaPentakill), { ssr: false });
 const HoloCrystal = dynamic(() => import("../holo/scenes").then((m) => m.HoloCrystal), { ssr: false });
 
 const webglOk = () => { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } };
@@ -22,7 +23,7 @@ const FALLBACK_NAMES = ["Maaxim", "Kévin", "Lulu Enjoyer", "TopDiff", "LePalouf
 const FALLBACK_CHAMPS = ["Jinx", "LeeSin", "Lulu", "Garen", "Veigar"];
 const KDAS = ["14/2/9", "6/4/12", "1/3/21", "2/11/3", "9/5/7"];
 
-type Show = "" | "penta" | "reveal" | "king" | "cere";
+type Show = "" | "penta" | "cine" | "reveal" | "king" | "cere";
 
 export default function Labo() {
   const [state, setState] = useState<PublicState>();
@@ -100,6 +101,18 @@ export default function Labo() {
           <button className="labo-preview" onClick={() => setShow("penta")} aria-label="Lancer la cinématique de pentakill">
             <img src={splashArt(champ)} alt="" />
             <GoldText text="PENTAKILL" />
+          </button>
+        </section>
+
+        <section className="labo-sec labo-new">
+          <header>
+            <h2><i>N</i>Nouvelle approche : plan de cinéma</h2>
+            <button className="btn" onClick={() => setShow("cine")}>Lancer</button>
+          </header>
+          <p>Le splash art devient une vraie scène en profondeur. La caméra glisse dedans comme dans un trailer, la mise au point passe du décor au champion, la poussière flotte dans la lumière de l&apos;image, puis les cinq kills s&apos;allument et « PENTAKILL » apparaît en or. Même joueur et même champion que la section 1.</p>
+          <button className="labo-preview" onClick={() => setShow("cine")} aria-label="Lancer le plan de cinéma">
+            <img src={splashArt(champ)} alt="" />
+            <GoldText text="CINÉMA" />
           </button>
         </section>
 
@@ -189,6 +202,7 @@ export default function Labo() {
       {show === "penta" && (gl
         ? <HoloPentakill champ={champ} champName={champName(champ)} player={player} onClose={close} />
         : <PentaKill champ={champ} champName={champName(champ)} player={player} onClose={close} />)}
+      {show === "cine" && <CinemaPentakill champ={champ} champName={champName(champ)} player={player} onClose={close} />}
       {show === "reveal" && <HoloReveal players={revealPlayers} win gage="fait la vaisselle." onClose={close} />}
       {show === "king" && <HoloCoronation champ={champOf(0)} name={names[0]} kda="9.3" onClose={close} />}
       {show === "cere" && (gl ? <HoloCeremony trophies={trophies} names={names} onClose={close} /> : <Ceremony trophies={trophies} names={names} onClose={close} />)}

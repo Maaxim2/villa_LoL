@@ -751,7 +751,7 @@ class CrystalStage extends Stage {
 /* React wrappers                                                       */
 /* ------------------------------------------------------------------ */
 
-function Overlay({ make, label, onClose, hint = "Touche pour fermer" }: { make: (c: HTMLCanvasElement, opts: StageOpts) => Stage; label: string; onClose: () => void; hint?: string }) {
+export function Overlay({ make, label, onClose, hint = "Touche pour fermer" }: { make: (c: HTMLCanvasElement, opts: StageOpts) => Stage; label: string; onClose: () => void; hint?: string }) {
   const canvas = useRef<HTMLCanvasElement>(null);
   const stage = useRef<Stage>(undefined);
   const done = useRef(onClose);
