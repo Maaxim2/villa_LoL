@@ -302,7 +302,7 @@ function hologram(img: HTMLImageElement, width: number) {
   geo.setAttribute("aRnd", new THREE.Float32BufferAttribute(rnd, 4));
   const uniforms = {
     uTime: { value: 0 }, uBuild: { value: 0 }, uDissolve: { value: 0 }, uGlitch: { value: 0 },
-    uScale: { value: 1 }, uSweep: { value: -1 }, uH: { value: height }, uSpacing: { value: width / SW },
+    uScale: { value: 1 }, uSweep: { value: -1 }, uSettle: { value: 0 }, uH: { value: height }, uSpacing: { value: width / SW },
   };
   const mat = new THREE.ShaderMaterial({
     transparent: true,
@@ -310,7 +310,7 @@ function hologram(img: HTMLImageElement, width: number) {
     blending: THREE.AdditiveBlending,
     uniforms,
     vertexShader: /* glsl */ `
-      uniform float uTime, uBuild, uDissolve, uGlitch, uScale, uH, uSpacing;
+      uniform float uTime, uBuild, uDissolve, uGlitch, uScale, uH, uSpacing, uSettle;
       attribute vec3 aColor; attribute vec4 aRnd;
       varying vec3 vColor; varying float vA; varying float vY;
       ${HASH}
@@ -337,10 +337,10 @@ function hologram(img: HTMLImageElement, width: number) {
         vec4 mv = modelViewMatrix * vec4(q, 1.0);
         gl_Position = projectionMatrix * mv;
         float flight = 1.0 + (1.0 - k) * 1.5;
-        gl_PointSize = uScale * uSpacing * 1.55 * flight * (0.7 + aRnd.z * 0.6) / -mv.z;
+        gl_PointSize = uScale * uSpacing * (1.55 - uSettle * 0.5) * flight * (0.7 + aRnd.z * 0.6) / -mv.z;
         vColor = aColor;
         vY = yn;
-        vA = aRnd.w * smoothstep(0.0, 0.25, k) * (1.0 - d);
+        vA = aRnd.w * smoothstep(0.0, 0.25, k) * (1.0 - d) * (1.0 - uSettle * 0.75);
       }`,
     fragmentShader: /* glsl */ `
       uniform float uTime, uSweep;
@@ -359,34 +359,59 @@ function hologram(img: HTMLImageElement, width: number) {
   });
   const points = new THREE.Points(geo, mat);
 
-  // Faint solid layer behind, for density.
+  // Full-resolution relief layer: the splash art itself, pushed into 3D by its brightness.
   const tex = new THREE.Texture(img);
   tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  tex.generateMipmaps = true;
+  tex.minFilter = THREE.LinearMipmapLinearFilter;
   tex.needsUpdate = true;
   const fillMat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
     blending: THREE.AdditiveBlending,
-    uniforms: { map: { value: tex }, uTime: uniforms.uTime, uOn: { value: 0 }, uGlitch: uniforms.uGlitch },
-    vertexShader: /* glsl */ `varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    uniforms: { map: { value: tex }, uTime: uniforms.uTime, uOn: { value: 0 }, uReveal: { value: 0 }, uGlitch: uniforms.uGlitch },
+    vertexShader: /* glsl */ `
+      uniform sampler2D map;
+      varying vec2 vUv;
+      void main(){
+        vUv = uv;
+        vec3 c = textureLod(map, uv, 3.5).rgb;
+        float lum = dot(c, vec3(0.299, 0.587, 0.114));
+        float mx = max(c.r, max(c.g, c.b)), mn = min(c.r, min(c.g, c.b));
+        float sat = mx > 0.0 ? (mx - mn) / mx : 0.0;
+        vec2 e = (uv - 0.5) * 2.0;
+        float bump = exp(-(e.x * e.x * 1.6 + e.y * e.y * 0.8)) * 0.45;
+        vec3 p = position;
+        p.z += (lum * 0.5 + sat * 0.3 - 0.35) * 0.9 + bump - 0.04;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      }`,
     fragmentShader: /* glsl */ `
-      uniform sampler2D map; uniform float uTime, uOn, uGlitch; varying vec2 vUv;
+      uniform sampler2D map; uniform float uTime, uOn, uReveal, uGlitch; varying vec2 vUv;
       ${HASH}
       void main(){
         vec2 uv = vUv;
         float row = floor(uv.y * 26.0);
         uv.x += step(0.82, hash(vec2(row, floor(uTime * 16.0)))) * uGlitch * (hash(vec2(row, 3.1)) - 0.5) * 0.12;
-        vec3 c = texture2D(map, uv).rgb;
+        float ca = 0.0009 + uGlitch * 0.006;
+        vec3 c = vec3(texture2D(map, uv + vec2(ca, 0.0)).r, texture2D(map, uv).g, texture2D(map, uv - vec2(ca, 0.0)).b);
         float lum = dot(c, vec3(0.299, 0.587, 0.114));
         vec2 e = (vUv - 0.5) * 2.0;
         float mask = smoothstep(1.0, 0.62, sqrt(e.x * e.x * 0.85 + e.y * e.y * 1.15));
-        vec3 col = mix(c * 1.2, vec3(0.35, 0.9, 1.0) * lum * 1.3, 0.35);
-        float scan = 0.55 + 0.45 * step(0.5, fract(vUv.y * 180.0));
-        gl_FragColor = vec4(col * mask * scan * uOn * 0.5, 1.0);
+        vec3 tint = vec3(0.35, 0.9, 1.0);
+        vec3 col = mix(c, tint * lum * 1.4, 0.15);
+        col = pow(col, vec3(0.85)) * 1.05;
+        float scan = 0.84 + 0.16 * sin(gl_FragCoord.y * 2.1);
+        float band = 0.92 + 0.08 * sin(vUv.y * 14.0 - uTime * 2.5);
+        float edge = uReveal * 1.1 - 0.05;
+        float shown = smoothstep(edge, edge - 0.02, vUv.y);
+        float lead = exp(-pow((vUv.y - edge) * 70.0, 2.0)) * (1.0 - step(1.0, uReveal)) * step(0.001, uReveal);
+        float a = mask * smoothstep(0.02, 0.32, lum);
+        gl_FragColor = vec4((col * scan * band * a * shown + tint * lead * mask * 1.6) * uOn, 1.0);
       }`,
   });
-  const fill = new THREE.Mesh(new THREE.PlaneGeometry(width, height), fillMat);
-  fill.position.set(0, height / 2, -0.25);
+  const fill = new THREE.Mesh(new THREE.PlaneGeometry(width, height, 240, 142), fillMat);
+  fill.position.set(0, height / 2, 0);
 
   const g = new THREE.Group();
   g.add(fill, points);
@@ -527,7 +552,7 @@ class PentaStage {
 
     this.composer = new EffectComposer(r);
     this.composer.addPass(new RenderPass(this.scene, this.camera));
-    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.7, 0.5, 0.28);
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(256, 256), 0.7, 0.5, 0.55);
     this.composer.addPass(this.bloom);
     this.composer.addPass(new OutputPass());
     this.final = new ShaderPass(FINAL);
@@ -555,7 +580,7 @@ class PentaStage {
     if (ok) {
       this.holo = hologram(img, 5.9);
       this.H = this.holo.height;
-      this.holo.group.position.y = 1.3;
+      this.holo.group.position.y = 1.2;
       this.scene.add(this.holo.group);
     }
     this.title = holoText([{ text: "PENTAKILL", font: "900", size: 230, spacing: 34 }], 5.0);
@@ -667,7 +692,9 @@ class PentaStage {
       u.uGlitch.value = glitch;
       u.uDissolve.value = out > 0 ? out / 1.0 : 0;
       u.uSweep.value = built >= 0 ? ((built * 0.55) % 1.6) - 0.2 : -1;
-      this.holo.fillMat.uniforms.uOn.value = smooth(1.2, 2.2, built) * fadeOut * (t < this.glitchUntil ? 0.5 : 1);
+      this.holo.fillMat.uniforms.uOn.value = fadeOut * (t < this.glitchUntil ? 0.6 : 1);
+      this.holo.fillMat.uniforms.uReveal.value = built >= 0 ? smooth(0.5, 1.9, built) : 0;
+      u.uSettle.value = smooth(1.4, 2.4, built);
       this.holo.group.rotation.y = Math.sin(time * 0.35) * 0.08;
     }
     const titleT = t - T_TITLE;
@@ -677,12 +704,12 @@ class PentaStage {
       tu.uReveal.value = titleT >= 0 ? Math.min(1, titleT / 0.55) : 0;
       tu.uTime.value = time;
       tu.uGlitch.value = glitch + (titleT >= 0 && titleT < 0.2 ? 1 : 0);
-      tu.uGain.value = 0.75 * fadeOut;
+      tu.uGain.value = 1.05 * fadeOut;
       const su = this.sub.mat.uniforms;
       su.uReveal.value = titleT >= 0.5 ? Math.min(1, (titleT - 0.5) / 0.5) : 0;
       su.uTime.value = time;
       su.uGlitch.value = glitch * 0.6;
-      su.uGain.value = 0.8 * fadeOut;
+      su.uGain.value = 0.95 * fadeOut;
       const s = 1 + (titleT >= 0 ? Math.exp(-titleT * 9) * 0.25 : 0);
       this.title.mesh.scale.setScalar(s * this.textScale);
     }
@@ -692,7 +719,7 @@ class PentaStage {
     const d = this.dist * (1 + intro * 0.35);
     const ang = Math.sin(time * 0.22) * 0.2 - intro * 0.35;
     const shake = flash * 0.12;
-    const lookY = 2.35;
+    const lookY = 2.5;
     this.camera.position.set(Math.sin(ang) * d + (Math.random() - 0.5) * shake, lookY + 0.15 + intro * 0.6 + (Math.random() - 0.5) * shake, Math.cos(ang) * d);
     this.camera.lookAt(0, lookY, 0);
 
