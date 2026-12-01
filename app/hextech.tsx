@@ -39,11 +39,27 @@ const RUNES: number[][][] = [
 ];
 
 export type CoreMode = "idle" | "charge" | "burst";
+/** Colour of the crystal's light: cyan (default), gold (winning streak) or red (losing streak). */
+export type CoreTone = "cyan" | "gold" | "red";
+const TONES: Record<CoreTone, { glow: string; glowHot: string; mid: string; face: [number, number, number, number, number, number]; rune: string; runeGlow: string; arc: string }> = {
+  cyan: { glow: "79,240,255", glowHot: "180,250,255", mid: "40,140,255", face: [10, 30, 40, 70, 90, 90], rune: "150,245,255", runeGlow: "#4ff0ff", arc: "220,252,255" },
+  gold: { glow: "255,205,110", glowHot: "255,240,190", mid: "255,150,40", face: [70, 60, 45, 60, 10, 30], rune: "255,236,170", runeGlow: "#ffd36e", arc: "255,246,214" },
+  red: { glow: "255,70,90", glowHot: "255,170,170", mid: "150,20,60", face: [60, 70, 8, 20, 20, 30], rune: "255,150,160", runeGlow: "#ff4d5e", arc: "255,210,215" },
+};
 
-export function HexCore({ size = 140, mode = "idle", className }: { size?: number; mode?: CoreMode; className?: string }) {
+export function HexCore({ size = 140, mode = "idle", className, tone = "cyan", energy = 1 }: {
+  size?: number; mode?: CoreMode; className?: string;
+  tone?: CoreTone;
+  /** Spin and arc rate multiplier (0.4 = sluggish, 3 = frantic). */
+  energy?: number;
+}) {
   const ref = useRef<HTMLCanvasElement>(null);
   const modeRef = useRef<CoreMode>(mode);
   modeRef.current = mode;
+  const toneRef = useRef(tone);
+  toneRef.current = tone;
+  const energyRef = useRef(energy);
+  energyRef.current = energy;
 
   useEffect(() => {
     const cv = ref.current!;
@@ -71,7 +87,9 @@ export function HexCore({ size = 140, mode = "idle", className }: { size?: numbe
 
     const frame = () => {
       const m = modeRef.current;
-      const speed = m === "idle" ? 1 : m === "charge" ? 7 : 14;
+      const T = TONES[toneRef.current] ?? TONES.cyan;
+      const en = energyRef.current;
+      const speed = (m === "idle" ? 1 : m === "charge" ? 7 : 14) * en;
       if (!still) {
         ay += 0.006 * speed;
         ax += 0.0025 * speed;
@@ -81,8 +99,8 @@ export function HexCore({ size = 140, mode = "idle", className }: { size?: numbe
 
       // Glow behind the crystal
       const glow = ctx.createRadialGradient(c, c, R * 0.2, c, c, R * (m === "idle" ? 1.7 : 2.1));
-      glow.addColorStop(0, m === "idle" ? "rgba(79,240,255,.55)" : "rgba(180,250,255,.85)");
-      glow.addColorStop(0.5, "rgba(40,140,255,.18)");
+      glow.addColorStop(0, m === "idle" ? `rgba(${T.glow},${0.4 + 0.15 * Math.min(2, en)})` : `rgba(${T.glowHot},.85)`);
+      glow.addColorStop(0.5, `rgba(${T.mid},.18)`);
       glow.addColorStop(1, "rgba(0,0,0,0)");
       ctx.fillStyle = glow;
       ctx.fillRect(0, 0, size, size);
@@ -96,7 +114,7 @@ export function HexCore({ size = 140, mode = "idle", className }: { size?: numbe
         ctx.scale(1, 0.32);
         ctx.beginPath();
         ctx.arc(0, 0, R * (1.45 + i * 0.18), 0, Math.PI * 2);
-        ctx.strokeStyle = i ? "rgba(215,180,106,.45)" : "rgba(79,240,255,.55)";
+        ctx.strokeStyle = i ? "rgba(215,180,106,.45)" : `rgba(${T.glow},.55)`;
         ctx.lineWidth = 1.2;
         ctx.setLineDash(i ? [2, 6] : [14, 6]);
         ctx.stroke();
@@ -127,7 +145,8 @@ export function HexCore({ size = 140, mode = "idle", className }: { size?: numbe
         ctx.lineTo(...p[1]);
         ctx.lineTo(...p[2]);
         ctx.closePath();
-        ctx.fillStyle = `rgba(${10 + lit * 30},${40 + lit * 70},${90 + lit * 90},${0.55 + lit * 0.3})`;
+        const F = T.face;
+        ctx.fillStyle = `rgba(${F[0] + lit * F[1]},${F[2] + lit * F[3]},${F[4] + lit * F[5]},${0.55 + lit * 0.3})`;
         ctx.fill();
         ctx.strokeStyle = `rgba(215,180,106,${0.25 + lit * 0.5})`;
         ctx.lineWidth = 1;
@@ -139,8 +158,8 @@ export function HexCore({ size = 140, mode = "idle", className }: { size?: numbe
           const s = Math.hypot(u[0] - o[0], u[1] - o[1]) * 0.55;
           ctx.save();
           ctx.translate(cx, cy);
-          ctx.strokeStyle = `rgba(150,245,255,${Math.min(1, f.z * 1.4)})`;
-          ctx.shadowColor = "#4ff0ff";
+          ctx.strokeStyle = `rgba(${T.rune},${Math.min(1, f.z * 1.4)})`;
+          ctx.shadowColor = T.runeGlow;
           ctx.shadowBlur = 6;
           ctx.lineWidth = 1.2;
           for (const line of RUNES[f.idx % RUNES.length]) {
@@ -153,7 +172,7 @@ export function HexCore({ size = 140, mode = "idle", className }: { size?: numbe
       }
 
       // Electric arcs
-      if (!still && Math.random() < (m === "idle" ? 0.05 : 0.45)) {
+      if (!still && Math.random() < (m === "idle" ? 0.05 * en * en : 0.45)) {
         const a0 = Math.random() * Math.PI * 2, len = 0.8 + Math.random() * 1.4, r = R * (1.05 + Math.random() * 0.35);
         const pts: [number, number][] = [];
         for (let i = 0; i <= 14; i++) {
@@ -166,8 +185,8 @@ export function HexCore({ size = 140, mode = "idle", className }: { size?: numbe
       for (const a of arcs) {
         ctx.beginPath();
         a.pts.forEach((pt, i) => (i ? ctx.lineTo(...pt) : ctx.moveTo(...pt)));
-        ctx.strokeStyle = `rgba(220,252,255,${a.life})`;
-        ctx.shadowColor = "#4ff0ff";
+        ctx.strokeStyle = `rgba(${T.arc},${a.life})`;
+        ctx.shadowColor = T.runeGlow;
         ctx.shadowBlur = 10;
         ctx.lineWidth = 1.4;
         ctx.stroke();
