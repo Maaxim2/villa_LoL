@@ -614,6 +614,10 @@ body { background: radial-gradient(90% 70% at 65% 35%, #0e2a40 0%, #071521 45%, 
 .hx-opt.sel { color: var(--gold-hi); }
 .hx-gem { flex: none; width: 9px; height: 11px; clip-path: var(--hex); background: rgba(79, 240, 255, 0.25); transition: background 0.15s, box-shadow 0.15s; }
 .hx-opt.act .hx-gem { background: var(--cyan); }
+.hx-img { flex: none; width: 30px; height: 30px; border-radius: 50%; object-fit: cover; border: 1px solid rgba(79, 240, 255, 0.35); background: rgba(6, 18, 32, 0.6); }
+.hx-val .hx-img { width: 24px; height: 24px; margin-right: 8px; vertical-align: middle; }
+.hx-opt.act .hx-img { border-color: var(--cyan); }
+.hx-opt.sel .hx-img { border-color: var(--gold); box-shadow: 0 0 6px var(--gold); }
 .hx-opt.sel .hx-gem { background: linear-gradient(160deg, var(--gold-hi), var(--gold)); filter: drop-shadow(0 0 4px var(--gold)); }
 
 .hx-cal { padding: 12px; }
