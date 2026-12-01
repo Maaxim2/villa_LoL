@@ -514,11 +514,19 @@ function ThemeChamps({ state, themeKey, open: startOpen = false }: { state: Publ
   const [open, setOpen] = useState(startOpen);
   const [q, setQ] = useState("");
   if (!t) return null;
-  if (t.champs.length === 0) return t.hint ? <p className="muted theme-hint">{t.hint}</p> : null;
+  const exempt = state.players.filter((p) => p.pool.length > 0);
+  const waiver = exempt.length > 0 && (
+    <p className="theme-waiver">
+      <Icon name="crystal" size={14} />
+      Dérogation : {exempt.map((p) => `${p.gameName} (${p.pool.join(" ou ")})`).join(", ")} compte comme valide.
+    </p>
+  );
+  if (t.champs.length === 0) return <>{t.hint && <p className="muted theme-hint">{t.hint}</p>}{waiver}</>;
   const norm = (s: string) => s.normalize("NFD").replace(/[^a-z]/gi, "").toLowerCase();
   const list = q ? t.champs.filter((c) => norm(c.name).includes(norm(q))) : t.champs;
   return (
     <div className="theme-champs">
+      {waiver}
       <button className="theme-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
         <Icon name="users" size={16} />
         {t.champs.length} champions compatibles
