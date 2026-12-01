@@ -198,3 +198,17 @@ describe("theme classes", () => {
     expect(THEMES.marksmen.test(["Varus"], look)).toBe(true);
   });
 });
+
+describe("hand-picked themes", () => {
+  it("checks yordles, global ults, bumps and big bodies by id", async () => {
+    const { THEMES } = await import("../lib/challenges");
+    const none = () => undefined;
+    expect(THEMES.yordles.test(["Smolder"], none)).toBe(false);
+    expect(THEMES.yordles.test(["Teemo", "veigar"], none)).toBe(true);
+    expect(THEMES.avengers.test(["Ashe", "Shen", "Soraka", "Karthus", "Jinx"], none)).toBe(true);
+    expect(THEMES.avengers.test(["Ashe", "Lux"], none)).toBe(false);
+    expect(THEMES.bump.test(["MonkeyKing", "Yasuo", "Urgot"], none)).toBe(true);
+    expect(THEMES.big.test(["Chogath", "Gragas", "Urgot"], none)).toBe(true);
+    expect(THEMES.big.test(["Teemo"], none)).toBe(false);
+  });
+});

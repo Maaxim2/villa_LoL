@@ -161,21 +161,51 @@ function sigDef(key: string, withCells: boolean): Def | undefined {
 export const contractDef = (key: string) => (key.startsWith("sig:") ? sigDef(key, false) : CONTRACTS[key]);
 export const bingoDef = (key: string) => (key.startsWith("sig:") ? sigDef(key, true) : BINGO[key]);
 
+// Data Dragon has no species or ability tags: these lists are checked by hand (Data Dragon ids).
+// Yordles per Riot's Universe bios (Smolder is a dragon, Yuumi a cat).
 export const YORDLES = [
-  "Amumu", "Corki", "Gnar", "Heimerdinger", "Kennen", "Kled", "Lulu", "Poppy", "Rumble",
-  "Teemo", "Tristana", "Veigar", "Vex", "Yuumi", "Ziggs", "Fizz", "Smolder",
-].map((s) => s.toLowerCase());
+  "Amumu", "Corki", "Fizz", "Gnar", "Heimerdinger", "Kennen", "Kled", "Lulu", "Poppy", "Rumble",
+  "Teemo", "Tristana", "Veigar", "Vex", "Ziggs",
+];
+
+/** Ultimates that reach the whole map. */
+export const GLOBAL_ULTS = ["Ashe", "Draven", "Ezreal", "Gangplank", "Jinx", "Karthus", "Senna", "Shen", "Soraka"];
+
+/** A knock-up or knockback somewhere in the kit. */
+export const BUMPS = [
+  "Aatrox", "Alistar", "AurelionSol", "Azir", "Blitzcrank", "Braum", "Chogath", "Draven", "Fizz", "Galio",
+  "Gnar", "Gragas", "Hecarim", "Janna", "JarvanIV", "Jayce", "Kalista", "KSante", "LeeSin", "Lulu",
+  "Malphite", "Maokai", "Milio", "MonkeyKing", "Nami", "Nautilus", "Nunu", "Ornn", "Poppy", "Quinn",
+  "Rakan", "Rammus", "RekSai", "Rell", "Riven", "Sejuani", "Shyvana", "Singed", "Sion", "Sylas",
+  "Syndra", "TahmKench", "Taliyah", "Thresh", "Tristana", "Urgot", "Vayne", "Vi", "XinZhao", "Yasuo",
+  "Yone", "Zac", "Ziggs", "Zyra",
+];
+
+/** Big bodies. */
+export const BIG = [
+  "Alistar", "AurelionSol", "Braum", "Chogath", "DrMundo", "Galio", "Gragas", "Hecarim", "Ivern",
+  "Malphite", "Maokai", "Mordekaiser", "Nasus", "Nautilus", "Nunu", "Ornn", "Renekton", "Sion",
+  "Skarner", "TahmKench", "Trundle", "Urgot", "Volibear", "Zac",
+];
 
 type ThemeTest = (champs: string[], info: (c: string) => ChampInfo | undefined) => boolean;
 
 // Data Dragon lists a main class first, then a secondary one (Varus: Marksman, Mage).
 // Only the main class counts, otherwise marksmen with magic damage show up as mages.
+const inList = (list: string[]): ThemeTest => {
+  const set = new Set(list.map((x) => x.toLowerCase()));
+  return (champs) => champs.every((c) => set.has(c.toLowerCase()));
+};
+
 const allTag = (tag: string): ThemeTest => (champs, info) =>
   champs.every((c) => info(c)?.tags[0] === tag);
 
 /** perChamp: false when the theme is about the whole team (any champion can fit). */
 export const THEMES: Record<string, { label: string; test: ThemeTest; perChamp?: false; hint?: string }> = {
-  yordles: { label: "Que des yordles", test: (c) => c.every((x) => YORDLES.includes(x.toLowerCase())) },
+  yordles: { label: "Que des yordles", test: inList(YORDLES) },
+  avengers: { label: "Avengers : que des ultimes globaux", test: inList(GLOBAL_ULTS) },
+  bump: { label: "Compo bump : un knock-up ou un recul dans le kit", test: inList(BUMPS) },
+  big: { label: "Compo gros : que des gros champions", test: inList(BIG) },
   letter: {
     label: "Tous des champions qui commencent par la même lettre",
     test: (c) => new Set(c.map((x) => x[0]?.toLowerCase())).size === 1,
