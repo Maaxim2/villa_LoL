@@ -6,7 +6,14 @@ export const metadata: Metadata = {
   description: "Défis, bingo et classement pour le week-end LoL à la villa",
   manifest: "/manifest.json",
   appleWebApp: { capable: true, title: "Villa LoL", statusBarStyle: "black-translucent" },
-  icons: { icon: "/icon.svg", apple: "/icon.svg" },
+  // Animated SVG crystal (animates in Firefox, first frame elsewhere) + PNG fallbacks for apps.
+  icons: {
+    icon: [
+      { url: "/icon.svg", type: "image/svg+xml" },
+      { url: "/icon-192.png", sizes: "192x192", type: "image/png" },
+    ],
+    apple: { url: "/icon-180.png", sizes: "180x180" },
+  },
 };
 
 export const viewport: Viewport = {

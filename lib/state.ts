@@ -1,6 +1,7 @@
 import { bingoScore, totals, contractDef, bingoDef, THEMES, BET_LABELS, POINTS, ROLES } from "./challenges";
 import { kvGet, kvSet, hasPersistentStore } from "./store";
-import type { State } from "./types";
+import { lookup } from "./ddragon";
+import type { ChampInfo, State } from "./types";
 
 const KEY = "villa:state";
 
@@ -35,7 +36,9 @@ export function riotKey(s: State) {
 }
 
 /** What the phones receive: no API key, and only *your* secret contract. */
-export function publicView(s: State, me?: string, ddVersion = "15.1.1", champions: string[] = []) {
+export function publicView(s: State, me?: string, ddVersion = "15.1.1", champions: string[] = [], champInfo: ChampInfo[] = []) {
+  const info = lookup(champInfo);
+  const byName = [...champInfo].sort((a, b) => a.name.localeCompare(b.name, "fr"));
   const key = riotKey(s);
   return {
     config: {
@@ -73,7 +76,13 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
     leaderboard: totals(s),
     lastSync: s.lastSync,
     lastSyncError: s.lastSyncError,
-    themes: Object.entries(THEMES).map(([key, t]) => ({ key, label: t.label })),
+    themes: Object.entries(THEMES).map(([key, t]) => ({
+      key,
+      label: t.label,
+      hint: t.hint,
+      // Champions that fit the theme on their own, for the picker under the theme.
+      champs: t.perChamp === false ? [] : byName.filter((c) => t.test([c.id], info)).map((c) => ({ id: c.id, name: c.name })),
+    })),
     betCategories: Object.entries(BET_LABELS).map(([key, label]) => ({ key, label })),
     points: POINTS,
     roles: ROLES,

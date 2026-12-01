@@ -252,7 +252,7 @@ export default function Home() {
       <nav className="tabs" aria-label="Navigation">
         <div className="side-brand" aria-hidden="true">
           <HexCore size={84} />
-          <div className="brand"><i />VILLA LOL</div>
+          <div className="brand">VILLA LOL</div>
           <small>Week-end de la Faille</small>
         </div>
         {TABS.map((t) => (
@@ -508,6 +508,42 @@ function Chest({ state, me, send, busy }: Ctx) {
   );
 }
 
+/** Portraits of the champions that fit a theme, so everyone can pick a compatible one. */
+function ThemeChamps({ state, themeKey, open: startOpen = false }: { state: PublicState; themeKey: string; open?: boolean }) {
+  const t = state.themes.find((x) => x.key === themeKey);
+  const [open, setOpen] = useState(startOpen);
+  const [q, setQ] = useState("");
+  if (!t) return null;
+  if (t.champs.length === 0) return t.hint ? <p className="muted theme-hint">{t.hint}</p> : null;
+  const norm = (s: string) => s.normalize("NFD").replace(/[^a-z]/gi, "").toLowerCase();
+  const list = q ? t.champs.filter((c) => norm(c.name).includes(norm(q))) : t.champs;
+  return (
+    <div className="theme-champs">
+      <button className="theme-toggle" onClick={() => setOpen((o) => !o)} aria-expanded={open}>
+        <Icon name="users" size={16} />
+        {t.champs.length} champions compatibles
+        <svg className={`hx-chev ${open ? "open" : ""}`} viewBox="0 0 16 16" width="14" height="14" aria-hidden><path d="M3 6l5 5 5-5" fill="none" stroke="currentColor" strokeWidth="1.8" /></svg>
+      </button>
+      {open && (
+        <>
+          {t.champs.length > 12 && (
+            <input className="field theme-search" placeholder="Chercher un champion" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Chercher un champion" />
+          )}
+          <div className="champ-grid">
+            {list.map((c) => (
+              <div key={c.id} className="champ-cell" title={c.name}>
+                <img src={icon(state.ddVersion, c.id)} alt="" loading="lazy" />
+                <span>{c.name}</span>
+              </div>
+            ))}
+            {list.length === 0 && <p className="muted" style={{ gridColumn: "1 / -1", margin: 0 }}>Aucun champion ne correspond.</p>}
+          </div>
+        </>
+      )}
+    </div>
+  );
+}
+
 function Defis(ctx: Ctx) {
   const { state, me, send, busy } = ctx;
   const mine = state.players.find((p) => p.puuid === me);
@@ -611,14 +647,18 @@ function Defis(ctx: Ctx) {
           <>
             <h3>{state.theme.label}</h3>
             <p className="muted" style={{ marginTop: 0 }}>Tous les joueurs de la villa dans la game doivent respecter le thème. Réussi = +{P.theme} chacun.</p>
+            <ThemeChamps state={state} themeKey={state.theme.key} open />
             <button className="btn ghost" disabled={busy} onClick={() => send("cancelTheme")}>Annuler le thème</button>
           </>
         ) : (
-          <div className="row">
-            <HexSelect label="Thème" value={theme} onChange={setTheme}
-              options={[{ value: "", label: "Au hasard" }, ...state.themes.map((t) => ({ value: t.key, label: t.label }))]} />
-            <button className="btn" disabled={busy} onClick={() => send("theme", { key: theme })}>Imposer</button>
-          </div>
+          <>
+            <div className="row">
+              <HexSelect label="Thème" value={theme} onChange={setTheme}
+                options={[{ value: "", label: "Au hasard" }, ...state.themes.map((t) => ({ value: t.key, label: t.label }))]} />
+              <button className="btn" disabled={busy} onClick={() => send("theme", { key: theme })}>Imposer</button>
+            </div>
+            {theme && <ThemeChamps key={theme} state={state} themeKey={theme} />}
+          </>
         )}
       </Holo>
 
