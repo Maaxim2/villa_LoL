@@ -14,6 +14,9 @@ const HoloPentakill = dynamic(() => import("../holo/scenes").then((m) => m.HoloP
 const HoloReveal = dynamic(() => import("../holo/scenes").then((m) => m.HoloReveal), { ssr: false });
 const HoloCoronation = dynamic(() => import("../holo/scenes").then((m) => m.HoloCoronation), { ssr: false });
 const HoloCeremony = dynamic(() => import("../holo/scenes").then((m) => m.HoloCeremony), { ssr: false });
+const ShatterPentakill = dynamic(() => import("../holo/approaches").then((m) => m.ShatterPentakill), { ssr: false });
+const GoldPentakill = dynamic(() => import("../holo/approaches").then((m) => m.GoldPentakill), { ssr: false });
+const DissolvePentakill = dynamic(() => import("../holo/approaches").then((m) => m.DissolvePentakill), { ssr: false });
 const CinemaPentakill = dynamic(() => import("../holo/cinema").then((m) => m.CinemaPentakill), { ssr: false });
 const HoloCrystal = dynamic(() => import("../holo/scenes").then((m) => m.HoloCrystal), { ssr: false });
 
@@ -23,7 +26,14 @@ const FALLBACK_NAMES = ["Maaxim", "Kévin", "Lulu Enjoyer", "TopDiff", "LePalouf
 const FALLBACK_CHAMPS = ["Jinx", "LeeSin", "Lulu", "Garen", "Veigar"];
 const KDAS = ["14/2/9", "6/4/12", "1/3/21", "2/11/3", "9/5/7"];
 
-type Show = "" | "penta" | "cine" | "reveal" | "king" | "cere";
+type Show = "" | "penta" | "cine" | "glass" | "gold" | "dust" | "reveal" | "king" | "cere";
+
+const APPROACHES: { k: Show; n: string; title: string; text: string }[] = [
+  { k: "cine", n: "A", title: "Plan de cinéma", text: "Le splash art devient une scène en profondeur. La caméra glisse dedans comme dans un trailer, la mise au point passe du décor au champion, puis « PENTAKILL » apparaît en or." },
+  { k: "glass", n: "B", title: "Verre qui explose", text: "Chaque kill fissure une vitre fumée. Au cinquième, elle explose au ralenti en centaines d’éclats qui portent le splash art et révèlent le champion derrière." },
+  { k: "gold", n: "C", title: "Or liquide", text: "Des coulées d’or en fusion remplissent les lettres de PENTAKILL. Le métal refroidit, puis un reflet de studio glisse sur l’or massif, sous une pluie de braises." },
+  { k: "dust", n: "D", title: "Désintégration", text: "Le champion se forme à partir de 100 000 particules, se désintègre de gauche à droite, puis les grains se rassemblent pour écrire PENTAKILL en or." },
+];
 
 export default function Labo() {
   const [state, setState] = useState<PublicState>();
@@ -106,14 +116,18 @@ export default function Labo() {
 
         <section className="labo-sec labo-new">
           <header>
-            <h2><i>N</i>Nouvelle approche : plan de cinéma</h2>
-            <button className="btn" onClick={() => setShow("cine")}>Lancer</button>
+            <h2><i>★</i>Nouvelles approches</h2>
           </header>
-          <p>Le splash art devient une vraie scène en profondeur. La caméra glisse dedans comme dans un trailer, la mise au point passe du décor au champion, la poussière flotte dans la lumière de l&apos;image, puis les cinq kills s&apos;allument et « PENTAKILL » apparaît en or. Même joueur et même champion que la section 1.</p>
-          <button className="labo-preview" onClick={() => setShow("cine")} aria-label="Lancer le plan de cinéma">
-            <img src={splashArt(champ)} alt="" />
-            <GoldText text="CINÉMA" />
-          </button>
+          <p>Quatre styles complètement différents de l&apos;hologramme, sur le même pentakill. Le joueur et le champion sont ceux choisis dans la section 1. Lance-les et dis-moi lequel tu gardes.</p>
+          <div className="labo-approaches">
+            {APPROACHES.map((x) => (
+              <button key={x.k} className="labo-approach" onClick={() => setShow(x.k)} aria-label={`Lancer : ${x.title}`}>
+                <span className="labo-approach-img"><img src={splashArt(champ)} alt="" /><b>{x.n}</b></span>
+                <strong>{x.title}</strong>
+                <span>{x.text}</span>
+              </button>
+            ))}
+          </div>
         </section>
 
         <section className="labo-sec">
@@ -203,6 +217,9 @@ export default function Labo() {
         ? <HoloPentakill champ={champ} champName={champName(champ)} player={player} onClose={close} />
         : <PentaKill champ={champ} champName={champName(champ)} player={player} onClose={close} />)}
       {show === "cine" && <CinemaPentakill champ={champ} champName={champName(champ)} player={player} onClose={close} />}
+      {show === "glass" && <ShatterPentakill champ={champ} champName={champName(champ)} player={player} onClose={close} />}
+      {show === "gold" && <GoldPentakill champ={champ} champName={champName(champ)} player={player} onClose={close} />}
+      {show === "dust" && <DissolvePentakill champ={champ} champName={champName(champ)} player={player} onClose={close} />}
       {show === "reveal" && <HoloReveal players={revealPlayers} win gage="fait la vaisselle." onClose={close} />}
       {show === "king" && <HoloCoronation champ={champOf(0)} name={names[0]} kda="9.3" onClose={close} />}
       {show === "cere" && (gl ? <HoloCeremony trophies={trophies} names={names} onClose={close} /> : <Ceremony trophies={trophies} names={names} onClose={close} />)}
