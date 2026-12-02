@@ -20,7 +20,7 @@ const CinemaCeremony = dynamic(() => import("../holo/oscars").then((m) => m.Cine
 const CinemaReveal = dynamic(() => import("../holo/poster").then((m) => m.CinemaReveal), { ssr: false });
 const CinemaPentakill = dynamic(() => import("../holo/cinema").then((m) => m.CinemaPentakill), { ssr: false });
 const CinemaBoard = dynamic(() => import("../holo/strips").then((m) => m.CinemaBoard), { ssr: false });
-const HoloCrystal = dynamic(() => import("../holo/scenes").then((m) => m.HoloCrystal), { ssr: false });
+const LivingPortrait = dynamic(() => import("../holo/portrait").then((m) => m.LivingPortrait), { ssr: false });
 
 const webglOk = () => { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } };
 
@@ -181,14 +181,15 @@ export default function Labo() {
 
           <section className="labo-sec">
             <header>
-              <h2><i>6</i>Le cristal qui réagit</h2>
-              <div className="labo-controls" role="group" aria-label="État du cristal">
+              <h2><i>6</i>Le portrait vivant du leader</h2>
+              <div className="labo-controls" role="group" aria-label="Ambiance de la villa">
                 {([["calm", "Calme"], ["sync", "Synchro"], ["streak", "Victoires"], ["lose", "Défaites"]] as [CrystalMood, string][]).map(([k, l]) => (
                   <button key={k} className={`chip-btn ${mood === k ? "on" : ""}`} onClick={() => setMood(k)}>{l}</button>
                 ))}
               </div>
             </header>
-            {gl ? <HoloCrystal mood={mood} /> : <ReactiveCrystal mood={mood} />}
+            <p>Le cristal laisse la place au leader du classement : son champion respire en deux calques, et la lumière change avec l&apos;ambiance de la villa. Calme, synchro qui scanne l&apos;image, série de victoires en or, série de défaites qui vide les couleurs.</p>
+            {gl ? <LivingPortrait champ={champOf(0)} name={names[0]} line={`En tête du classement · ${lb[0]?.points ?? 42} pts`} mood={mood} /> : <ReactiveCrystal mood={mood} />}
           </section>
         </div>
 

@@ -272,7 +272,7 @@ button.labo-preview:hover img { filter: brightness(0.6) saturate(1.2); }
 @keyframes holo-flicker { 0%, 100% { opacity: 1; } 47% { opacity: 1; } 48% { opacity: 0.72; } 49% { opacity: 1; } 83% { opacity: 0.86; } 84% { opacity: 1; } }
 @keyframes holo-glitch { 0% { transform: translateX(-6px) skewX(-8deg); filter: hue-rotate(40deg); } 50% { transform: translateX(5px); clip-path: inset(10% 0 40% 0); } 100% { transform: none; } }
 @media (prefers-reduced-motion: reduce) { .lb-live, .lb-live::before, .lb-live.up { animation: none; } }
-.holo-inline { display: block; width: 100%; height: 300px; border: 1px solid rgba(79, 240, 255, 0.18); background: #02070c; }
+.holo-inline { position: relative; z-index: 1; display: block; width: 100%; height: 300px; border: 1px solid rgba(79, 240, 255, 0.18); background: #02070c; }
 
 /* ---------- Labo: new approaches ---------- */
 .labo-approaches { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
@@ -346,3 +346,5 @@ button.labo-preview:hover img { filter: brightness(0.6) saturate(1.2); }
   .cb-strip.lead .cb-cut { height: calc(155% * var(--k, 1)); }
 }
 @media (prefers-reduced-motion: reduce) { .cb-bg, .cb-cut, .cb-beam, .cb-trace::before, .cb-trace::after { animation: none !important; } .cb-beam { display: none; } }
+.holo-portrait { height: 360px; border-color: rgba(230, 230, 240, 0.14); background: #030405; }
+@media (max-width: 560px) { .holo-portrait { height: 260px; } }
