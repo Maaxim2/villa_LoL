@@ -81,6 +81,17 @@ export default function Labo() {
     return base.map((r) => ({ ...r, champName: champName(r.champ) }));
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Simulated syncs: random gains, a big one for someone low in the table.
+  const [boardNow, setBoardNow] = useState<StripRow[]>([]);
+  useEffect(() => setBoardNow(stripRows), [stripRows]);
+  useEffect(() => {
+    if (!runs.board) return;
+    setBoardNow((rows) => {
+      const sorted = [...rows].sort((a, b) => b.points - a.points), low = sorted.slice(2), hero = low[(Math.random() * low.length) | 0] ?? sorted[0];
+      return rows.map((r) => ({ ...r, points: r.points + (r.id === hero?.id ? 14 + ((Math.random() * 8) | 0) : (Math.random() * 5) | 0) }));
+    });
+  }, [runs.board]);
+
   const trophies = useMemo(() => [
     { label: "MVP du week-end", winner: names[0], champ: champOf(0), votes: "3 votes sur 5" },
     { label: "Plus gros pentakill raté", winner: names[3 % names.length], champ: champOf(3), votes: "4 votes sur 5" },
@@ -210,7 +221,7 @@ export default function Labo() {
             <button className="btn" onClick={() => replay("board")}>Simuler une synchro</button>
           </header>
           <p>Chaque joueur est un plan de cinéma : son champion détouré sort du cadre devant son propre splash flouté. À la synchro, un faisceau de lumière balaie les bandes, les points montent, et celui qui grimpe glisse à sa place avec un trait de lumière dorée.</p>
-          <CinemaBoard rows={stripRows} run={runs.board} key={stripRows.map((r) => r.id + r.champ).join()} />
+          <CinemaBoard rows={boardNow} />
         </section>
 
         <section className="labo-sec">

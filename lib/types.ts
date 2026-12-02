@@ -74,6 +74,8 @@ export interface Player {
   bingo: BingoCell[];
   roulette?: Pending; // key = champion id
   contract?: Pending; // key = contract key
+  /** Chest re-rolls earned in games (MVP, roulette won, contract done). */
+  rerolls?: number;
 }
 
 export type BetCategory = "kills" | "deaths" | "damage" | "vision" | "cs";
@@ -98,7 +100,7 @@ export interface MatchRecord {
   start: number;
   duration: number;
   mode: string;
-  tracked: { puuid: string; champion: string; win: boolean; k: number; d: number; a: number }[];
+  tracked: { puuid: string; champion: string; win: boolean; k: number; d: number; a: number; pentas?: number }[];
   notes: string[];
   mvp?: string;
   boulet?: string;
@@ -138,6 +140,15 @@ export interface King {
   at?: number;
 }
 
+/** What the pre-game draw picked to spice up the next game. */
+export type ActivityKey = "theme" | "draft" | "bet" | "roulette" | "contracts";
+export interface Activity {
+  key: ActivityKey;
+  /** What exactly was drawn, e.g. the theme's name. */
+  detail?: string;
+  createdAt: number;
+}
+
 export type TrophyKey = "mvp" | "feeder" | "penta" | "play" | "tilt" | "vocal";
 
 export interface State {
@@ -147,6 +158,8 @@ export interface State {
   theme?: Pending;
   draft?: { createdAt: number; picks: Record<string, DraftPick> };
   king?: King;
+  /** Pre-game draw; a new one is allowed once a game has been played since. */
+  activity?: Activity;
   /** trophy -> voter puuid -> chosen puuid */
   trophies?: Partial<Record<TrophyKey, Record<string, string>>>;
   processed: string[];

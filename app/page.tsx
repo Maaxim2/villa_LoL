@@ -1,6 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { Ceremony } from "./fx-scenes";
 import type { PublicState } from "@/lib/state";
 import { HexDateTime, HexSelect } from "./controls";
 import { ClientBackground, Dial, Halo, HexCore, HexLoader, Icon, MiniCore, reduceMotion, type CoreMood, type IconName } from "./hextech";
@@ -8,6 +10,15 @@ import { ClientBackground, Dial, Halo, HexCore, HexLoader, Icon, MiniCore, reduc
 type Tab = "lb" | "defis" | "bingo" | "games" | "admin";
 type Send = (type: string, extra?: Record<string, unknown>) => Promise<PublicState | undefined>;
 type Match = PublicState["matches"][number];
+
+// Cinematics (three.js), loaded only when needed. No sound in the app for now.
+const CinemaPentakill = dynamic(() => import("./holo/cinema").then((m) => m.CinemaPentakill), { ssr: false });
+const CinemaReveal = dynamic(() => import("./holo/poster").then((m) => m.CinemaReveal), { ssr: false });
+const CinemaCoronation = dynamic(() => import("./holo/crowncine").then((m) => m.CinemaCoronation), { ssr: false });
+const CinemaCeremony = dynamic(() => import("./holo/oscars").then((m) => m.CinemaCeremony), { ssr: false });
+const CinemaBoard = dynamic(() => import("./holo/strips").then((m) => m.CinemaBoard), { ssr: false });
+const webglOk = () => { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } };
+const champLabel = (s: PublicState, id: string) => s.champList.find((c) => c.id === id)?.name ?? id;
 
 /* ---------------------------------------------------------------- */
 /* Small helpers                                                     */
@@ -99,6 +110,8 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [reveal, setReveal] = useState<Match>();
+  /** Cinematics still to play for the revealed game, in order; the summary panel comes after. */
+  const [cine, setCine] = useState<("penta" | "poster" | "king")[]>([]);
   const [ready, setReady] = useState(false);
   const [minDelay, setMinDelay] = useState(false);
   const [offline, setOffline] = useState(false);
@@ -149,7 +162,15 @@ export default function Home() {
       const seen = ls.get("villa:seen");
       ls.set("villa:seen", latest.id);
       if (!seen || seen === latest.id) return;
-      if (latest.tracked.some((t) => t.puuid === me)) setReveal(latest);
+      if (!latest.tracked.some((t) => t.puuid === me)) return;
+      setReveal(latest);
+      if (webglOk() && !reduceMotion()) {
+        const q: ("penta" | "poster" | "king")[] = [];
+        if (latest.tracked.some((t) => t.pentas)) q.push("penta");
+        q.push("poster");
+        if (s.king?.matchId === latest.id && !s.king.target) q.push("king");
+        setCine(q);
+      }
     },
     [me],
   );
@@ -284,7 +305,9 @@ export default function Home() {
       </nav>
 
       {(!state || !minDelay) && <HexLoader label={offline ? "Serveur injoignable, nouvel essai" : undefined} />}
-      {reveal && state && <Reveal match={reveal} state={state} me={me} onClose={() => setReveal(undefined)} />}
+      {reveal && state && (cine.length
+        ? <GameCinema kind={cine[0]} match={reveal} state={state} me={me} onClose={() => setCine((q) => q.slice(1))} />
+        : <Reveal match={reveal} state={state} me={me} onClose={() => setReveal(undefined)} />)}
     </>
   );
 }
@@ -311,6 +334,24 @@ const name = (s: PublicState, puuid?: string) => s.players.find((p) => p.puuid =
 /* ---------------------------------------------------------------- */
 /* End-of-game reveal                                                */
 /* ---------------------------------------------------------------- */
+
+/** The cinematics of a new game: pentakill, movie poster, then the new king's coronation. */
+function GameCinema({ kind, match, state, me, onClose }: { kind: "penta" | "poster" | "king"; match: Match; state: PublicState; me?: string; onClose: () => void }) {
+  const mine = match.tracked.find((t) => t.puuid === me) ?? match.tracked[0];
+  if (kind === "penta") {
+    const p = match.tracked.find((t) => t.pentas) ?? mine;
+    return <CinemaPentakill champ={p.champion} champName={champLabel(state, p.champion)} player={name(state, p.puuid)} onClose={onClose} />;
+  }
+  if (kind === "king" && state.king) {
+    const k = match.tracked.find((t) => t.puuid === state.king!.puuid);
+    return <CinemaCoronation champ={k?.champion ?? mine.champion} name={name(state, state.king.puuid)} kda={String(state.king.kda)} onClose={onClose} />;
+  }
+  const players = match.tracked.slice(0, 5).map((t) => ({
+    name: name(state, t.puuid), champ: t.champion, champName: champLabel(state, t.champion), kda: `${t.k}/${t.d}/${t.a}`,
+    mvp: t.puuid === match.mvp, boulet: match.tracked.length > 1 && t.puuid === match.boulet,
+  }));
+  return <CinemaReveal players={players} win={mine.win} gage={match.gage ?? ""} onClose={onClose} />;
+}
 
 function Reveal({ match, state, me, onClose }: { match: Match; state: PublicState; me?: string; onClose: () => void }) {
   const mine = match.tracked.find((t) => t.puuid === me) ?? match.tracked[0];
@@ -408,24 +449,7 @@ function Leaderboard({ state, send, busy, me }: Ctx) {
       {lb.length > 0 && (
         <section className="blk rank-blk">
           <Title icon="rank">Classement</Title>
-          <Holo>
-            {lb.map((p, i) => (
-              <div className="lb-row" key={p.puuid}>
-                <div className="hexnum">{i + 1}</div>
-                <div className="lb-ava" style={avatar(state, p) ? { backgroundImage: `url(${avatar(state, p)})` } : undefined} aria-hidden="true" />
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ fontWeight: 700, fontSize: 17 }}>{p.name}{p.birthday && <span className="cake" title="Anniversaire"> 🎂</span>}</div>
-                  <div className="chips">
-                    <span className="chip">{p.wins}/{p.games} victoires</span>
-                    <span className="chip">{p.mvps} MVP</span>
-                    <span className="chip">{p.boulets} boulet</span>
-                    <span className="chip">bingo {p.bingo.count}/16</span>
-                  </div>
-                </div>
-                <div className="pts">{p.points}</div>
-              </div>
-            ))}
-          </Holo>
+          <RankStrips state={state} />
         </section>
       )}
 
@@ -450,12 +474,36 @@ function Leaderboard({ state, send, busy, me }: Ctx) {
   );
 }
 
+/** The ranking as cinema strips (champion cut out of its splash); plain rows without WebGL helpers. */
+function RankStrips({ state }: { state: PublicState }) {
+  const rows = useMemo(() => state.leaderboard.map((p) => {
+    const pl = state.players.find((x) => x.puuid === p.puuid);
+    const champ = p.lastChampion ?? pl?.pool[0] ?? "Ezreal";
+    return {
+      id: p.puuid, name: p.name + (p.birthday ? " 🎂" : ""), points: p.points, champ,
+      champName: `${p.lastChampion ? `${champLabel(state, champ)} · ` : ""}${p.wins}/${p.games} V · ${p.mvps} MVP`,
+    };
+  }), [state]);
+  return <CinemaBoard rows={rows} />;
+}
+
 /** End-of-weekend awards, voted by everyone. */
 function Trophies({ state, send, busy, me }: Pick<Ctx, "state" | "send" | "busy"> & { me?: string }) {
   const [open, setOpen] = useState<string>();
+  const [show, setShow] = useState(false);
+  const lastChamp = (puuid: string) => state.leaderboard.find((p) => p.puuid === puuid)?.lastChampion ?? state.players.find((p) => p.puuid === puuid)?.pool[0] ?? "Ezreal";
+  // One screen per trophy that has votes: the leader wins (ties go to the first in the list).
+  const ceremony = state.trophies.flatMap((t) => {
+    const max = Math.max(0, ...Object.values(t.tally));
+    const winner = Object.keys(t.tally).find((k) => t.tally[k] === max);
+    if (!winner || !max) return [];
+    return [{ label: t.label, winner: name(state, winner), champ: lastChamp(winner), votes: `${max} vote${max > 1 ? "s" : ""} sur ${t.voters}` }];
+  });
   return (
     <Holo>
       <p className="muted" style={{ marginTop: 0 }}>Chacun vote pour chaque trophée, vous pouvez changer d&apos;avis jusqu&apos;à la fin. Remis dimanche soir !</p>
+      {ceremony.length > 0 && <button className="btn" style={{ marginBottom: 12 }} onClick={() => setShow(true)}>Lancer la cérémonie</button>}
+      {show && (webglOk() ? <CinemaCeremony trophies={ceremony} names={state.players.map((p) => p.gameName)} champs={state.players.map((p) => lastChamp(p.puuid))} onClose={() => setShow(false)} /> : <Ceremony trophies={ceremony} names={state.players.map((p) => p.gameName)} onClose={() => setShow(false)} />)}
       <div className="stack trophies">
         {state.trophies.map((t) => {
           const max = Math.max(0, ...Object.values(t.tally));
@@ -506,8 +554,10 @@ function Chest({ state, me, send, busy }: Ctx) {
   const rolling = phase !== "idle";
   const current = rolling ? shown : mine?.roulette?.key;
 
+  const rerolls = mine?.rerolls ?? 0;
+  const locked = !!mine?.roulette && rerolls === 0;
   const open = async () => {
-    if (!mine || rolling || busy) return;
+    if (!mine || rolling || busy || locked) return;
     setPhase("charge");
     setHalo(Date.now());
     const pool = mine.pool.length ? mine.pool : state.champions.length ? state.champions : ["Ahri", "Jinx", "Ekko", "Vi", "Jayce", "Viktor"];
@@ -522,7 +572,7 @@ function Chest({ state, me, send, busy }: Ctx) {
     if (!reduceMotion()) tick();
     const [res] = await Promise.all([send("roulette"), new Promise((r) => setTimeout(r, reduceMotion() ? 0 : 2000))]);
     stop = true;
-    setShown(res?.players.find((p) => p.puuid === me)?.roulette?.key);
+    setShown(res?.players.find((p) => p.puuid === me)?.roulette?.key ?? mine.roulette?.key);
     setPhase("burst");
     setHalo(Date.now() + 1);
     setTimeout(() => setPhase("idle"), reduceMotion() ? 0 : 650);
@@ -540,7 +590,7 @@ function Chest({ state, me, send, busy }: Ctx) {
           : "Un champion au hasard pour ta prochaine game."}{" "}
         Joué = +{state.points.roulettePlayed}, gagné avec = +{state.points.rouletteWin} en plus.
       </p>
-      <button className={`chest ${phase}`} onClick={open} disabled={!mine} aria-label={current ? `Relancer le coffre (actuel : ${current})` : "Ouvrir le coffre"}>
+      <button className={`chest ${phase} ${locked ? "locked" : ""}`} onClick={open} disabled={!mine || locked} aria-label={locked ? `Coffre fermé jusqu'à ta prochaine game (actuel : ${current})` : current ? `Relancer le coffre avec une relance (actuel : ${current})` : "Ouvrir le coffre"}>
         <Dial size={190} />
         {showPortrait ? (
           <div className="chest-portrait materialize" style={{ backgroundImage: `url(${loading(current!)})` }} />
@@ -551,7 +601,18 @@ function Chest({ state, me, send, busy }: Ctx) {
       </button>
       <div className={`champ-name ${showPortrait ? "lock" : ""}`}>{current ?? "???"}</div>
       {showPortrait && role && <div className="role-tag"><Icon name="globe" size={14} />Poste : {roleName(role)}</div>}
-      <div className="muted">{!mine ? "Choisis qui tu es en haut pour ouvrir ton coffre." : current ? "Touche le coffre pour relancer." : "Touche le cristal pour ouvrir le coffre."}</div>
+      <div className="muted">
+        {!mine ? "Choisis qui tu es en haut pour ouvrir ton coffre."
+          : !current ? "Touche le cristal pour ouvrir le coffre."
+          : locked ? "Le coffre se rouvre après ta prochaine game."
+          : `Touche le coffre pour utiliser une relance (${rerolls} restante${rerolls > 1 ? "s" : ""}).`}
+      </div>
+      {mine && (
+        <div className="rerolls" aria-label={`${rerolls} relance${rerolls > 1 ? "s" : ""} sur ${state.rerollMax}`}>
+          {Array.from({ length: state.rerollMax }, (_, i) => <i key={i} className={i < rerolls ? "on" : ""} />)}
+          <span className="muted">Une relance en plus si tu es MVP, si tu gagnes avec ton champion du coffre ou si tu réussis ton contrat.</span>
+        </div>
+      )}
       {state.players.some((p) => p.roulette && p.puuid !== me) && (
         <div className="chips" style={{ justifyContent: "center" }}>
           {state.players.filter((p) => p.roulette && p.puuid !== me).map((p) => (
@@ -735,6 +796,77 @@ function KingChallenge({ state, me, send, busy }: Ctx) {
   );
 }
 
+/** Splits a label in two balanced lines when it has several words. */
+const twoLines = (t: string) => {
+  const w = t.split(" ");
+  if (w.length < 2) return [t];
+  let best = 1;
+  for (let i = 1; i < w.length; i++) if (Math.abs(w.slice(0, i).join(" ").length - w.slice(i).join(" ").length) < Math.abs(w.slice(0, best).join(" ").length - w.slice(best).join(" ").length)) best = i;
+  return [w.slice(0, best).join(" "), w.slice(best).join(" ")];
+};
+
+/** Pre-game draw: a wheel that picks what spices up the next game. */
+function ActivityWheel({ state, send, busy }: Ctx) {
+  const acts = state.activities;
+  const n = acts.length, seg = 360 / n;
+  const idx = (key?: string) => Math.max(0, acts.findIndex((a) => a.key === key));
+  const rest = (key?: string) => 360 - (idx(key) * seg + seg / 2);
+  const [rot, setRot] = useState(() => (state.activity ? rest(state.activity.key) : 0));
+  const [spinning, setSpinning] = useState(false);
+  const cur = state.activity;
+  useEffect(() => {
+    if (!spinning && cur) setRot((r) => r - (((r % 360) + 360) % 360) + rest(cur.key));
+  }, [cur?.key]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const spin = async () => {
+    if (spinning || busy || cur) return;
+    const res = await send("drawActivity");
+    const a = res?.activity;
+    if (!a) return;
+    setSpinning(true);
+    const base = rot - (((rot % 360) + 360) % 360);
+    setRot(base + 360 * (reduceMotion() ? 0 : 6) + rest(a.key));
+    setTimeout(() => setSpinning(false), reduceMotion() ? 0 : 4200);
+  };
+
+  const target: Record<string, string> = { theme: "theme-blk", draft: "draft-blk", bet: "bet-blk", roulette: "chest-blk", contracts: "contract-blk" };
+  const R = 120;
+  const pt = (deg: number, r: number) => [Math.sin((deg * Math.PI) / 180) * r, -Math.cos((deg * Math.PI) / 180) * r];
+  return (
+    <Holo className="wheel-card">
+      <p className="muted" style={{ marginTop: 0 }}>Avant de lancer la game, la roue choisit ce qui va la pimenter. Un seul tirage par game.</p>
+      <div className="wheel-wrap">
+        <span className="wheel-pointer" aria-hidden="true" />
+        <svg className="wheel" viewBox="-130 -130 260 260" style={{ transform: `rotate(${rot}deg)`, transitionDuration: spinning ? "4s" : "0s" }} role="img" aria-label={cur ? `Tirage : ${cur.label}` : "Roue des activités"}>
+          {acts.map((a, i) => {
+            const [x0, y0] = pt(i * seg, R), [x1, y1] = pt((i + 1) * seg, R);
+            const mid = i * seg + seg / 2;
+            const on = !spinning && cur?.key === a.key;
+            return (
+              <g key={a.key} className={`wheel-seg ${i % 2 ? "b" : "a"} ${on ? "on" : ""}`}>
+                <path d={`M0 0 L${x0} ${y0} A${R} ${R} 0 0 1 ${x1} ${y1} Z`} />
+                <text transform={`rotate(${mid}) translate(0 ${-R * 0.6})`} textAnchor="middle">
+                  {twoLines(a.label).map((l, k, all) => <tspan key={k} x="0" dy={k === 0 ? `${0.35 - (all.length - 1) * 0.55}em` : "1.1em"}>{l}</tspan>)}
+                </text>
+              </g>
+            );
+          })}
+          <circle r="26" className="wheel-hub" />
+        </svg>
+      </div>
+      {cur && !spinning ? (
+        <div className="wheel-result">
+          <b>{cur.label}{cur.detail ? ` : ${cur.detail}` : ""}</b>
+          <span className="muted">{acts.find((a) => a.key === cur.key)?.hint} Nouveau tirage après la prochaine game.</span>
+          <button className="btn ghost" onClick={() => document.querySelector(`.${target[cur.key]}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}>Voir le défi</button>
+        </div>
+      ) : (
+        <button className="btn" disabled={busy || spinning || !!cur || state.players.length < 2} onClick={spin}>{spinning ? "La roue tourne…" : "Lancer la roue"}</button>
+      )}
+    </Holo>
+  );
+}
+
 function Defis(ctx: Ctx) {
   const { state, me, send, busy } = ctx;
   const mine = state.players.find((p) => p.puuid === me);
@@ -753,6 +885,11 @@ function Defis(ctx: Ctx) {
 
   return (
     <div className="layout defis-layout">
+      <section className="blk wheel-blk">
+      <Title icon="crystal">Tirage de la prochaine game</Title>
+      <ActivityWheel {...ctx} />
+      </section>
+
       <section className="blk boss-blk">
       <Title icon="boss">Boss du week-end</Title>
       <Holo>
@@ -784,7 +921,8 @@ function Defis(ctx: Ctx) {
             <div className={`secret ${shown ? "shown" : ""}`} onClick={() => setShown(!shown)} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setShown(!shown)}>
               <span>{mine.contract.label}</span>
             </div>
-            <p className="muted" style={{ marginBottom: 0 }}>Touche pour révéler ou cacher. Ne montre pas ton écran.</p>
+            <p className="muted">Touche pour révéler ou cacher. Ne montre pas ton écran.</p>
+            <button className="btn ghost" disabled={busy} onClick={() => { setShown(false); send("resetContract"); }}>Réinitialiser le contrat</button>
           </>
         ) : (
           <button className="btn" disabled={!mine || busy} onClick={() => send("contract")}>Piocher un contrat</button>

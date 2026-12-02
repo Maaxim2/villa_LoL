@@ -38,29 +38,34 @@ const fadeEdges = ({ edges: e }: Cutout) => [
 
 const two = (n: number) => String(n).padStart(2, "0");
 
-export function CinemaBoard({ rows: initial, run }: { rows: StripRow[]; run: number }) {
-  const [rows, setRows] = useState(() => initial.map((r) => ({ ...r })));
-  const [shown, setShown] = useState<Record<string, number>>(() => Object.fromEntries(initial.map((r) => [r.id, r.points])));
+/** Shows `rows`; when their points change, the beam sweeps, the points count up and the strips move to their new places. */
+export function CinemaBoard({ rows: incoming }: { rows: StripRow[] }) {
+  const [rows, setRows] = useState(() => incoming.map((r) => ({ ...r })));
+  const [shown, setShown] = useState<Record<string, number>>(() => Object.fromEntries(incoming.map((r) => [r.id, r.points])));
   const [gain, setGain] = useState<Record<string, number>>({});
   const [up, setUp] = useState<Record<string, number>>({});
   const [sweep, setSweep] = useState(0);
   const els = useRef(new Map<string, HTMLDivElement>());
   const first = useRef(new Map<string, number>());
-  const cuts = useCutouts(initial.map((r) => r.champ));
-  const last = useRef(run);
+  const cuts = useCutouts(incoming.map((r) => r.champ));
+  const sig = incoming.map((r) => `${r.id}:${r.points}`).join();
 
   useEffect(() => {
-    if (run === last.current) return;
-    last.current = run;
+    const cur = new Map(rows.map((r) => [r.id, r]));
+    // Players added or removed: show the new list as it is.
+    if (incoming.length !== rows.length || incoming.some((r) => !cur.has(r.id))) {
+      setRows(incoming.map((r) => ({ ...r })));
+      setShown(Object.fromEntries(incoming.map((r) => [r.id, r.points])));
+      return;
+    }
+    const g: Record<string, number> = Object.fromEntries(incoming.map((r) => [r.id, r.points - cur.get(r.id)!.points]));
+    if (!Object.values(g).some((v) => v !== 0)) return;
     let alive = true;
     const rm = reduceMotion();
     const before = [...rows].sort((a, b) => b.points - a.points);
-    const low = before.slice(2), hero = low[(Math.random() * low.length) | 0] ?? before[0];
-    const g: Record<string, number> = {};
-    for (const r of rows) g[r.id] = r.id === hero.id ? 14 + ((Math.random() * 8) | 0) : (Math.random() * 5) | 0;
     setUp({});
     setGain({});
-    setSweep((s) => s + 1);
+    setSweep((x) => x + 1);
     sfx.whoosh();
     // The beam crosses first, then the points count up, then the rows move.
     const t1 = setTimeout(() => {
@@ -76,7 +81,7 @@ export function CinemaBoard({ rows: initial, run }: { rows: StripRow[]; run: num
         if (k < 1) requestAnimationFrame(step);
         else {
           first.current = new Map([...els.current].map(([id, el]) => [id, el.getBoundingClientRect().top]));
-          const next = rows.map((r) => ({ ...r, points: r.points + g[r.id] }));
+          const next = incoming.map((r) => ({ ...r }));
           const after = [...next].sort((a, b) => b.points - a.points);
           const moved: Record<string, number> = {};
           after.forEach((r, i) => { const d = before.findIndex((x) => x.id === r.id) - i; if (d > 0) moved[r.id] = d; });
@@ -88,7 +93,7 @@ export function CinemaBoard({ rows: initial, run }: { rows: StripRow[]; run: num
       requestAnimationFrame(step);
     }, rm ? 0 : 700);
     return () => { alive = false; clearTimeout(t1); };
-  }, [run]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [sig]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // FLIP: each strip glides from its old place to its new one.
   useLayoutEffect(() => {
@@ -102,7 +107,8 @@ export function CinemaBoard({ rows: initial, run }: { rows: StripRow[]; run: num
     first.current = new Map();
   }, [rows]);
 
-  const sorted = [...rows].sort((a, b) => b.points - a.points);
+  const info = new Map(incoming.map((r) => [r.id, r]));
+  const sorted = [...rows].sort((a, b) => b.points - a.points).map((r) => ({ ...r, ...info.get(r.id), points: r.points }));
   return (
     <div className="cine-board">
       {sorted.map((r, i) => {
@@ -116,7 +122,7 @@ export function CinemaBoard({ rows: initial, run }: { rows: StripRow[]; run: num
               <img className="cb-bg" src={holoArt(r.champ)} alt="" style={{ objectPosition: `${sub.x * 100}% ${sub.y * 100}%` }} />
               <div className="cb-shade" />
               {sweep > 0 && <div className="cb-beam" key={sweep} />}
-              {up[r.id] ? <div className="cb-trace" key={`t${run}`} /> : null}
+              {up[r.id] ? <div className="cb-trace" key={`t${sweep}`} /> : null}
             </div>
             {cut && (
               <div className="cb-cut" style={{ aspectRatio: String(cut.aspect), ["--k" as string]: String(Math.min(1, 1.5 / cut.aspect)) }}>
@@ -129,7 +135,7 @@ export function CinemaBoard({ rows: initial, run }: { rows: StripRow[]; run: num
               <div className="cb-champ">{r.champName ?? r.champ}{up[r.id] ? <span className="cb-up">+{up[r.id]} place{up[r.id] > 1 ? "s" : ""}</span> : null}</div>
             </div>
             <div className="cb-pts">
-              {gain[r.id] ? <span className="cb-gain" key={run}>+{gain[r.id]}</span> : null}
+              {gain[r.id] ? <span className="cb-gain" key={sweep}>+{gain[r.id]}</span> : null}
               <b>{shown[r.id] ?? r.points}</b><small>pts</small>
             </div>
           </div>

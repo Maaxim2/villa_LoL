@@ -308,7 +308,7 @@ button.labo-preview:hover img { filter: brightness(0.6) saturate(1.2); }
 .cb-who { min-width: 0; }
 .cb-name { font: 300 17px Montserrat, sans-serif; letter-spacing: 0.32em; text-transform: uppercase; color: #eef0f4; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-shadow: 0 2px 10px rgba(0, 0, 0, 0.9); }
 .cb-strip.lead .cb-name { font-size: 22px; background: linear-gradient(180deg, #fff3cf, #d7b46a); -webkit-background-clip: text; background-clip: text; color: transparent; }
-.cb-champ { margin-top: 4px; font: 400 10px Montserrat, sans-serif; letter-spacing: 0.4em; text-transform: uppercase; color: rgba(220, 225, 235, 0.55); white-space: nowrap; }
+.cb-champ { overflow: hidden; text-overflow: ellipsis; margin-top: 4px; font: 400 10px Montserrat, sans-serif; letter-spacing: 0.4em; text-transform: uppercase; color: rgba(220, 225, 235, 0.55); white-space: nowrap; }
 .cb-up { margin-left: 12px; color: #f0d79a; letter-spacing: 0.25em; animation: cb-fade-in 0.6s ease both; }
 .cb-pts { display: flex; align-items: baseline; gap: 5px; color: #eef0f4; text-shadow: 0 2px 12px rgba(0, 0, 0, 0.95); }
 .cb-pts b { font: 200 34px/1 Montserrat, sans-serif; font-variant-numeric: tabular-nums; min-width: 2.2ch; text-align: right; }
