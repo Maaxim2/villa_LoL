@@ -465,6 +465,10 @@ input.field, select.field, select.me { border-radius: 4px; }
   .side-brand { display: grid; justify-items: center; gap: 4px; padding: 0 0 18px; margin-bottom: 10px; border-bottom: 1px solid rgba(215, 180, 106, 0.25); }
   .side-brand .brand { font-size: 14px; }
   .side-brand small { display: block; color: var(--muted); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; }
+  .side-brand .mood-line { transition: color 1.2s ease; }
+  .side-brand .mood-line.streak { color: var(--gold-hi); }
+  .side-brand .mood-line.lose { color: #ff8090; }
+  .side-brand .mood-line.sync { color: var(--cyan); }
   nav.tabs button {
     flex-direction: row; justify-content: flex-start; gap: 14px; padding: 10px 12px; min-height: 58px; border-radius: 6px;
     text-align: left; font-size: 15px; letter-spacing: 0.1em; transition: background 0.2s, color 0.2s;

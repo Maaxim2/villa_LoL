@@ -20,7 +20,6 @@ const CinemaCeremony = dynamic(() => import("../holo/oscars").then((m) => m.Cine
 const CinemaReveal = dynamic(() => import("../holo/poster").then((m) => m.CinemaReveal), { ssr: false });
 const CinemaPentakill = dynamic(() => import("../holo/cinema").then((m) => m.CinemaPentakill), { ssr: false });
 const CinemaBoard = dynamic(() => import("../holo/strips").then((m) => m.CinemaBoard), { ssr: false });
-const LivingPortrait = dynamic(() => import("../holo/portrait").then((m) => m.LivingPortrait), { ssr: false });
 
 const webglOk = () => { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } };
 
@@ -181,15 +180,15 @@ export default function Labo() {
 
           <section className="labo-sec">
             <header>
-              <h2><i>6</i>Le portrait vivant du leader</h2>
+              <h2><i>6</i>Le cristal qui réagit</h2>
               <div className="labo-controls" role="group" aria-label="Ambiance de la villa">
                 {([["calm", "Calme"], ["sync", "Synchro"], ["streak", "Victoires"], ["lose", "Défaites"]] as [CrystalMood, string][]).map(([k, l]) => (
                   <button key={k} className={`chip-btn ${mood === k ? "on" : ""}`} onClick={() => setMood(k)}>{l}</button>
                 ))}
               </div>
             </header>
-            <p>Le cristal laisse la place au leader du classement : son champion respire en deux calques, et la lumière change avec l&apos;ambiance de la villa. Calme, synchro qui scanne l&apos;image, série de victoires en or, série de défaites qui vide les couleurs.</p>
-            {gl ? <LivingPortrait champ={champOf(0)} name={names[0]} line={`En tête du classement · ${lb[0]?.points ?? 42} pts`} mood={mood} /> : <ReactiveCrystal mood={mood} />}
+            <p>C&apos;est le cristal de l&apos;app, celui du bandeau et du menu. Il suit maintenant l&apos;ambiance de la villa : il s&apos;emballe pendant une synchro, passe à l&apos;or après 2 victoires d&apos;affilée et vire au rouge après 2 défaites.</p>
+            <ReactiveCrystal mood={mood} />
           </section>
         </div>
 
@@ -216,9 +215,9 @@ export default function Labo() {
 
         <section className="labo-sec">
           <header><h2><i>7</i>Sons et vibrations</h2></header>
-          <p>Sons hextech synthétisés avec un écho de salle. Ils accompagnent tous les effets de cette page quand le son est activé. Les vibrations marchent sur Android, l&apos;iPhone ne les autorise pas.</p>
+          <p>Sons dans l&apos;esprit du client LoL : clics doux et feutrés, cloches de cristal, verrouillage grave qui résonne, montées magiques et accords cuivrés pour les grands moments. Ils accompagnent tous les effets de cette page quand le son est activé. Les vibrations marchent sur Android, l&apos;iPhone ne les autorise pas.</p>
           <div className="labo-controls">
-            {([["Coffre", "chest"], ["Draft", "draft"], ["Vote", "vote"], ["Couronne", "crown"], ["Impact", "impact"], ["Fanfare", "fanfare"]] as [string, keyof typeof sfx][]).map(([l, k]) => (
+            {([["Clic", "vote"], ["Survol", "tick"], ["Souffle", "whoosh"], ["Coffre", "chest"], ["Draft", "draft"], ["Verrouillage", "impact"], ["Couronne", "crown"], ["Victoire", "fanfare"]] as [string, keyof typeof sfx][]).map(([l, k]) => (
               <button key={k} className="chip-btn" onClick={() => { if (!soundOn) toggleSound(); (sfx[k] as () => void)(); }}>{l}</button>
             ))}
           </div>

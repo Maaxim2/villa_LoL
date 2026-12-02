@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { PublicState } from "@/lib/state";
 import { HexDateTime, HexSelect } from "./controls";
-import { ClientBackground, Dial, Halo, HexCore, HexLoader, Icon, MiniCore, reduceMotion, type IconName } from "./hextech";
+import { ClientBackground, Dial, Halo, HexCore, HexLoader, Icon, MiniCore, reduceMotion, type CoreMood, type IconName } from "./hextech";
 
 type Tab = "lb" | "defis" | "bingo" | "games" | "admin";
 type Send = (type: string, extra?: Record<string, unknown>) => Promise<PublicState | undefined>;
@@ -97,6 +97,7 @@ export default function Home() {
   const [me, setMeState] = useState<string>();
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>();
   const [busy, setBusy] = useState(false);
+  const [syncing, setSyncing] = useState(false);
   const [reveal, setReveal] = useState<Match>();
   const [ready, setReady] = useState(false);
   const [minDelay, setMinDelay] = useState(false);
@@ -177,6 +178,7 @@ export default function Home() {
 
   const send: Send = async (type, extra = {}) => {
     setBusy(true);
+    if (type === "sync") setSyncing(true);
     try {
       const r = await fetch("/api/action", {
         method: "POST",
@@ -196,17 +198,21 @@ export default function Home() {
       return undefined;
     } finally {
       setBusy(false);
+      setSyncing(false);
     }
   };
 
   const ctx = state && { state, me, send, busy, setMsg };
+  const streak = villaStreak(state?.matches ?? []);
+  const mood: CoreMood = syncing ? "sync" : streak.n >= 2 ? (streak.win ? "streak" : "lose") : "calm";
+  const moodLine = syncing ? "Synchro en cours" : streak.n >= 2 ? `${streak.n} ${streak.win ? "victoires" : "défaites"} d'affilée` : "Week-end de la Faille";
 
   return (
     <>
       <ClientBackground />
       <div className="app">
         <header className="top">
-          <div className="brand"><HexCore size={46} className="brand-core" />VILLA LOL</div>
+          <div className="brand"><HexCore size={46} className="brand-core" mood={mood} />VILLA LOL</div>
           <div className="page-title">
             <span className="t-ico"><Icon name={ICONS[tab]} size={20} /></span>
             <div>
@@ -251,9 +257,9 @@ export default function Home() {
 
       <nav className="tabs" aria-label="Navigation">
         <div className="side-brand" aria-hidden="true">
-          <HexCore size={84} />
+          <HexCore size={84} mood={mood} />
           <div className="brand">VILLA LOL</div>
-          <small>Week-end de la Faille</small>
+          <small className={`mood-line ${mood}`}>{moodLine}</small>
         </div>
         {TABS.map((t) => (
           <button key={t.id} className={tab === t.id ? "active" : ""} onClick={() => go(t.id)} aria-current={tab === t.id ? "page" : undefined}>
@@ -1118,4 +1124,12 @@ function Admin({ state, send, busy, setMsg }: Ctx) {
       </p>
     </>
   );
+}
+
+/** The villa's current run of results, newest game first: a game counts as won if one of us won it. */
+function villaStreak(matches: { tracked: { win: boolean }[] }[]) {
+  const res = matches.filter((m) => m.tracked.length).map((m) => m.tracked.some((t) => t.win));
+  let n = 0;
+  while (n < res.length && res[n] === res[0]) n++;
+  return { n, win: !!res[0] };
 }

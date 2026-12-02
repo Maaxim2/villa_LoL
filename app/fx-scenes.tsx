@@ -3,7 +3,7 @@
 /** The big moments: pentakill, end-of-game reveal, king's coronation, trophy ceremony, reactive crystal, live leaderboard. */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { Dial, HexCore, reduceMotion, type CoreMode, type CoreTone } from "./hextech";
+import { Dial, HexCore, reduceMotion, type CoreMode, type CoreMood } from "./hextech";
 import { GoldText, HexFrame, champIcon, embers, loadingArt, sfx, sleep, splashArt, useFx } from "./fx";
 
 /** Cancels an async sequence when the component re-runs or unmounts. */
@@ -423,33 +423,20 @@ export function Ceremony({ trophies, names, onClose }: { trophies: Trophy[]; nam
 /* 6. Reactive crystal                                                  */
 /* ------------------------------------------------------------------ */
 
-export type CrystalMood = "calm" | "sync" | "streak" | "lose";
-const MOODS: Record<CrystalMood, { tone: CoreTone; energy: number; mode: CoreMode; label: string }> = {
-  calm: { tone: "cyan", energy: 1, mode: "idle", label: "Calme : il respire lentement." },
-  sync: { tone: "cyan", energy: 1.6, mode: "charge", label: "Synchro en cours : il s'emballe et crépite d'arcs électriques." },
-  streak: { tone: "gold", energy: 1.4, mode: "idle", label: "Série de victoires : il passe à l'or et projette des braises." },
-  lose: { tone: "red", energy: 0.4, mode: "idle", label: "Série de défaites : rouge sombre, il tourne au ralenti." },
+export type CrystalMood = CoreMood;
+const MOOD_LABEL: Record<CrystalMood, string> = {
+  calm: "Calme : il tourne doucement, comme d'habitude.",
+  sync: "Synchro en cours : il accélère et envoie des ondes de lumière.",
+  streak: "Série de victoires (2 ou plus) : il passe à l'or et des braises s'en échappent.",
+  lose: "Série de défaites (2 ou plus) : rouge sombre, il ralentit et perd des gouttes de lumière.",
 };
+/** The app's crystal, as it reacts to the villa's mood (the same one sits in the header and the sidebar). */
 export function ReactiveCrystal({ mood }: { mood: CrystalMood }) {
-  const { ref, fx } = useFx();
-  const M = MOODS[mood];
-  useEffect(() => {
-    const f = fx.current;
-    if (!f) return;
-    f.clear();
-    if (mood === "streak") embers(f, "rgba(255,190,90,1)");
-    if (mood === "sync") f.emit(60, 0.12, (e) => {
-      const a = Math.random() * Math.PI * 2;
-      e.burst({ x: e.w / 2 + Math.cos(a) * 90, y: e.h / 2 + Math.sin(a) * 70, n: 3, speed: 4, color: "rgba(150,245,255,1)", life: 0.5, size: 6, gravity: 0 });
-    });
-    if (mood === "lose") f.emit(60, 0.4, (e) => e.burst({ x: e.w / 2 + (Math.random() - 0.5) * 60, y: e.h / 2 + 40, n: 1, speed: 0.6, angle: Math.PI / 2, spread: 0.3, gravity: 0.02, life: 2, size: 5, color: "rgba(255,70,90,1)", stretch: false }));
-  }, [mood, fx]);
   return (
     <div className={`crystal-stage ${mood}`}>
-      <canvas ref={ref} className="fx-canvas" />
       <div className="crystal-dial"><Dial size={250} /></div>
-      <HexCore size={210} tone={M.tone} energy={M.energy} mode={M.mode} />
-      <p className="crystal-label">{M.label}</p>
+      <HexCore size={210} mood={mood} />
+      <p className="crystal-label">{MOOD_LABEL[mood]}</p>
     </div>
   );
 }

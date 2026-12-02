@@ -286,10 +286,13 @@ export function HexFrame({ draw = true, delay = 0, className = "" }: { draw?: bo
 }
 
 /* ------------------------------------------------------------------ */
-/* Sounds: synthesized, with a short hall reverb                         */
+/* Sounds, in the spirit of the LoL client: soft glassy clicks, FM      */
+/* hextech bells, deep resonant booms, airy swooshes and magic risers,  */
+/* brass-like swells for the big moments. All synthesized, through a    */
+/* damped stereo hall and a gentle compressor.                          */
 /* ------------------------------------------------------------------ */
 
-let ac: AudioContext | undefined, verb: ConvolverNode | undefined, out: GainNode | undefined;
+let ac: AudioContext | undefined, out: GainNode | undefined, send: AudioNode | undefined;
 let enabled = false;
 export const sound = {
   get on() { return enabled; },
@@ -303,81 +306,250 @@ function audio() {
   if (!ac) {
     try {
       ac = new (window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext)();
+      const comp = ac.createDynamicsCompressor();
+      comp.threshold.value = -16;
+      comp.knee.value = 12;
+      comp.ratio.value = 4;
+      comp.attack.value = 0.004;
+      comp.release.value = 0.3;
+      comp.connect(ac.destination);
       out = ac.createGain();
-      out.gain.value = 0.9;
-      out.connect(ac.destination);
-      // Impulse response: 1.8 s of decaying stereo noise
-      const len = ac.sampleRate * 1.8, ir = ac.createBuffer(2, len, ac.sampleRate);
+      out.gain.value = 1.4;
+      out.connect(comp);
+      // Hall: 2.8 s of stereo noise that darkens as it decays, after a short pre-delay.
+      const sr = ac.sampleRate, len = Math.floor(sr * 2.8), ir = ac.createBuffer(2, len, sr);
       for (let c = 0; c < 2; c++) {
         const d = ir.getChannelData(c);
-        for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 3);
+        let lp = 0;
+        for (let i = 0; i < len; i++) {
+          const k = i / len, cut = 0.85 - 0.75 * k;
+          lp += (Math.random() * 2 - 1 - lp) * cut;
+          d[i] = (lp / Math.sqrt(cut)) * Math.pow(1 - k, 2.4) * 0.5;
+        }
       }
-      verb = ac.createConvolver();
+      const pre = ac.createDelay(0.1);
+      pre.delayTime.value = 0.028;
+      const verb = ac.createConvolver();
       verb.buffer = ir;
       const wet = ac.createGain();
-      wet.gain.value = 0.35;
-      verb.connect(wet).connect(out);
+      wet.gain.value = 0.5;
+      pre.connect(verb).connect(wet).connect(out);
+      send = pre;
     } catch {
       return;
     }
   }
-  ac.resume();
+  if (ac.state === "suspended") ac.resume().catch(() => {});
   return ac;
 }
-function voice(node: AudioNode) {
-  node.connect(out!);
-  node.connect(verb!);
+const live = () => (enabled ? audio() : undefined);
+
+/** A voice's output: panned, with a send to the hall. */
+function bus(a: AudioContext, pan = 0, wet = 0.35) {
+  const g = a.createGain();
+  let head: AudioNode = g;
+  let p: StereoPannerNode | undefined;
+  if (a.createStereoPanner) {
+    p = a.createStereoPanner();
+    p.pan.value = pan;
+    g.connect(p);
+    head = p;
+  }
+  head.connect(out!);
+  const s = a.createGain();
+  s.gain.value = wet;
+  head.connect(s).connect(send!);
+  return { g, p };
 }
-function tone(freq: number, at: number, dur: number, type: OscillatorType = "sine", gain = 0.15, slideTo?: number) {
-  const a = enabled && audio();
-  if (!a) return;
-  const t = a.currentTime + at, o = a.createOscillator(), g = a.createGain();
-  o.type = type;
-  o.frequency.setValueAtTime(freq, t);
-  if (slideTo) o.frequency.exponentialRampToValueAtTime(slideTo, t + dur);
+function env(g: GainNode, t: number, peak: number, attack: number, dur: number) {
   g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(gain, t + 0.012);
+  g.gain.exponentialRampToValueAtTime(peak, t + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  o.connect(g);
-  voice(g);
-  o.start(t);
-  o.stop(t + dur + 0.05);
 }
-function hiss(at: number, dur: number, gain = 0.1, freq = 3000, q = 0.8, sweepTo?: number) {
-  const a = enabled && audio();
+function osc(a: AudioContext, type: OscillatorType, f: number, t: number, dur: number) {
+  const o = a.createOscillator();
+  o.type = type;
+  o.frequency.setValueAtTime(f, t);
+  o.start(t);
+  o.stop(t + dur + 0.1);
+  return o;
+}
+let noiseBuf: AudioBuffer | undefined;
+function noiseSrc(a: AudioContext, t: number, dur: number) {
+  if (!noiseBuf) {
+    noiseBuf = a.createBuffer(1, a.sampleRate * 2, a.sampleRate);
+    const d = noiseBuf.getChannelData(0);
+    for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+  }
+  const s = a.createBufferSource();
+  s.buffer = noiseBuf;
+  s.loop = true;
+  s.start(t, Math.random());
+  s.stop(t + dur + 0.1);
+  return s;
+}
+
+/** Glassy hextech bell: FM with an inharmonic modulator whose brightness fades, doubled for width. */
+function bell(f: number, at = 0, gain = 0.06, dur = 1.8, pan = 0, bright = 1) {
+  const a = live();
   if (!a) return;
-  const t = a.currentTime + at, len = Math.floor(a.sampleRate * dur), buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
-  for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / len, 1.5);
-  const src = a.createBufferSource(), f = a.createBiquadFilter(), g = a.createGain();
-  src.buffer = buf;
-  f.type = "bandpass";
+  const t = a.currentTime + at;
+  for (const [det, side] of [[1, -1], [1.0025, 1]] as const) {
+    const { g } = bus(a, Math.max(-1, Math.min(1, pan + side * 0.25)), 0.45);
+    env(g, t, gain / 2, 0.004, dur);
+    const c = osc(a, "sine", f * det, t, dur), m = osc(a, "sine", f * det * 3.5, t, dur), mg = a.createGain();
+    mg.gain.setValueAtTime(f * 2.2 * bright, t);
+    mg.gain.exponentialRampToValueAtTime(f * 0.05, t + dur * 0.6);
+    m.connect(mg).connect(c.frequency);
+    c.connect(g);
+  }
+  // A clear octave partial on top that dies first.
+  const { g } = bus(a, pan, 0.45);
+  env(g, t, gain * 0.25, 0.003, dur * 0.4);
+  osc(a, "sine", f * 2, t, dur * 0.4).connect(g);
+}
+/** Soft rounded click, like the client's buttons. */
+function pluck(f: number, at = 0, gain = 0.05, dur = 0.2, pan = 0) {
+  const a = live();
+  if (!a) return;
+  const t = a.currentTime + at, { g } = bus(a, pan, 0.25), lp = a.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.frequency.setValueAtTime(Math.min(9000, f * 6), t);
+  lp.frequency.exponentialRampToValueAtTime(Math.max(200, f * 0.9), t + dur);
+  env(g, t, gain, 0.002, dur);
+  osc(a, "triangle", f, t, dur).connect(lp);
+  osc(a, "sine", f * 2.01, t, dur * 0.5).connect(lp);
+  lp.connect(g);
+  const c = bus(a, pan, 0.1), hp = a.createBiquadFilter();
+  hp.type = "highpass";
+  hp.frequency.value = 3500;
+  env(c.g, t, gain * 0.35, 0.001, 0.025);
+  noiseSrc(a, t, 0.03).connect(hp).connect(c.g);
+}
+/** Filtered noise: swooshes, air, debris. The filter and the pan can sweep. */
+function air(at: number, dur: number, o: { gain?: number; type?: BiquadFilterType; f0?: number; f1?: number; q?: number; pan0?: number; pan1?: number; attack?: number; wet?: number } = {}) {
+  const a = live();
+  if (!a) return;
+  const { gain = 0.08, type = "bandpass", f0 = 800, f1 = f0, q = 1, pan0 = 0, pan1 = pan0, attack = 0.3, wet = 0.4 } = o;
+  const t = a.currentTime + at, { g, p } = bus(a, pan0, wet), f = a.createBiquadFilter();
+  f.type = type;
   f.Q.value = q;
-  f.frequency.setValueAtTime(freq, t);
-  if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, t + dur);
-  g.gain.value = gain;
-  src.connect(f).connect(g);
-  voice(g);
-  src.start(t);
+  f.frequency.setValueAtTime(f0, t);
+  f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  if (p) p.pan.linearRampToValueAtTime(pan1, t + dur);
+  env(g, t, gain, Math.max(0.005, dur * attack), dur);
+  noiseSrc(a, t, dur).connect(f).connect(g);
+}
+/** Deep resonant boom: a falling sub, a body and a dark burst. */
+function boom(at = 0, gain = 0.4, f0 = 95, f1 = 36, dur = 1.4) {
+  const a = live();
+  if (!a) return;
+  const t = a.currentTime + at, { g } = bus(a, 0, 0.3);
+  env(g, t, gain, 0.006, dur);
+  const s = osc(a, "sine", f0, t, dur);
+  s.frequency.exponentialRampToValueAtTime(f1, t + dur * 0.7);
+  s.connect(g);
+  const b = bus(a, 0, 0.4);
+  env(b.g, t, gain * 0.3, 0.004, dur * 0.35);
+  const tr = osc(a, "triangle", f0 * 2, t, dur * 0.35);
+  tr.frequency.exponentialRampToValueAtTime(f1 * 2, t + dur * 0.35);
+  tr.connect(b.g);
+  air(at, dur * 0.5, { gain: gain * 0.35, type: "lowpass", f0: 1400, f1: 120, q: 0.7, attack: 0.02, wet: 0.5 });
+}
+/** Brass-like swell: detuned saws through a filter that opens, for chords. */
+function swell(freqs: number[], at = 0, dur = 2, gain = 0.03, attack = 0.4, open = 2600) {
+  const a = live();
+  if (!a) return;
+  const t = a.currentTime + at, { g } = bus(a, 0, 0.55), lp = a.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.Q.value = 0.8;
+  lp.frequency.setValueAtTime(300, t);
+  lp.frequency.exponentialRampToValueAtTime(open, t + attack);
+  lp.frequency.exponentialRampToValueAtTime(500, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(gain, t + attack);
+  g.gain.setValueAtTime(gain, t + attack + 0.05);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  for (const f of freqs) for (const d of [-0.004, 0, 0.004]) osc(a, "sawtooth", f * (1 + d), t, dur).connect(lp);
+  lp.connect(g);
+}
+/** Magic riser: air that climbs and a tone that rises under it. */
+function riser(at = 0, dur = 1, gain = 0.06) {
+  const a = live();
+  if (!a) return;
+  air(at, dur, { gain, f0: 300, f1: 7000, q: 2.5, pan0: -0.4, pan1: 0.4, attack: 0.92, wet: 0.5 });
+  const t = a.currentTime + at, { g } = bus(a, 0, 0.5), lp = a.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.frequency.setValueAtTime(300, t);
+  lp.frequency.exponentialRampToValueAtTime(3500, t + dur);
+  env(g, t, gain * 0.5, dur * 0.9, dur);
+  for (const d of [0.996, 1.004]) {
+    const o = osc(a, "sawtooth", 147 * d, t, dur);
+    o.frequency.exponentialRampToValueAtTime(587 * d, t + dur);
+    o.connect(lp);
+  }
+  lp.connect(g);
+}
+// D major pentatonic, two octaves: the bells always sound in tune with each other.
+const SCALE = [587.33, 659.25, 739.99, 880, 987.77, 1174.66, 1318.51, 1479.98, 1760, 1975.53];
+/** A cascade of small bells, scattered across the stereo field. */
+function shimmer(at = 0, n = 8, spread = 0.6, gain = 0.025) {
+  for (let i = 0; i < n; i++) {
+    const f = SCALE[4 + ((Math.random() * 6) | 0)];
+    bell(f, at + (i / n) * spread + Math.random() * 0.03, gain * (1 - (i / n) * 0.5), 1.2, Math.random() * 1.6 - 0.8, 0.6);
+  }
 }
 const buzz = (p: number | number[]) => { try { navigator.vibrate?.(p); } catch {} };
-/** Bell-like hextech chime: a few inharmonic partials. */
-function chime(f: number, at = 0, gain = 0.08, dur = 1.6) {
-  [1, 2.76, 5.4].forEach((m, i) => tone(f * m, at, dur / (1 + i * 0.6), "sine", gain / (1 + i * 1.5)));
-}
+const later = (s: number) => (reduceMotion() ? 0 : s);
+
 export const sfx = {
-  charge() { tone(110, 0, 0.9, "sawtooth", 0.035, 880); hiss(0, 0.9, 0.05, 400, 1.5, 6000); },
-  impact() { tone(70, 0, 1.2, "sine", 0.45, 32); tone(140, 0, 0.4, "triangle", 0.12, 50); hiss(0, 0.7, 0.22, 900, 0.6, 200); chime(1318, 0.04, 0.07, 2.2); buzz([90, 40, 180]); },
-  whoosh() { hiss(0, 0.6, 0.09, 600, 1.2, 5000); },
-  pip(i: number) { chime(660 * Math.pow(1.122, i * 2), 0, 0.06, 0.6); tone(220, 0, 0.12, "square", 0.025); },
-  slam() { tone(90, 0, 0.25, "sine", 0.18, 50); hiss(0, 0.12, 0.08, 2500); },
-  chest() { this.charge(); setTimeout(() => { chime(1046, 0, 0.09); chime(1568, 0.08, 0.06); }, reduceMotion() ? 0 : 850); buzz([20, 40, 60]); },
-  draft() { for (let i = 0; i < 14; i++) tone(900 + (i % 4) * 150, i * (0.035 + i * 0.005), 0.05, "triangle", 0.035); chime(988, 0.98, 0.09); buzz(30); },
-  vote() { chime(2093, 0, 0.05, 0.5); buzz(12); },
-  crown() { [523.25, 659.25, 783.99, 1046.5].forEach((f, i) => chime(f, i * 0.11, 0.07, 1.8)); buzz([40, 60, 80]); },
-  stamp() { tone(110, 0, 0.2, "square", 0.08, 55); hiss(0, 0.15, 0.2, 700); buzz(50); },
-  flip() { hiss(0, 0.18, 0.06, 3500, 2); },
-  tick() { tone(1500, 0, 0.04, "square", 0.025); },
-  count(last: boolean) { chime(last ? 880 : 587, 0, 0.08, 0.9); tone(last ? 110 : 82, 0, 0.5, "sine", 0.18); },
-  rise() { tone(220, 0, 1.2, "sawtooth", 0.02, 660); hiss(0, 1.2, 0.04, 800, 1, 6000); },
-  fanfare() { [[523.25, 0], [659.25, 0.12], [783.99, 0.24], [1046.5, 0.42]].forEach(([f, t]) => { tone(f, t, 0.9, "sawtooth", 0.03); chime(f, t, 0.06, 1.6); }); },
+  charge() { riser(0, 0.9, 0.06); swell([146.83, 220], 0, 1.1, 0.02, 0.9, 1800); },
+  impact() {
+    boom(0, 0.5, 100, 34, 1.6);
+    bell(587.33, 0.01, 0.07, 2.6, 0, 1.4);
+    bell(880, 0.02, 0.04, 2.2, 0.2);
+    shimmer(0.06, 6, 0.7, 0.022);
+    buzz([90, 40, 180]);
+  },
+  whoosh() { air(0, 0.7, { gain: 0.16, f0: 450, f1: 3800, q: 1.3, pan0: -0.6, pan1: 0.6, attack: 0.45 }); },
+  pip(i: number) { const f = SCALE[Math.min(SCALE.length - 1, i)]; bell(f, 0, 0.055, 1.1, (i - 2) * 0.2); pluck(f / 2, 0, 0.035, 0.15); },
+  slam() { boom(0, 0.25, 120, 50, 0.45); pluck(220, 0, 0.05, 0.2); air(0, 0.14, { gain: 0.05, f0: 2500, q: 0.8, attack: 0.05 }); },
+  chest() {
+    sfx.charge();
+    const t = later(0.85);
+    boom(t, 0.35, 110, 40, 1.4);
+    bell(1174.66, t, 0.06, 2);
+    bell(1760, t + 0.06, 0.04, 1.8, 0.3);
+    shimmer(t + 0.02, 10, 0.9, 0.022);
+    buzz([20, 40, 60]);
+  },
+  draft() {
+    let t = 0;
+    for (let i = 0; i < 12; i++) { pluck(SCALE[i % 4] / 2, t, 0.03, 0.12, ((i % 3) - 1) * 0.3); t += later(0.03 + i * 0.006); }
+    boom(t + later(0.08), 0.22, 110, 45, 0.9);
+    bell(1174.66, t + later(0.08), 0.06, 1.8);
+    bell(1760, t + later(0.12), 0.035, 1.6, 0.3);
+    buzz(30);
+  },
+  vote() { pluck(880, 0, 0.09, 0.16); bell(1760, 0.02, 0.05, 0.8, 0.2, 0.7); buzz(12); },
+  crown() {
+    swell([293.66, 369.99, 440, 587.33], 0, 2.4, 0.026, 0.35);
+    [1174.66, 1479.98, 1760, 2349.32].forEach((f, i) => bell(f, later(i * 0.09), 0.045, 1.8, (i - 1.5) * 0.3));
+    shimmer(later(0.3), 8, 0.8, 0.018);
+    buzz([40, 60, 80]);
+  },
+  stamp() { boom(0, 0.2, 140, 60, 0.3); pluck(330, 0, 0.05, 0.12); air(0, 0.1, { gain: 0.1, f0: 900, q: 1, attack: 0.05 }); buzz(50); },
+  flip() { air(0, 0.22, { gain: 0.09, f0: 5000, f1: 2500, q: 1.2, pan0: -0.3, pan1: 0.3, attack: 0.3 }); },
+  tick() { pluck(1760, 0, 0.045, 0.06); },
+  count(last: boolean) { bell(last ? 880 : 587.33, 0, 0.065, 1.3); boom(0, last ? 0.3 : 0.14, 110, 55, 0.6); },
+  rise() { riser(0, 1.2, 0.055); swell([220, 329.63], 0, 1.4, 0.018, 1.2, 1800); },
+  fanfare() {
+    swell([293.66, 369.99, 440], 0, 0.8, 0.026, 0.12);
+    swell([277.18, 329.63, 440], later(0.42), 0.8, 0.026, 0.12);
+    const t = later(0.85);
+    swell([146.83, 293.66, 369.99, 440, 587.33], t, 2.6, 0.03, 0.2);
+    boom(t, 0.35, 90, 40, 1.4);
+    [1174.66, 1479.98, 1760].forEach((f, i) => bell(f, t + i * 0.07, 0.04, 2, (i - 1) * 0.4));
+    shimmer(t + 0.15, 10, 1, 0.018);
+  },
 };
