@@ -11,12 +11,12 @@ import { Ceremony, Coronation, GameReveal, LiveBoard, PentaKill, ReactiveCrystal
 
 // three.js only loads on this page, and only in the browser.
 const HoloPentakill = dynamic(() => import("../holo/scenes").then((m) => m.HoloPentakill), { ssr: false });
-const HoloReveal = dynamic(() => import("../holo/scenes").then((m) => m.HoloReveal), { ssr: false });
 const HoloCoronation = dynamic(() => import("../holo/scenes").then((m) => m.HoloCoronation), { ssr: false });
 const HoloCeremony = dynamic(() => import("../holo/scenes").then((m) => m.HoloCeremony), { ssr: false });
 const ShatterPentakill = dynamic(() => import("../holo/approaches").then((m) => m.ShatterPentakill), { ssr: false });
 const GoldPentakill = dynamic(() => import("../holo/approaches").then((m) => m.GoldPentakill), { ssr: false });
 const DissolvePentakill = dynamic(() => import("../holo/approaches").then((m) => m.DissolvePentakill), { ssr: false });
+const CinemaReveal = dynamic(() => import("../holo/poster").then((m) => m.CinemaReveal), { ssr: false });
 const CinemaPentakill = dynamic(() => import("../holo/cinema").then((m) => m.CinemaPentakill), { ssr: false });
 const HoloCrystal = dynamic(() => import("../holo/scenes").then((m) => m.HoloCrystal), { ssr: false });
 
@@ -232,7 +232,7 @@ export default function Labo() {
       {show === "glass" && <ShatterPentakill champ={champ} champName={champName(champ)} player={player} onClose={close} />}
       {show === "gold" && <GoldPentakill champ={champ} champName={champName(champ)} player={player} onClose={close} />}
       {show === "dust" && <DissolvePentakill champ={champ} champName={champName(champ)} player={player} onClose={close} />}
-      {show === "reveal" && <HoloReveal players={revealPlayers} win gage="fait la vaisselle." onClose={close} />}
+      {show === "reveal" && <CinemaReveal players={revealPlayers} win gage="fait la vaisselle." onClose={close} />}
       {show === "king" && <HoloCoronation champ={champOf(0)} name={names[0]} kda="9.3" onClose={close} />}
       {show === "cere" && (gl ? <HoloCeremony trophies={trophies} names={names} onClose={close} /> : <Ceremony trophies={trophies} names={names} onClose={close} />)}
     </>

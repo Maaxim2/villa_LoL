@@ -294,7 +294,7 @@ export const TITLE_STYLES: Record<TitleStyle, { label: string; family: string; w
 };
 export const KILL_STYLES: Record<KillStyle, string> = { annonces: "Annonces Double, Triple, Quadra", traits: "Traits de lumière", losanges: "Losanges (actuels)", aucun: "Aucun" };
 
-function titleLine(st: TitleStyle, text: string, size: number): Line {
+export function titleLine(st: TitleStyle, text: string, size: number): Line {
   const s = TITLE_STYLES[st];
   return { text, font: s.weight, size, spacing: size * s.spacing, family: s.family, fill: s.fill };
 }
