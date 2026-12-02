@@ -47,8 +47,8 @@ export default function Labo() {
   const [who, setWho] = useState("");
   const [champ, setChamp] = useState("Jinx");
   const [gl, setGl] = useState(true);
-  const [titleStyle, setTitleStyle] = useState("epique");
-  const [killStyle, setKillStyle] = useState("annonces");
+  const [titleStyle, setTitleStyle] = useState("trailer");
+  const [killStyle, setKillStyle] = useState("traits");
 
   useEffect(() => {
     setGl(webglOk());

@@ -9,6 +9,7 @@ import * as THREE from "three";
 import { sfx } from "../fx";
 import { Stage, type StageOpts, holoArt, loadFonts, loadImage, smooth } from "./core";
 import { Overlay } from "./scenes";
+import { LAYERS, loadLayers } from "./layers";
 
 /* ------------------------------------------------------------------ */
 /* Depth guess                                                          */
@@ -346,11 +347,12 @@ export const KILLS = {
 
 class CinemaStage extends Stage {
   private shot = new THREE.ShaderMaterial({
-    ...SHOT,
+    ...LAYERS,
     uniforms: {
-      map: { value: null }, depth: { value: null }, uScale: { value: new THREE.Vector2(1, 1) }, uCenter: { value: new THREE.Vector2(0.5, 0.5) },
-      uOff: { value: new THREE.Vector2() }, uRes: { value: new THREE.Vector2(1, 1) }, uBoxC: { value: new THREE.Vector2(0.5, 0.5) }, uBoxH: { value: new THREE.Vector2(0.1, 0.1) },
-      uZoom: { value: 1 }, uFocus: { value: 0.1 }, uBlur: { value: 3 }, uExp: { value: 0 }, uBand: { value: 0 }, uBoxA: { value: 0 },
+      map: { value: null }, mask: { value: null }, fill: { value: null }, uScale: { value: new THREE.Vector2(1, 1) }, uCenter: { value: new THREE.Vector2(0.5, 0.5) },
+      uRes: { value: new THREE.Vector2(1, 1) }, uBoxC: { value: new THREE.Vector2(0.5, 0.5) }, uBoxH: { value: new THREE.Vector2(0.1, 0.1) },
+      uBgOff: { value: new THREE.Vector2() }, uFgOff: { value: new THREE.Vector2() }, uLightDir: { value: new THREE.Vector2(0, 1) },
+      uHasMask: { value: 0 }, uBgZoom: { value: 1 }, uFgZoom: { value: 1 }, uBgBlur: { value: 0 }, uFgBlur: { value: 0 }, uExp: { value: 0 }, uBand: { value: 0 }, uBoxA: { value: 0 }, uRim: { value: 0 },
     },
     depthWrite: false,
   });
@@ -397,7 +399,7 @@ class CinemaStage extends Stage {
   }
 
   private async load() {
-    const st = TITLE_STYLES[this.o.titleStyle ?? "epique"];
+    const st = TITLE_STYLES[this.o.titleStyle ?? "trailer"];
     const fontsReady = document.fonts?.load
       ? Promise.all([document.fonts.load(`${st.weight} 100px ${st.family}`), document.fonts.load(`${st.subWeight} 60px ${st.sub}`), document.fonts.load(`400 60px Montserrat`)]).catch(() => {})
       : Promise.resolve();
@@ -411,10 +413,19 @@ class CinemaStage extends Stage {
       tex.needsUpdate = true;
       const d = guessDepth(img);
       this.shot.uniforms.map.value = tex;
-      this.shot.uniforms.depth.value = d.tex;
       this.imgAspect = img.width / img.height;
       this.subject.copy(d.subject);
       this.light.copy(d.light);
+      const L = await loadLayers(this.o.champ, img);
+      if (this.disposed) return;
+      if (L) {
+        this.shot.uniforms.mask.value = L.mask;
+        this.shot.uniforms.fill.value = L.fill;
+        this.shot.uniforms.uHasMask.value = 1;
+        this.subject.copy(L.subject);
+        this.track(L.mask);
+        this.track(L.fill);
+      }
     }
     const mk = (t: ReturnType<typeof titleTexture>, z: number) => {
       const m = new THREE.Mesh(new THREE.PlaneGeometry(t.aspect, 1), new THREE.ShaderMaterial({
@@ -424,13 +435,13 @@ class CinemaStage extends Stage {
       this.scene.add(m);
       return m;
     };
-    const ts = this.o.titleStyle ?? "epique";
+    const ts = this.o.titleStyle ?? "trailer";
     this.title = mk(titleTexture([titleLine(ts, "PENTAKILL", 220)], 2400), 0.05);
     this.sub = mk(titleTexture([
       { text: this.o.player.toUpperCase(), font: st.subWeight, size: 96, spacing: 96 * st.subSpacing, family: st.sub },
       { text: `${this.o.champName}  ·  5 éliminations d'affilée`, font: "400", size: 54, spacing: 8, color: "#e9d6a8", family: "Montserrat" },
     ], 2000), 0.04);
-    if ((this.o.killStyle ?? "annonces") === "annonces") {
+    if ((this.o.killStyle ?? "traits") === "annonces") {
       this.calls = ["DOUBLE KILL", "TRIPLE KILL", "QUADRA KILL"].map((w) => mk(titleTexture([titleLine(ts, w, 150)], 2400), 0.05));
     }
     this.ready = this.now();
@@ -466,22 +477,27 @@ class CinemaStage extends Stage {
     u.uBand.value = wide ? (0.004 + open * (0.5 * Math.min(1, this.a / 2.25) - 0.004)) : 0.004 + open * 0.5;
     u.uExp.value = 1.12 * (loaded ? smooth(0.2, 1.6, r) : 0) * fade * (1 + 0.08 * Math.exp(-Math.max(0, r - 3.2) * 2) * (r > 3.2 ? 1 : 0));
 
-    // Slow dolly push-in with a lateral glide: the subject slides against the background.
+    // Camera glides sideways and pushes in: the champion (near) moves more than the set (far). Rigid layers, no warp.
     const k = Math.max(0, r);
-    u.uZoom.value = 1.04 + k * 0.012 + out * 0.03;
-    const glide = smooth(0, 10, k);
-    (u.uOff.value as THREE.Vector2).set(0.05 - glide * 0.1 + Math.sin(k * 0.4) * 0.006, 0.012 * Math.sin(k * 0.3));
+    const glide = smooth(0, 10, k) - 0.5;
+    const z = 1.03 + k * 0.004 + out * 0.02;
+    u.uBgZoom.value = z;
+    u.uFgZoom.value = z * (1 + k * 0.006 + out * 0.02);
+    const has = u.uHasMask.value > 0.5;
+    (u.uBgOff.value as THREE.Vector2).set(glide * (has ? 0.03 : 0.04), 0.004 * Math.sin(k * 0.3));
+    (u.uFgOff.value as THREE.Vector2).set(glide * (has ? -0.035 : 0.04), 0.008 * Math.sin(k * 0.3));
     // Crop centred on the subject when the screen is narrower than the art.
-    const sc = u.uScale.value as THREE.Vector2, z = u.uZoom.value as number;
+    const sc = u.uScale.value as THREE.Vector2;
     const hx = (0.5 * sc.x) / z, hy = (0.5 * sc.y) / z;
     const cx = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.5, this.subject.x, 0.85), hx, 1 - hx);
-    const cy = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.5, this.subject.y, 0.4), hy, 1 - hy);
+    const cy = THREE.MathUtils.clamp(THREE.MathUtils.lerp(0.5, this.subject.y, 0.15) + 0.02, hy, 1 - hy);
     (u.uCenter.value as THREE.Vector2).set(cx, cy);
 
-    // Focus pull: background first, then the champion snaps into focus.
+    // Focus pull: the set is sharp first, then the focus racks onto the champion.
     const pull = smooth(1.0, 2.6, r);
-    u.uFocus.value = THREE.MathUtils.lerp(0.15, 0.92, pull);
-    u.uBlur.value = THREE.MathUtils.lerp(2.2, 1.25, pull) + smooth(4.5, 6, r) * 0.4;
+    u.uFgBlur.value = has ? THREE.MathUtils.lerp(0.9, 0, pull) : 0;
+    u.uBgBlur.value = has ? THREE.MathUtils.lerp(0, 0.75, pull) : THREE.MathUtils.lerp(0.6, 0, pull);
+    u.uRim.value = has ? smooth(2.2, 3.5, r) * 0.55 : 0;
 
     // Autofocus brackets.
     const toScreen = (p: THREE.Vector2) => new THREE.Vector2((p.x - cx) * z / sc.x + 0.5, (p.y - cy) * z / sc.y + 0.5);
@@ -496,19 +512,20 @@ class CinemaStage extends Stage {
     // Light rays from the image's own light source.
     const lp = toScreen(this.light);
     (this.rays.uniforms.uLight.value as THREE.Vector2).set(lp.x, lp.y);
+    (u.uLightDir.value as THREE.Vector2).set(lp.x - sp.x, lp.y - sp.y).normalize();
     this.rays.uniforms.uStrength.value = loaded ? smooth(1.2, 3.5, r) * 0.55 * fade : 0;
 
     // Dust.
     const dm = this.dust.material.uniforms;
     dm.uTime.value = t;
     dm.uFocusZ.value = THREE.MathUtils.lerp(-0.4, 0.6, pull);
-    (dm.uOffS.value as THREE.Vector2).copy(u.uOff.value as THREE.Vector2);
+    (dm.uOffS.value as THREE.Vector2).copy(u.uFgOff.value as THREE.Vector2);
     dm.uOn.value = smooth(0.8, 2.2, r) * fade * 0.8;
     dm.uBand.value = u.uBand.value;
     dm.uResY.value = this.h * this.renderer.getPixelRatio();
 
     // The kills, in the chosen style, then the title.
-    const ks = this.o.killStyle ?? "annonces";
+    const ks = this.o.killStyle ?? "traits";
     const K0 = ks === "annonces" ? 2.6 : 2.9, KS = ks === "annonces" ? 0.7 : 0.32;
     const kc = r >= 0 ? (r - K0) / KS : 0;
     const km = this.kills.material.uniforms;
