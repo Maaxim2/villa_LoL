@@ -116,8 +116,8 @@ function fillPlate(img: HTMLImageElement, mask: HTMLImageElement) {
 
 export type Layers = { mask: THREE.Texture; fill: THREE.DataTexture; subject: THREE.Vector2 };
 
-/** The champion cut-out for this art, or undefined if we have none that matches it. */
-export async function loadLayers(champ: string, img: HTMLImageElement): Promise<Layers | undefined> {
+/** The precomputed mask for this art, if it was made from this exact image. */
+async function maskFor(champ: string, img: HTMLImageElement) {
   const idx = await index();
   const ref = idx[champ];
   if (!ref) return undefined;
@@ -125,7 +125,52 @@ export async function loadLayers(champ: string, img: HTMLImageElement): Promise<
   let diff = 0;
   for (let i = 0; i < fp.length; i++) diff += Math.abs(fp[i] - ref[i]);
   if (diff / fp.length > 14) return undefined;
-  const m = await loadImage(`/masks/${encodeURIComponent(champ)}.webp`);
+  return loadImage(`/masks/${encodeURIComponent(champ)}.webp`);
+}
+
+/** edges: which sides of the cut-out touch the frame of the art (the champion is cut off there). */
+export type Cutout = { url: string; aspect: number; subject: { x: number; y: number }; edges: { l: boolean; r: boolean; t: boolean; b: boolean } };
+
+/** The champion alone, cropped to its outline, as an image URL with transparency (for DOM effects). */
+export async function loadCutout(champ: string, img: HTMLImageElement): Promise<Cutout | undefined> {
+  const m = await maskFor(champ, img);
+  if (!m) return undefined;
+  const w = Math.min(1280, img.width), h = Math.round((w * img.height) / img.width);
+  const c = document.createElement("canvas");
+  c.width = w;
+  c.height = h;
+  const x = c.getContext("2d", { willReadFrequently: true })!;
+  x.drawImage(m, 0, 0, w, h);
+  const mk = x.getImageData(0, 0, w, h).data;
+  x.clearRect(0, 0, w, h);
+  x.drawImage(img, 0, 0, w, h);
+  const px = x.getImageData(0, 0, w, h);
+  let x0 = w, y0 = h, x1 = 0, y1 = 0, sx = 0, sy = 0, sw = 0;
+  for (let y = 0; y < h; y++) for (let xx = 0; xx < w; xx++) {
+    const o = (y * w + xx) * 4, a = mk[o];
+    px.data[o + 3] = a;
+    if (a > 40) {
+      if (xx < x0) x0 = xx; if (xx > x1) x1 = xx; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      sx += xx; sy += y; sw++;
+    }
+  }
+  if (sw < w * h * 0.01) return undefined;
+  x.putImageData(px, 0, 0);
+  const cw = x1 - x0 + 1, ch = y1 - y0 + 1;
+  const o = document.createElement("canvas");
+  o.width = cw;
+  o.height = ch;
+  o.getContext("2d")!.drawImage(c, x0, y0, cw, ch, 0, 0, cw, ch);
+  const blob = await new Promise<Blob | null>((r) => o.toBlob(r, "image/png"));
+  if (!blob) return undefined;
+  const e = Math.round(w * 0.01);
+  const edges = { l: x0 <= e, r: x1 >= w - 1 - e, t: y0 <= e, b: y1 >= h - 1 - e };
+  return { url: URL.createObjectURL(blob), aspect: cw / ch, subject: { x: sx / sw / w, y: sy / sw / h }, edges };
+}
+
+/** The champion cut-out for this art, or undefined if we have none that matches it. */
+export async function loadLayers(champ: string, img: HTMLImageElement): Promise<Layers | undefined> {
+  const m = await maskFor(champ, img);
   if (!m) return undefined;
   const mask = new THREE.Texture(m);
   mask.colorSpace = THREE.NoColorSpace;

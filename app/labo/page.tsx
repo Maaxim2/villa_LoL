@@ -4,10 +4,11 @@
 import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
 import type { PublicState } from "@/lib/state";
+import type { StripRow } from "../holo/strips";
 import { HexSelect } from "../controls";
 import { ClientBackground } from "../hextech";
 import { GoldText, champIcon, sfx, sound, splashArt } from "../fx";
-import { Ceremony, Coronation, GameReveal, LiveBoard, PentaKill, ReactiveCrystal, type CrystalMood, type RevealPlayer } from "../fx-scenes";
+import { Ceremony, Coronation, GameReveal, PentaKill, ReactiveCrystal, type CrystalMood, type RevealPlayer } from "../fx-scenes";
 
 // three.js only loads on this page, and only in the browser.
 const HoloPentakill = dynamic(() => import("../holo/scenes").then((m) => m.HoloPentakill), { ssr: false });
@@ -18,6 +19,7 @@ const CinemaCoronation = dynamic(() => import("../holo/crowncine").then((m) => m
 const CinemaCeremony = dynamic(() => import("../holo/oscars").then((m) => m.CinemaCeremony), { ssr: false });
 const CinemaReveal = dynamic(() => import("../holo/poster").then((m) => m.CinemaReveal), { ssr: false });
 const CinemaPentakill = dynamic(() => import("../holo/cinema").then((m) => m.CinemaPentakill), { ssr: false });
+const CinemaBoard = dynamic(() => import("../holo/strips").then((m) => m.CinemaBoard), { ssr: false });
 const HoloCrystal = dynamic(() => import("../holo/scenes").then((m) => m.HoloCrystal), { ssr: false });
 
 const webglOk = () => { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } };
@@ -74,12 +76,10 @@ export default function Labo() {
     name: n, champ: champOf(i), champName: champName(champOf(i)), kda: KDAS[i % KDAS.length], mvp: i === 0, boulet: i === 3 || (names.length < 4 && i === names.length - 1),
   })), [state]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  const boardRows = useMemo(() => {
-    const base = lb.length ? lb : names.map((n, i) => ({ puuid: n, name: n, points: 42 - i * 5, profileIcon: undefined as number | undefined, lastChampion: FALLBACK_CHAMPS[i] }));
-    return base.map((p, i) => ({
-      id: p.puuid, name: p.name, points: lb.length ? p.points : 42 - i * 5,
-      img: p.profileIcon != null ? `https://ddragon.leagueoflegends.com/cdn/${v}/img/profileicon/${p.profileIcon}.png` : p.lastChampion ? champIcon(v, p.lastChampion) : undefined,
-    }));
+  const stripRows: StripRow[] = useMemo(() => {
+    const base = lb.length ? lb.map((p, i) => ({ id: p.puuid, name: p.name, points: p.points, champ: p.lastChampion ?? FALLBACK_CHAMPS[i % FALLBACK_CHAMPS.length] }))
+      : names.map((n, i) => ({ id: n, name: n, points: 42 - i * 5, champ: FALLBACK_CHAMPS[i % FALLBACK_CHAMPS.length] }));
+    return base.map((r) => ({ ...r, champName: champName(r.champ) }));
   }, [state]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const trophies = useMemo(() => [
@@ -204,25 +204,24 @@ export default function Labo() {
           </button>
         </section>
 
-        <div className="labo-grid">
-          <section className="labo-sec">
-            <header>
-              <h2><i>8</i>Classement animé</h2>
-              <button className="btn" onClick={() => replay("board")}>Simuler une synchro</button>
-            </header>
-            <LiveBoard rows={boardRows} run={runs.board} key={boardRows.map((r) => r.id).join()} />
-          </section>
+        <section className="labo-sec">
+          <header>
+            <h2><i>8</i>Classement en bandes cinéma</h2>
+            <button className="btn" onClick={() => replay("board")}>Simuler une synchro</button>
+          </header>
+          <p>Chaque joueur est un plan de cinéma : son champion détouré sort du cadre devant son propre splash flouté. À la synchro, un faisceau de lumière balaie les bandes, les points montent, et celui qui grimpe glisse à sa place avec un trait de lumière dorée.</p>
+          <CinemaBoard rows={stripRows} run={runs.board} key={stripRows.map((r) => r.id + r.champ).join()} />
+        </section>
 
-          <section className="labo-sec">
-            <header><h2><i>7</i>Sons et vibrations</h2></header>
-            <p>Sons hextech synthétisés avec un écho de salle. Ils accompagnent tous les effets de cette page quand le son est activé. Les vibrations marchent sur Android, l&apos;iPhone ne les autorise pas.</p>
-            <div className="labo-controls">
-              {([["Coffre", "chest"], ["Draft", "draft"], ["Vote", "vote"], ["Couronne", "crown"], ["Impact", "impact"], ["Fanfare", "fanfare"]] as [string, keyof typeof sfx][]).map(([l, k]) => (
-                <button key={k} className="chip-btn" onClick={() => { if (!soundOn) toggleSound(); (sfx[k] as () => void)(); }}>{l}</button>
-              ))}
-            </div>
-          </section>
-        </div>
+        <section className="labo-sec">
+          <header><h2><i>7</i>Sons et vibrations</h2></header>
+          <p>Sons hextech synthétisés avec un écho de salle. Ils accompagnent tous les effets de cette page quand le son est activé. Les vibrations marchent sur Android, l&apos;iPhone ne les autorise pas.</p>
+          <div className="labo-controls">
+            {([["Coffre", "chest"], ["Draft", "draft"], ["Vote", "vote"], ["Couronne", "crown"], ["Impact", "impact"], ["Fanfare", "fanfare"]] as [string, keyof typeof sfx][]).map(([l, k]) => (
+              <button key={k} className="chip-btn" onClick={() => { if (!soundOn) toggleSound(); (sfx[k] as () => void)(); }}>{l}</button>
+            ))}
+          </div>
+        </section>
       </main>
 
       {show === "penta" && (gl
