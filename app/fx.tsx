@@ -389,43 +389,6 @@ function noiseSrc(a: AudioContext, t: number, dur: number) {
   return s;
 }
 
-/** Glassy hextech bell: FM with an inharmonic modulator whose brightness fades, doubled for width. */
-function bell(f: number, at = 0, gain = 0.06, dur = 1.8, pan = 0, bright = 1) {
-  const a = live();
-  if (!a) return;
-  const t = a.currentTime + at;
-  for (const [det, side] of [[1, -1], [1.0025, 1]] as const) {
-    const { g } = bus(a, Math.max(-1, Math.min(1, pan + side * 0.25)), 0.45);
-    env(g, t, gain / 2, 0.004, dur);
-    const c = osc(a, "sine", f * det, t, dur), m = osc(a, "sine", f * det * 3.5, t, dur), mg = a.createGain();
-    mg.gain.setValueAtTime(f * 2.2 * bright, t);
-    mg.gain.exponentialRampToValueAtTime(f * 0.05, t + dur * 0.6);
-    m.connect(mg).connect(c.frequency);
-    c.connect(g);
-  }
-  // A clear octave partial on top that dies first.
-  const { g } = bus(a, pan, 0.45);
-  env(g, t, gain * 0.25, 0.003, dur * 0.4);
-  osc(a, "sine", f * 2, t, dur * 0.4).connect(g);
-}
-/** Soft rounded click, like the client's buttons. */
-function pluck(f: number, at = 0, gain = 0.05, dur = 0.2, pan = 0) {
-  const a = live();
-  if (!a) return;
-  const t = a.currentTime + at, { g } = bus(a, pan, 0.25), lp = a.createBiquadFilter();
-  lp.type = "lowpass";
-  lp.frequency.setValueAtTime(Math.min(9000, f * 6), t);
-  lp.frequency.exponentialRampToValueAtTime(Math.max(200, f * 0.9), t + dur);
-  env(g, t, gain, 0.002, dur);
-  osc(a, "triangle", f, t, dur).connect(lp);
-  osc(a, "sine", f * 2.01, t, dur * 0.5).connect(lp);
-  lp.connect(g);
-  const c = bus(a, pan, 0.1), hp = a.createBiquadFilter();
-  hp.type = "highpass";
-  hp.frequency.value = 3500;
-  env(c.g, t, gain * 0.35, 0.001, 0.025);
-  noiseSrc(a, t, 0.03).connect(hp).connect(c.g);
-}
 /** Filtered noise: swooshes, air, debris. The filter and the pan can sweep. */
 function air(at: number, dur: number, o: { gain?: number; type?: BiquadFilterType; f0?: number; f1?: number; q?: number; pan0?: number; pan1?: number; attack?: number; wet?: number } = {}) {
   const a = live();
@@ -456,100 +419,207 @@ function boom(at = 0, gain = 0.4, f0 = 95, f1 = 36, dur = 1.4) {
   tr.connect(b.g);
   air(at, dur * 0.5, { gain: gain * 0.35, type: "lowpass", f0: 1400, f1: 120, q: 0.7, attack: 0.02, wet: 0.5 });
 }
-/** Brass-like swell: detuned saws through a filter that opens, for chords. */
-function swell(freqs: number[], at = 0, dur = 2, gain = 0.03, attack = 0.4, open = 2600) {
+/* Hextech signature: brass clockwork, struck crystal, arcing energy, reversed swells into impacts. */
+
+/** A struck resonator: inharmonic partials, each with its own decay (modal synthesis). */
+function struck(f: number, ratios: number[], at = 0, gain = 0.05, decay = 1, pan = 0, wet = 0.4) {
   const a = live();
   if (!a) return;
-  const t = a.currentTime + at, { g } = bus(a, 0, 0.55), lp = a.createBiquadFilter();
-  lp.type = "lowpass";
-  lp.Q.value = 0.8;
-  lp.frequency.setValueAtTime(300, t);
-  lp.frequency.exponentialRampToValueAtTime(open, t + attack);
-  lp.frequency.exponentialRampToValueAtTime(500, t + dur);
-  g.gain.setValueAtTime(0.0001, t);
-  g.gain.exponentialRampToValueAtTime(gain, t + attack);
-  g.gain.setValueAtTime(gain, t + attack + 0.05);
-  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-  for (const f of freqs) for (const d of [-0.004, 0, 0.004]) osc(a, "sawtooth", f * (1 + d), t, dur).connect(lp);
-  lp.connect(g);
+  const t = a.currentTime + at, { g } = bus(a, pan, wet);
+  g.gain.value = 1;
+  ratios.forEach((r, i) => {
+    const fr = f * r;
+    if (fr > 16000) return;
+    const pg = a.createGain(), d = decay / (1 + i * 0.7);
+    env(pg, t, gain / (1 + i * 0.45), 0.0015, d);
+    osc(a, "sine", fr, t, d).connect(pg);
+    pg.connect(g);
+  });
 }
-/** Magic riser: air that climbs and a tone that rises under it. */
-function riser(at = 0, dur = 1, gain = 0.06) {
+// Glass/crystal and brass partial ratios.
+const CRYSTAL = [1, 2.32, 4.25, 6.63, 9.38];
+const BRASS = [1, 1.59, 2.14, 2.65, 3.16, 4.1];
+/** Crystal "ting": a struck glass shard with a breath of high air. */
+function ting(f = 2400, at = 0, gain = 0.05, decay = 0.9, pan = 0) {
+  struck(f, CRYSTAL, at, gain, decay, pan, 0.5);
+  air(at, 0.08, { gain: gain * 0.6, type: "highpass", f0: 6000, q: 0.7, attack: 0.02, pan0: pan, wet: 0.2 });
+}
+/** Brass clockwork click: tight resonant bursts, like a gear tooth or a latch. */
+function click(at = 0, gain = 0.07, pan = 0, pitch = 1) {
   const a = live();
   if (!a) return;
-  air(at, dur, { gain, f0: 300, f1: 7000, q: 2.5, pan0: -0.4, pan1: 0.4, attack: 0.92, wet: 0.5 });
-  const t = a.currentTime + at, { g } = bus(a, 0, 0.5), lp = a.createBiquadFilter();
+  const t = a.currentTime + at;
+  for (const [f, q, k] of [[2300, 18, 1], [4700, 22, 0.7], [7300, 25, 0.45]] as const) {
+    const { g } = bus(a, pan, 0.15), bp = a.createBiquadFilter();
+    bp.type = "bandpass";
+    bp.frequency.value = f * pitch;
+    bp.Q.value = q;
+    env(g, t, gain * k * 6, 0.0008, 0.05);
+    noiseSrc(a, t, 0.006).connect(bp).connect(g);
+  }
+  const { g } = bus(a, pan, 0.1);
+  env(g, t, gain * 0.6, 0.001, 0.04);
+  osc(a, "sine", 180 * pitch, t, 0.04).connect(g);
+}
+/** A run of clicks, like a ratchet or a dial being wound; `accel` < 1 speeds up, > 1 slows down. */
+function ratchet(at: number, n: number, gap: number, accel = 1, gain = 0.05) {
+  let t = at, d = gap;
+  for (let i = 0; i < n; i++) {
+    click(t, gain * (0.8 + Math.random() * 0.4), Math.sin(i * 1.7) * 0.3, 0.92 + Math.random() * 0.16);
+    t += later(d);
+    d *= accel;
+  }
+  return t;
+}
+/** Arcing hextech energy: random grains of bright noise over a low electric buzz. */
+function arc(at: number, dur: number, gain = 0.05, density = 40, grow = false) {
+  const a = live();
+  if (!a) return;
+  const n = Math.round(density * dur);
+  for (let i = 0; i < n; i++) {
+    const u = grow ? Math.sqrt(Math.random()) : Math.random();
+    air(at + u * dur, 0.004 + Math.random() * 0.012, { gain: gain * (grow ? 0.4 + 0.6 * u : 1) * (0.5 + Math.random()), f0: 3000 + Math.random() * 4000, q: 3, attack: 0.1, pan0: Math.random() * 1.4 - 0.7, wet: 0.25 });
+  }
+  const t = a.currentTime + at, { g } = bus(a, 0, 0.2), bp = a.createBiquadFilter();
+  bp.type = "bandpass";
+  bp.frequency.value = 900;
+  bp.Q.value = 1.5;
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(gain * 0.25, t + (grow ? dur * 0.9 : 0.02));
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  osc(a, "sawtooth", 98, t, dur).connect(bp);
+  osc(a, "square", 147.5, t, dur).connect(bp);
+  bp.connect(g);
+}
+/** Crystal energy hum that swells: two detuned saws, filtered, with a slow tremolo. */
+function hum(at: number, dur: number, f = 73.4, gain = 0.05, rise = 1) {
+  const a = live();
+  if (!a) return;
+  const t = a.currentTime + at, { g } = bus(a, 0, 0.45), lp = a.createBiquadFilter(), trem = a.createGain(), lfo = osc(a, "sine", 7, t, dur), depth = a.createGain();
   lp.type = "lowpass";
-  lp.frequency.setValueAtTime(300, t);
-  lp.frequency.exponentialRampToValueAtTime(3500, t + dur);
-  env(g, t, gain * 0.5, dur * 0.9, dur);
-  for (const d of [0.996, 1.004]) {
-    const o = osc(a, "sawtooth", 147 * d, t, dur);
-    o.frequency.exponentialRampToValueAtTime(587 * d, t + dur);
+  lp.Q.value = 4;
+  lp.frequency.setValueAtTime(220, t);
+  lp.frequency.exponentialRampToValueAtTime(220 + 1800 * rise, t + dur);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(gain, t + dur * 0.85);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  depth.gain.value = 0.35;
+  lfo.connect(depth).connect(trem.gain);
+  trem.gain.value = 0.65;
+  for (const d of [1, 1.006, 2.003]) {
+    const o = osc(a, "sawtooth", f * d, t, dur);
+    if (rise > 1) o.frequency.exponentialRampToValueAtTime(f * d * rise, t + dur);
+    o.connect(lp);
+  }
+  lp.connect(trem).connect(g);
+}
+/** Reversed swell: air that grows and stops dead, so the next hit lands on it. */
+function suck(at: number, dur: number, gain = 0.12) {
+  air(at, dur, { gain, f0: 400, f1: 6000, q: 0.9, attack: 0.97, pan0: 0.5, pan1: 0, wet: 0.2 });
+  const a = live();
+  if (!a) return;
+  const t = a.currentTime + at, { g } = bus(a, 0, 0.3);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(gain * 0.5, t + dur * 0.98);
+  g.gain.linearRampToValueAtTime(0.0001, t + dur);
+  const o = osc(a, "sine", 60, t, dur);
+  o.frequency.exponentialRampToValueAtTime(240, t + dur);
+  o.connect(g);
+}
+/** Glass shatter: a spray of tiny crystal pings and a bright crack. */
+function shatter(at = 0, gain = 0.05, n = 16) {
+  air(at, 0.25, { gain: gain * 2.2, type: "highpass", f0: 3500, q: 0.6, attack: 0.01, wet: 0.5 });
+  for (let i = 0; i < n; i++) ting(2600 + Math.random() * 4200, at + Math.random() * 0.18 * (i / n + 0.2), gain * (0.4 + Math.random() * 0.6), 0.25 + Math.random() * 0.6, Math.random() * 1.8 - 0.9);
+}
+/** Sparkling dust left in the air after a release. */
+function sparkle(at: number, dur: number, gain = 0.025, n = 14) {
+  for (let i = 0; i < n; i++) ting(3200 + Math.random() * 3500, at + (i / n) * dur + Math.random() * 0.05, gain * (1 - (i / n) * 0.7), 0.5, Math.random() * 1.6 - 0.8);
+}
+/** Energy release: a pitch dive that whooms out of the crystal. */
+function whum(at = 0, gain = 0.2, f0 = 520, f1 = 70, dur = 0.7) {
+  const a = live();
+  if (!a) return;
+  const t = a.currentTime + at, { g } = bus(a, 0, 0.45), lp = a.createBiquadFilter();
+  lp.type = "lowpass";
+  lp.frequency.setValueAtTime(3000, t);
+  lp.frequency.exponentialRampToValueAtTime(300, t + dur);
+  env(g, t, gain, 0.01, dur);
+  for (const d of [1, 1.01]) {
+    const o = osc(a, "sawtooth", f0 * d, t, dur);
+    o.frequency.exponentialRampToValueAtTime(f1 * d, t + dur);
     o.connect(lp);
   }
   lp.connect(g);
 }
-// D major pentatonic, two octaves: the bells always sound in tune with each other.
-const SCALE = [587.33, 659.25, 739.99, 880, 987.77, 1174.66, 1318.51, 1479.98, 1760, 1975.53];
-/** A cascade of small bells, scattered across the stereo field. */
-function shimmer(at = 0, n = 8, spread = 0.6, gain = 0.025) {
-  for (let i = 0; i < n; i++) {
-    const f = SCALE[4 + ((Math.random() * 6) | 0)];
-    bell(f, at + (i / n) * spread + Math.random() * 0.03, gain * (1 - (i / n) * 0.5), 1.2, Math.random() * 1.6 - 0.8, 0.6);
+/** Ethereal pad: stacked fifths of soft detuned sines, like a choir held under the moment. */
+function pad(root: number, at: number, dur: number, gain = 0.03, attack = 0.5) {
+  const a = live();
+  if (!a) return;
+  const t = a.currentTime + at, { g } = bus(a, 0, 0.7);
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.exponentialRampToValueAtTime(gain, t + attack);
+  g.gain.setValueAtTime(gain, t + Math.max(attack, dur * 0.5));
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  for (const r of [1, 1.5, 2, 3, 4]) for (const d of [0.997, 1.003]) {
+    const o = osc(a, r > 2 ? "sine" : "triangle", root * r * d, t, dur), og = a.createGain();
+    og.gain.value = 1 / (1 + r);
+    o.connect(og).connect(g);
   }
 }
 const buzz = (p: number | number[]) => { try { navigator.vibrate?.(p); } catch {} };
 const later = (s: number) => (reduceMotion() ? 0 : s);
+/** The heavy lock-in hit: sub boom, struck brass, a crystal shing and a spit of arcs. */
+function lockHit(at: number, big = 1) {
+  boom(at, 0.45 * big, 95, 34, 1.6);
+  struck(196, BRASS, at, 0.06 * big, 2.2, 0, 0.5);
+  ting(1900, at + 0.005, 0.05 * big, 1.6);
+  ting(2850, at + 0.012, 0.035 * big, 1.3, 0.3);
+  arc(at, 0.25, 0.05 * big, 60);
+}
 
 export const sfx = {
-  charge() { riser(0, 0.9, 0.06); swell([146.83, 220], 0, 1.1, 0.02, 0.9, 1800); },
-  impact() {
-    boom(0, 0.5, 100, 34, 1.6);
-    bell(587.33, 0.01, 0.07, 2.6, 0, 1.4);
-    bell(880, 0.02, 0.04, 2.2, 0.2);
-    shimmer(0.06, 6, 0.7, 0.022);
-    buzz([90, 40, 180]);
-  },
-  whoosh() { air(0, 0.7, { gain: 0.16, f0: 450, f1: 3800, q: 1.3, pan0: -0.6, pan1: 0.6, attack: 0.45 }); },
-  pip(i: number) { const f = SCALE[Math.min(SCALE.length - 1, i)]; bell(f, 0, 0.055, 1.1, (i - 2) * 0.2); pluck(f / 2, 0, 0.035, 0.15); },
-  slam() { boom(0, 0.25, 120, 50, 0.45); pluck(220, 0, 0.05, 0.2); air(0, 0.14, { gain: 0.05, f0: 2500, q: 0.8, attack: 0.05 }); },
+  /** Hextech crafting: the dial is wound faster and faster while the crystal charges. */
+  charge() { ratchet(0, 14, 0.075, 0.88, 0.045); hum(0, 0.9, 73.4, 0.05, 2); arc(0.2, 0.7, 0.04, 50, true); },
+  impact() { suck(0, later(0.18), 0.1); lockHit(later(0.18)); buzz([90, 40, 180]); },
+  whoosh() { air(0, 0.6, { gain: 0.14, f0: 500, f1: 4200, q: 1.2, pan0: -0.6, pan1: 0.6, attack: 0.45 }); arc(0.15, 0.35, 0.025, 30); },
+  pip(i: number) { const f = 1600 * Math.pow(1.122, i); ting(f, 0, 0.06, 0.8, (i - 2) * 0.25); click(0, 0.04); },
+  slam() { boom(0, 0.25, 120, 50, 0.45); struck(230, BRASS, 0, 0.05, 0.6); click(0, 0.08, 0, 0.7); },
   chest() {
     sfx.charge();
-    const t = later(0.85);
+    const t = later(0.9);
+    whum(t, 0.18);
     boom(t, 0.35, 110, 40, 1.4);
-    bell(1174.66, t, 0.06, 2);
-    bell(1760, t + 0.06, 0.04, 1.8, 0.3);
-    shimmer(t + 0.02, 10, 0.9, 0.022);
+    shatter(t, 0.05);
+    sparkle(t + 0.15, 1.2, 0.022);
+    pad(146.83, t, 2.2, 0.02, 0.15);
     buzz([20, 40, 60]);
   },
-  draft() {
-    let t = 0;
-    for (let i = 0; i < 12; i++) { pluck(SCALE[i % 4] / 2, t, 0.03, 0.12, ((i % 3) - 1) * 0.3); t += later(0.03 + i * 0.006); }
-    boom(t + later(0.08), 0.22, 110, 45, 0.9);
-    bell(1174.66, t + later(0.08), 0.06, 1.8);
-    bell(1760, t + later(0.12), 0.035, 1.6, 0.3);
-    buzz(30);
-  },
-  vote() { pluck(880, 0, 0.09, 0.16); bell(1760, 0.02, 0.05, 0.8, 0.2, 0.7); buzz(12); },
+  /** Champion select: the selector spins, slows down, and locks in. */
+  draft() { const t = ratchet(0, 12, 0.03, 1.12, 0.05); suck(t, 0.15, 0.08); lockHit(t + later(0.15), 0.7); buzz(30); },
+  vote() { click(0, 0.09); ting(2400, 0.008, 0.045, 0.45, 0.15); buzz(12); },
   crown() {
-    swell([293.66, 369.99, 440, 587.33], 0, 2.4, 0.026, 0.35);
-    [1174.66, 1479.98, 1760, 2349.32].forEach((f, i) => bell(f, later(i * 0.09), 0.045, 1.8, (i - 1.5) * 0.3));
-    shimmer(later(0.3), 8, 0.8, 0.018);
+    suck(0, later(0.3), 0.08);
+    const t = later(0.3);
+    boom(t, 0.3, 90, 40, 1.4);
+    struck(147, BRASS, t, 0.05, 2.6);
+    pad(146.83, t, 3, 0.035, 0.4);
+    [1760, 2217, 2637, 3520].forEach((f, i) => ting(f, t + i * 0.08, 0.04, 1.4, (i - 1.5) * 0.35));
+    sparkle(t + 0.3, 1.4, 0.018);
     buzz([40, 60, 80]);
   },
-  stamp() { boom(0, 0.2, 140, 60, 0.3); pluck(330, 0, 0.05, 0.12); air(0, 0.1, { gain: 0.1, f0: 900, q: 1, attack: 0.05 }); buzz(50); },
-  flip() { air(0, 0.22, { gain: 0.09, f0: 5000, f1: 2500, q: 1.2, pan0: -0.3, pan1: 0.3, attack: 0.3 }); },
-  tick() { pluck(1760, 0, 0.045, 0.06); },
-  count(last: boolean) { bell(last ? 880 : 587.33, 0, 0.065, 1.3); boom(0, last ? 0.3 : 0.14, 110, 55, 0.6); },
-  rise() { riser(0, 1.2, 0.055); swell([220, 329.63], 0, 1.4, 0.018, 1.2, 1800); },
+  stamp() { boom(0, 0.22, 140, 55, 0.3); click(0, 0.12, 0, 0.6); struck(320, BRASS, 0, 0.03, 0.3); buzz(50); },
+  flip() { air(0, 0.18, { gain: 0.08, f0: 4500, f1: 2200, q: 1.2, pan0: -0.3, pan1: 0.3, attack: 0.3 }); click(0.12, 0.03, 0.2, 1.2); },
+  tick() { click(0, 0.07, 0, 1.15); },
+  count(last: boolean) { ting(last ? 2200 : 1650, 0, 0.06, 1.1); boom(0, last ? 0.3 : 0.14, 110, 55, 0.6); if (last) arc(0, 0.2, 0.04, 50); },
+  rise() { hum(0, 1.2, 73.4, 0.05, 2.5); arc(0.1, 1.1, 0.035, 40, true); air(0, 1.2, { gain: 0.05, f0: 300, f1: 6000, q: 2, attack: 0.9 }); },
   fanfare() {
-    swell([293.66, 369.99, 440], 0, 0.8, 0.026, 0.12);
-    swell([277.18, 329.63, 440], later(0.42), 0.8, 0.026, 0.12);
-    const t = later(0.85);
-    swell([146.83, 293.66, 369.99, 440, 587.33], t, 2.6, 0.03, 0.2);
-    boom(t, 0.35, 90, 40, 1.4);
-    [1174.66, 1479.98, 1760].forEach((f, i) => bell(f, t + i * 0.07, 0.04, 2, (i - 1) * 0.4));
-    shimmer(t + 0.15, 10, 1, 0.018);
+    suck(0, later(0.45), 0.12);
+    const t = later(0.45);
+    lockHit(t, 1.2);
+    whum(t + 0.05, 0.12, 700, 90, 1);
+    pad(146.83, t, 3.4, 0.04, 0.3);
+    pad(220, t + 0.6, 2.8, 0.025, 0.6);
+    shatter(t + 0.02, 0.035, 10);
+    sparkle(t + 0.4, 1.6, 0.02, 18);
   },
 };
