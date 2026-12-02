@@ -8,6 +8,7 @@ import type {
   PartSummary,
   State,
   TrophyKey,
+  ActivityKey,
 } from "./types";
 
 /* ------------------------------------------------------------------ */
@@ -299,6 +300,17 @@ export const POINTS = {
   king: 3,
 };
 
+/** Chest re-rolls a player can hold at once. */
+export const REROLL_MAX = 3;
+
+export const ACTIVITIES: Record<ActivityKey, { label: string; hint: string }> = {
+  theme: { label: "Thème imposé", hint: "Toute l'équipe doit respecter le thème tiré." },
+  draft: { label: "Draft inversée", hint: "Chacun choisit le champion d'un autre." },
+  bet: { label: "Pari", hint: "Tout le monde pronostique avant la game." },
+  roulette: { label: "Coffre pour tous", hint: "Chacun reçoit un champion au hasard." },
+  contracts: { label: "Contrats secrets", hint: "Chacun pioche un objectif caché." },
+};
+
 export const TROPHIES: Record<TrophyKey, string> = {
   mvp: "MVP du week-end",
   feeder: "Roi du feed",
@@ -443,6 +455,12 @@ export function processMatch(
   const add = (puuid: string, points: number, label: string) =>
     ledger.push({ puuid, points, label, matchId: m.id, at: m.start });
   const notes: string[] = [];
+  const reroll = (puuid: string, why: string) => {
+    const pl = byPuuid.get(puuid);
+    if (!pl || (pl.rerolls ?? 0) >= REROLL_MAX) return;
+    pl.rerolls = (pl.rerolls ?? 0) + 1;
+    notes.push(`🎟️ ${pl.gameName} gagne une relance de coffre (${why})`);
+  };
 
   const rec: MatchRecord = {
     id: m.id,
@@ -456,6 +474,7 @@ export function processMatch(
       k: p.kills,
       d: p.deaths,
       a: p.assists,
+      ...(p.pentas ? { pentas: p.pentas } : {}),
     })),
     notes,
   };
@@ -484,6 +503,7 @@ export function processMatch(
         add(p.puuid, POINTS.roulettePlayed, `Roulette : ${wanted} joué`);
         if (p.win) add(p.puuid, POINTS.rouletteWin, `Roulette : victoire avec ${wanted}`);
         notes.push(`🎰 ${pl.gameName} a joué ${wanted} (roulette)${p.win ? " et a gagné !" : ""}`);
+        if (p.win) reroll(p.puuid, "victoire avec le coffre");
       } else {
         notes.push(`🎰 ${pl.gameName} n'a pas joué ${wanted} (roulette ratée)`);
       }
@@ -496,6 +516,7 @@ export function processMatch(
       if (c) {
         const ok = c.test(p, m);
         if (ok) add(p.puuid, POINTS.contract, `Contrat : ${c.label}`);
+        if (ok) reroll(p.puuid, "contrat réussi");
         notes.push(`🕵️ Contrat secret de ${pl.gameName} : « ${c.label} » ${ok ? "✅ réussi" : "❌ raté"}`);
       }
       pl.contract = undefined;
@@ -570,6 +591,7 @@ export function processMatch(
     rec.gage = pick(GAGES, rnd);
     if (byPuuid.get(rec.boulet)?.pool?.length) rec.gage = rec.gage.replace("le champion choisi", "le poste choisi");
     add(rec.mvp, POINTS.mvp, "MVP de la game");
+    reroll(rec.mvp, "MVP");
 
     // New king: best KDA of the game, unless a previous king's order is still waiting to be played.
     if (!state.king?.target || !state.king.champ) {
@@ -590,6 +612,9 @@ export function processMatch(
     state.boss.pentas += p.pentas;
     state.boss.kills += p.kills;
   }
+
+  // The pre-game draw was for this game: a new one can be drawn.
+  if (state.activity && m.start >= state.activity.createdAt) state.activity = undefined;
 
   state.ledger.push(...ledger);
   state.matches.unshift(rec);

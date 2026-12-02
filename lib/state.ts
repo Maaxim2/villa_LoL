@@ -1,4 +1,4 @@
-import { bingoScore, totals, contractDef, bingoDef, THEMES, BET_LABELS, POINTS, ROLES, TROPHIES } from "./challenges";
+import { bingoScore, totals, contractDef, bingoDef, THEMES, BET_LABELS, POINTS, ROLES, TROPHIES, ACTIVITIES, REROLL_MAX } from "./challenges";
 import { kvGet, kvSet, hasPersistentStore } from "./store";
 import { lookup } from "./ddragon";
 import type { ChampInfo, State, TrophyKey } from "./types";
@@ -62,6 +62,7 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
       bingo: p.bingo.map((c) => ({ key: c.key, label: bingoDef(c.key)?.label ?? c.key, done: !!c.doneMatch })),
       bingoScore: bingoScore(p.bingo),
       roulette: p.roulette,
+      rerolls: p.rerolls ?? 0,
       hasContract: !!p.contract,
       contract:
         p.contract && p.puuid === me
@@ -72,6 +73,9 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
     theme: s.theme && { ...s.theme, label: THEMES[s.theme.key]?.label },
     draft: s.draft,
     king: s.king,
+    activity: s.activity && { ...s.activity, label: ACTIVITIES[s.activity.key]?.label ?? s.activity.key },
+    activities: Object.entries(ACTIVITIES).map(([key, a]) => ({ key, ...a })),
+    rerollMax: REROLL_MAX,
     trophies: trophyView(s, me),
     matches: s.matches.slice(0, 50),
     ledger: s.ledger.slice(-100).reverse(),

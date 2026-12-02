@@ -254,3 +254,38 @@ describe("weekend extras", () => {
     expect(s.king?.target).toBeUndefined();
   });
 });
+
+describe("chest re-rolls and pre-game draw", () => {
+  it("earns a re-roll for MVP, roulette won and contract done, capped", () => {
+    const s = setup();
+    s.players[0].roulette = { key: "Garen", createdAt: 2000 };
+    processMatch(s, match("r1", [
+      part({ puuid: "a", kills: 12, deaths: 1, damage: 30000 }),
+      part({ puuid: "b", kills: 0, deaths: 9, damage: 5000 }),
+    ]), info, () => 0);
+    // MVP + won with the roulette champion
+    expect(s.players[0].rerolls).toBe(2);
+    expect(s.players[1].rerolls).toBeUndefined();
+    s.players[0].rerolls = 3;
+    processMatch(s, match("r2", [
+      part({ puuid: "a", kills: 12, deaths: 1, damage: 30000 }),
+      part({ puuid: "b", kills: 0, deaths: 9, damage: 5000 }),
+    ], 6000), info, () => 0);
+    expect(s.players[0].rerolls).toBe(3);
+  });
+
+  it("clears the pre-game draw once a game is played after it", () => {
+    const s = setup();
+    s.activity = { key: "theme", createdAt: 7000 };
+    processMatch(s, match("before", [part({ puuid: "a" })], 6000), info);
+    expect(s.activity).toBeDefined();
+    processMatch(s, match("after", [part({ puuid: "a" })], 8000), info);
+    expect(s.activity).toBeUndefined();
+  });
+
+  it("keeps the pentas of a game for the cinematic", () => {
+    const s = setup();
+    processMatch(s, match("p1", [part({ puuid: "a", pentas: 1 })]), info);
+    expect(s.matches[0].tracked[0].pentas).toBe(1);
+  });
+});

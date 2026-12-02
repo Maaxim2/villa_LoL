@@ -1,15 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
-import { CONTRACTS, THEMES, TROPHIES, drawDraft, newBingo, pick, poolContracts, rouletteDraw } from "@/lib/challenges";
+import { ACTIVITIES, CONTRACTS, THEMES, TROPHIES, drawDraft, newBingo, pick, poolContracts, rouletteDraw } from "@/lib/challenges";
 import { getChampions, ddArgs } from "@/lib/ddragon";
 import { getAccount, RiotError } from "@/lib/riot";
 import { loadState, publicView, riotKey, saveState } from "@/lib/state";
 import { syncAll } from "@/lib/sync";
-import type { BetCategory, Regional, TrophyKey } from "@/lib/types";
+import type { ActivityKey, BetCategory, Player, Regional, State, TrophyKey } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const ADMIN = new Set(["setKey", "addPlayer", "removePlayer", "addAccount", "removeAccount", "setSpecial", "setConfig", "newBingo", "resetTrophies"]);
+const ADMIN = new Set(["setKey", "addPlayer", "removePlayer", "addAccount", "removeAccount", "setSpecial", "setConfig", "newBingo", "resetTrophies", "cancelActivity"]);
 const BET_CATS: BetCategory[] = ["kills", "deaths", "damage", "vision", "cs"];
 
 function fail(message: string, status = 400) {
@@ -125,15 +125,32 @@ export async function POST(req: NextRequest) {
       }
       case "roulette": {
         const p = needMe();
-        const { champs } = await getChampions();
-        p.roulette = { ...rouletteDraw(champs.map((c) => c.id), p.pool), createdAt: Date.now() };
+        // Once drawn, the chest stays shut until the next game, unless a re-roll is spent.
+        if (p.roulette) {
+          if (!p.rerolls) return fail("Ton coffre se rouvre après ta prochaine game, ou avec une relance gagnée");
+          p.rerolls--;
+        }
+        await drawRoulette(p);
         break;
       }
       case "contract": {
         const p = needMe();
         if (p.contract) return fail("Tu as déjà un contrat en cours");
-        const keys = p.pool?.length ? poolContracts(p.pool).map((c) => c.key) : Object.keys(CONTRACTS);
-        p.contract = { key: pick(keys), createdAt: Date.now() };
+        drawContract(p);
+        break;
+      }
+      case "resetContract": {
+        needMe().contract = undefined;
+        break;
+      }
+      case "cancelActivity": {
+        state.activity = undefined;
+        break;
+      }
+      case "drawActivity": {
+        if (state.activity) return fail("Le tirage est déjà fait : le prochain sera possible après la prochaine game");
+        if (state.players.length < 2) return fail("Il faut au moins 2 joueurs");
+        await drawActivity(state);
         break;
       }
       case "newBet": {
@@ -214,3 +231,42 @@ export async function POST(req: NextRequest) {
   await saveState(state);
   return NextResponse.json(publicView(state, me, ...(await ddArgs())));
 }
+
+async function drawRoulette(p: Player) {
+  const { champs } = await getChampions();
+  p.roulette = { ...rouletteDraw(champs.map((c) => c.id), p.pool), createdAt: Date.now() };
+}
+
+function drawContract(p: Player) {
+  const keys = p.pool?.length ? poolContracts(p.pool).map((c) => c.key) : Object.keys(CONTRACTS);
+  p.contract = { key: pick(keys), createdAt: Date.now() };
+}
+
+/** Pre-game draw: picks an activity among those not already running, and sets it up. */
+async function drawActivity(state: State) {
+  const free: ActivityKey[] = (Object.keys(ACTIVITIES) as ActivityKey[]).filter((k) =>
+    k === "draft" ? !state.draft : k === "bet" ? !state.bet : k === "roulette" ? state.players.some((p) => !p.roulette) : k === "contracts" ? state.players.some((p) => !p.contract) : true,
+  );
+  const key = pick(free.length ? free : (["theme"] as ActivityKey[]));
+  const now = Date.now();
+  let detail: string | undefined;
+  if (key === "theme") {
+    const t = pick(Object.keys(THEMES));
+    state.theme = { key: t, createdAt: now };
+    detail = THEMES[t].label;
+  } else if (key === "draft") {
+    const picks = drawDraft(state.players);
+    state.draft = { createdAt: now, picks: Object.fromEntries(Object.entries(picks).map(([t, by]) => [t, { by }])) };
+  } else if (key === "bet") {
+    const category = pick(BET_CATS);
+    state.bet = { id: crypto.randomUUID(), category, createdAt: now, predictions: {} };
+    detail = BET_LABELS_SHORT[category];
+  } else if (key === "roulette") {
+    for (const p of state.players) if (!p.roulette) await drawRoulette(p);
+  } else {
+    for (const p of state.players) if (!p.contract) drawContract(p);
+  }
+  state.activity = { key, detail, createdAt: now };
+}
+
+const BET_LABELS_SHORT: Record<BetCategory, string> = { kills: "le plus de kills", deaths: "le plus de morts", damage: "le plus de dégâts", vision: "la meilleure vision", cs: "le plus de CS" };
