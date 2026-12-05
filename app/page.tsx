@@ -341,6 +341,24 @@ function ThemePicker() {
   );
 }
 
+/** Where to get the Windows overlay, and the address to paste in it. */
+function OverlaySetup() {
+  const [origin, setOrigin] = useState("");
+  useEffect(() => setOrigin(window.location.origin), []);
+  return (
+    <Holo>
+      <h3>Overlay en jeu</h3>
+      <p className="muted">
+        Petite appli Windows qui affiche tes défis par-dessus League (mode fenêtré sans bordure). Rien n'y est validé : la Synchro reste la référence.
+      </p>
+      <div className="row wrap">
+        <a className="btn" href="https://github.com/Maaxim2/villa_LoL/releases/download/overlay/VillaLoL-Overlay.exe">Télécharger pour Windows</a>
+        <button className="btn ghost" onClick={() => navigator.clipboard?.writeText(origin)}>Copier l'adresse : {origin}</button>
+      </div>
+    </Holo>
+  );
+}
+
 function Title({ icon, children }: { icon: IconName; children: React.ReactNode }) {
   return (
     <h2>
@@ -1254,6 +1272,7 @@ function Admin({ state, send, busy, setMsg }: Ctx) {
       <Title icon="settings">Réglages</Title>
       <div className="stack admin-grid">
         <ThemePicker />
+        <OverlaySetup />
         {!c.persistent && (
           <div className="err">
             Pas de base de données branchée : les données ne sont pas sauvegardées durablement. Sur Vercel, crée une base « Neon » gratuite dans Storage et connecte-la (voir le README).
