@@ -76,6 +76,49 @@ export interface Player {
   contract?: Pending; // key = contract key
   /** Chest re-rolls earned in games (MVP, roulette won, contract done). */
   rerolls?: number;
+  /** Chests won on kills and what came out of them. */
+  loot?: Loot;
+}
+
+export type ChestTier = "petit" | "grand" | "legendaire";
+
+export interface ChestDrop {
+  id: string;
+  tier: ChestTier;
+  matchId: string;
+  at: number;
+}
+
+export interface LootReward {
+  kind: "points" | "reroll" | "shield" | "malus" | "title";
+  label: string;
+  points?: number;
+  title?: string;
+}
+
+export interface Loot {
+  /** Kills in a row without a chest. */
+  pity: number;
+  /** Chests not opened yet. */
+  chests: ChestDrop[];
+  /** Contract jokers: the next failed contract counts as done. */
+  shields?: number;
+  /** Penalties left to hand out. */
+  maluses?: number;
+  titles?: string[];
+  /** Title shown under the name. */
+  title?: string;
+  opened?: number;
+  last?: { chestId: string; tier: ChestTier; reward: LootReward; at: number };
+}
+
+/** A penalty a player gave a friend for the next game. */
+export interface Malus {
+  id: string;
+  from: string;
+  to: string;
+  text: string;
+  at: number;
 }
 
 export type BetCategory = "kills" | "deaths" | "damage" | "vision" | "cs";
@@ -161,6 +204,8 @@ export interface State {
   /** Pre-game draw; a new one is allowed once a game has been played since. */
   activity?: Activity;
   /** trophy -> voter puuid -> chosen puuid */
+  /** Penalties handed out with chest loot, waiting to be played. */
+  maluses?: Malus[];
   trophies?: Partial<Record<TrophyKey, Record<string, string>>>;
   processed: string[];
   matches: MatchRecord[];

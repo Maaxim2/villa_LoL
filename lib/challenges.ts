@@ -1,5 +1,7 @@
+import { lootOf, rollGame, TIER_LABEL, TIER_PLURAL } from "./loot";
 import type {
   BetCategory,
+  ChestTier,
   BingoCell,
   ChampInfo,
   LedgerEntry,
@@ -482,6 +484,17 @@ export function processMatch(
   for (const p of tracked) {
     const pl = byPuuid.get(p.puuid)!;
     if (p.win) add(p.puuid, POINTS.win, "Victoire");
+
+    // Kill loot
+    const loot = lootOf(pl);
+    const drop = rollGame(p, loot.pity, rnd);
+    loot.pity = drop.pity;
+    drop.chests.forEach((tier, i) => loot.chests.push({ id: `${m.id}:${p.puuid.slice(0, 8)}:${i}`, tier, matchId: m.id, at: m.start }));
+    if (drop.chests.length) {
+      const n = (t: ChestTier) => drop.chests.filter((x) => x === t).length;
+      const parts = (["legendaire", "grand", "petit"] as ChestTier[]).filter(n).map((t) => `${n(t)} ${(n(t) > 1 ? TIER_PLURAL : TIER_LABEL)[t].toLowerCase()}`);
+      notes.push(`🎁 ${pl.gameName} récupère ${parts.join(", ")} sur ses kills`);
+    }
     if (p.pentas > 0) {
       add(p.puuid, POINTS.penta * p.pentas, "PENTAKILL");
       notes.push(`🔥 PENTAKILL de ${pl.gameName} !`);
@@ -514,7 +527,13 @@ export function processMatch(
     if (pl.contract && m.start >= pl.contract.createdAt) {
       const c = contractDef(pl.contract.key);
       if (c) {
-        const ok = c.test(p, m);
+        let ok = c.test(p, m);
+        // A contract joker from a chest saves a failed contract.
+        if (!ok && pl.loot?.shields) {
+          pl.loot.shields--;
+          ok = true;
+          notes.push(`🃏 ${pl.gameName} utilise un joker de contrat`);
+        }
         if (ok) add(p.puuid, POINTS.contract, `Contrat : ${c.label}`);
         if (ok) reroll(p.puuid, "contrat réussi");
         notes.push(`🕵️ Contrat secret de ${pl.gameName} : « ${c.label} » ${ok ? "✅ réussi" : "❌ raté"}`);
@@ -612,6 +631,9 @@ export function processMatch(
     state.boss.pentas += p.pentas;
     state.boss.kills += p.kills;
   }
+
+  // Penalties handed out before this game have been played.
+  if (state.maluses) state.maluses = state.maluses.filter((x) => !(m.start >= x.at && tracked.some((p) => p.puuid === x.to)));
 
   // The pre-game draw was for this game: a new one can be drawn.
   if (state.activity && m.start >= state.activity.createdAt) state.activity = undefined;

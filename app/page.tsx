@@ -458,6 +458,7 @@ function Leaderboard({ state, send, busy, me }: Ctx) {
                     <span className="orb-rank">{rank}</span>
                   </div>
                   <b>{p.name}{p.birthday && <span className="cake" title="Anniversaire"> 🎂</span>}</b>
+                  {state.players.find((x) => x.puuid === p.puuid)?.title && <span className="title-tag">{state.players.find((x) => x.puuid === p.puuid)!.title}</span>}
                   <div className="score">{p.points}</div>
                   <div className="sub">{p.wins}V · {p.mvps} MVP</div>
                 </Holo>
@@ -638,6 +639,106 @@ function Chest({ state, me, send, busy }: Ctx) {
         <div className="chips" style={{ justifyContent: "center" }}>
           {state.players.filter((p) => p.roulette && p.puuid !== me).map((p) => (
             <span className="chip" key={p.puuid}>{p.gameName} : {p.roulette!.key}{p.roulette!.role ? ` ${roleName(p.roulette!.role)}` : ""}</span>
+          ))}
+        </div>
+      )}
+    </Holo>
+  );
+}
+
+/** Chests won on kills: pity gauge, opening animation, inventory (jokers, maluses, titles). */
+function LootPanel({ state, me, send, busy }: Ctx) {
+  const mine = state.players.find((p) => p.puuid === me);
+  const [phase, setPhase] = useState<"idle" | "charge" | "burst">("idle");
+  const [halo, setHalo] = useState(0);
+  const [result, setResult] = useState<{ tier: string; label: string }>();
+  const [target, setTarget] = useState("");
+  const R = state.lootRules;
+  const loot = mine?.loot;
+  const next = loot?.chests[0];
+  const pct = (x: number) => `${Math.round(x * 100)} %`;
+
+  const open = async () => {
+    if (!mine || !next || phase !== "idle" || busy) return;
+    setResult(undefined);
+    setPhase("charge");
+    setHalo(Date.now());
+    const [res] = await Promise.all([send("openChest", { id: next.id }), new Promise((r) => setTimeout(r, reduceMotion() ? 0 : 1600))]);
+    const last = res?.players.find((p) => p.puuid === me)?.loot.last;
+    setPhase(last ? "burst" : "idle");
+    setHalo(Date.now() + 1);
+    if (last) setResult({ tier: last.tier, label: last.reward.label });
+    setTimeout(() => setPhase("idle"), reduceMotion() ? 0 : 650);
+  };
+
+  const others = state.players.filter((p) => p.puuid !== me);
+  const pending = state.maluses;
+  return (
+    <Holo className="loot">
+      <p className="muted" style={{ marginTop: 0 }}>
+        Chaque kill tente sa chance : {pct(R.rates.petit)} petit coffre, {pct(R.rates.grand)} grand, {pct(R.rates.legendaire)} légendaire.
+        Les multikills relancent avec plus de chance, un penta donne un légendaire. Tirage à la Synchro.
+      </p>
+      {!mine ? (
+        <p className="muted">Choisis qui tu es en haut pour voir ton butin.</p>
+      ) : (
+        <>
+          <div className="loot-main">
+            <button className={`chest loot-chest ${phase} ${next ? `tier-${next.tier}` : "locked"}`} onClick={open} disabled={!next || busy}
+              aria-label={next ? `Ouvrir : ${R.labels[next.tier]}` : "Aucun coffre à ouvrir"}>
+              <Dial size={150} />
+              <HexCore size={110} mode={phase} />
+              <Halo fire={halo} gold={phase === "burst"} />
+            </button>
+            <div className="loot-side">
+              {result && phase === "idle" ? (
+                <div className={`loot-result tier-${result.tier}`} role="status">
+                  <small>{R.labels[result.tier as keyof typeof R.labels]}</small>
+                  <b>{result.label}</b>
+                </div>
+              ) : (
+                <div className="loot-count">
+                  <b>{loot!.chests.length}</b>
+                  <span className="muted">{loot!.chests.length > 1 ? "coffres à ouvrir" : "coffre à ouvrir"}</span>
+                  {next && <span className="chip">{R.labels[next.tier]}</span>}
+                </div>
+              )}
+              <div className="pity" aria-label={`Pitié : ${loot!.pity} kills sur ${R.pity}`}>
+                <div className="row spread"><span className="muted">Coffre garanti dans</span><span>{R.pity - loot!.pity} kill{R.pity - loot!.pity > 1 ? "s" : ""}</span></div>
+                <div className="bar"><div style={{ width: `${(loot!.pity / R.pity) * 100}%` }} /></div>
+              </div>
+            </div>
+          </div>
+
+          <div className="loot-inv">
+            <div><Icon name="eye" size={16} /> Jokers de contrat : <b>{loot!.shields}</b> <span className="muted">(sauve ton prochain contrat raté)</span></div>
+            {loot!.maluses > 0 && (
+              <div className="row wrap">
+                <span>Malus à donner : <b>{loot!.maluses}</b></span>
+                <HexSelect label="Cible" placeholder="À qui ?" value={target} onChange={setTarget}
+                  options={others.map((p) => ({ value: p.puuid, label: p.gameName }))} />
+                <button className="btn" disabled={!target || busy} onClick={async () => { if (await send("giveMalus", { target })) setTarget(""); }}>Donner</button>
+              </div>
+            )}
+            {loot!.titles.length > 0 && (
+              <div className="row wrap">
+                <span>Titre :</span>
+                {loot!.titles.map((t) => (
+                  <button key={t} className={`chip-btn ${mine.title === t ? "on" : ""}`} disabled={busy} onClick={() => send("setTitle", { title: mine.title === t ? "" : t })}>{t}</button>
+                ))}
+              </div>
+            )}
+          </div>
+        </>
+      )}
+      {pending.length > 0 && (
+        <div className="stack" style={{ marginTop: 12 }}>
+          <b>Malus pour la prochaine game</b>
+          {pending.map((x) => (
+            <div key={x.id} className="ledger-row">
+              <span><b>{name(state, x.to)}</b> <span className="muted">{x.text} (de {name(state, x.from)})</span></span>
+              <button className="btn ghost" disabled={busy} onClick={() => send("clearMalus", { id: x.id })}>Retirer</button>
+            </div>
           ))}
         </div>
       )}
@@ -931,6 +1032,11 @@ function Defis(ctx: Ctx) {
       <section className="blk chest-blk">
       <Title icon="crystal">Roulette</Title>
       <Chest {...ctx} />
+      </section>
+
+      <section className="blk loot-blk">
+      <Title icon="coin">Butin des kills</Title>
+      <LootPanel {...ctx} />
       </section>
 
       <section className="blk contract-blk">

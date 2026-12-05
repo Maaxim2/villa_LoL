@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ACTIVITIES, CONTRACTS, THEMES, TROPHIES, drawDraft, newBingo, pick, poolContracts, rouletteDraw } from "@/lib/challenges";
+import { ACTIVITIES, CONTRACTS, REROLL_MAX, THEMES, TROPHIES, drawDraft, newBingo, pick, poolContracts, rouletteDraw } from "@/lib/challenges";
+import { lootOf, MALUSES, openChest } from "@/lib/loot";
 import { getChampions, ddArgs } from "@/lib/ddragon";
 import { getAccount, RiotError } from "@/lib/riot";
 import { loadState, publicView, riotKey, saveState } from "@/lib/state";
@@ -219,6 +220,31 @@ export async function POST(req: NextRequest) {
         if (!TROPHIES[key]) return fail("Trophée inconnu");
         if (!state.players.some((x) => x.puuid === body.target)) return fail("Joueur inconnu");
         state.trophies = { ...state.trophies, [key]: { ...state.trophies?.[key], [p.puuid]: body.target } };
+        break;
+      }
+      case "openChest": {
+        openChest(state, needMe(), String(body.id ?? ""), REROLL_MAX);
+        break;
+      }
+      case "setTitle": {
+        const loot = lootOf(needMe());
+        const t = body.title ? String(body.title) : undefined;
+        if (t && !loot.titles?.includes(t)) return fail("Tu n'as pas ce titre");
+        loot.title = t;
+        break;
+      }
+      case "giveMalus": {
+        const p = needMe();
+        const loot = lootOf(p);
+        if (!loot.maluses) return fail("Tu n'as pas de malus à donner");
+        const target = state.players.find((x) => x.puuid === body.target);
+        if (!target || target.puuid === p.puuid) return fail("Choisis un autre joueur");
+        loot.maluses--;
+        state.maluses = [...(state.maluses ?? []), { id: crypto.randomUUID(), from: p.puuid, to: target.puuid, text: pick(MALUSES), at: Date.now() }];
+        break;
+      }
+      case "clearMalus": {
+        state.maluses = state.maluses?.filter((x) => x.id !== body.id);
         break;
       }
       default:

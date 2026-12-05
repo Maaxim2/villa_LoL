@@ -1,4 +1,5 @@
 import { bingoScore, totals, contractDef, bingoDef, THEMES, BET_LABELS, POINTS, ROLES, TROPHIES, ACTIVITIES, REROLL_MAX } from "./challenges";
+import { LOOT_PITY, LOOT_RATES, TIER_LABEL } from "./loot";
 import { kvGet, kvSet, hasPersistentStore } from "./store";
 import { lookup } from "./ddragon";
 import type { ChampInfo, State, TrophyKey } from "./types";
@@ -63,6 +64,16 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
       bingoScore: bingoScore(p.bingo),
       roulette: p.roulette,
       rerolls: p.rerolls ?? 0,
+      title: p.loot?.title,
+      loot: {
+        pity: p.loot?.pity ?? 0,
+        chests: p.loot?.chests ?? [],
+        shields: p.loot?.shields ?? 0,
+        maluses: p.loot?.maluses ?? 0,
+        titles: p.loot?.titles ?? [],
+        opened: p.loot?.opened ?? 0,
+        last: p.puuid === me ? p.loot?.last : undefined,
+      },
       hasContract: !!p.contract,
       contract:
         p.contract && p.puuid === me
@@ -76,6 +87,8 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
     activity: s.activity && { ...s.activity, label: ACTIVITIES[s.activity.key]?.label ?? s.activity.key },
     activities: Object.entries(ACTIVITIES).map(([key, a]) => ({ key, ...a })),
     rerollMax: REROLL_MAX,
+    lootRules: { pity: LOOT_PITY, rates: LOOT_RATES, labels: TIER_LABEL },
+    maluses: s.maluses ?? [],
     trophies: trophyView(s, me),
     matches: s.matches.slice(0, 50),
     ledger: s.ledger.slice(-100).reverse(),
