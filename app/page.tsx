@@ -5,6 +5,7 @@ import dynamic from "next/dynamic";
 import { Ceremony } from "./fx-scenes";
 import type { PublicState } from "@/lib/state";
 import { HexDateTime, HexSelect } from "./controls";
+import { CircuitBackground, useTheme } from "./theme";
 import { ClientBackground, Dial, Halo, HexCore, HexLoader, Icon, MiniCore, reduceMotion, type CoreMood, type IconName } from "./hextech";
 
 type Tab = "lb" | "defis" | "bingo" | "games" | "admin";
@@ -226,14 +227,16 @@ export default function Home() {
   const ctx = state && { state, me, send, busy, setMsg };
   const streak = villaStreak(state?.matches ?? []);
   const mood: CoreMood = syncing ? "sync" : streak.n >= 2 ? (streak.win ? "streak" : "lose") : "calm";
+  const [theme] = useTheme();
+  const dark = theme === "dark";
   const moodLine = syncing ? "Synchro en cours" : streak.n >= 2 ? `${streak.n} ${streak.win ? "victoires" : "défaites"} d'affilée` : "Week-end de la Faille";
 
   return (
     <>
-      <ClientBackground />
+      {dark ? <CircuitBackground mood={mood} /> : <ClientBackground />}
       <div className="app">
         <header className="top">
-          <div className="brand"><HexCore size={46} className="brand-core" mood={mood} />VILLA LOL</div>
+          <div className="brand"><HexCore size={46} className="brand-core" mood={mood} dark={dark} />VILLA LOL</div>
           <div className="page-title">
             <span className="t-ico"><Icon name={ICONS[tab]} size={20} /></span>
             <div>
@@ -278,7 +281,7 @@ export default function Home() {
 
       <nav className="tabs" aria-label="Navigation">
         <div className="side-brand" aria-hidden="true">
-          <HexCore size={84} mood={mood} />
+          <HexCore size={84} mood={mood} dark={dark} />
           <div className="brand">VILLA LOL</div>
           <small className={`mood-line ${mood}`}>{moodLine}</small>
         </div>
@@ -318,6 +321,24 @@ interface Ctx {
   send: Send;
   busy: boolean;
   setMsg: (m: { ok: boolean; text: string }) => void;
+}
+
+/** Appearance, per device: dark (matte circuit, default) or bright (glossy hextech). */
+function ThemePicker() {
+  const [theme, setTheme] = useTheme();
+  return (
+    <Holo>
+      <h3>Apparence</h3>
+      <p className="muted">Sur cet appareil uniquement.</p>
+      <div className="row wrap" role="radiogroup" aria-label="Thème">
+        {([["dark", "Dark", "Mat, circuit hextech"], ["bright", "Bright", "Hextech brillant"]] as const).map(([id, label, hint]) => (
+          <button key={id} role="radio" aria-checked={theme === id} className={`chip-btn theme-opt ${theme === id ? "on" : ""}`} onClick={() => setTheme(id)}>
+            <b>{label}</b> <small className="muted">{hint}</small>
+          </button>
+        ))}
+      </div>
+    </Holo>
+  );
 }
 
 function Title({ icon, children }: { icon: IconName; children: React.ReactNode }) {
@@ -1126,6 +1147,7 @@ function Admin({ state, send, busy, setMsg }: Ctx) {
     <>
       <Title icon="settings">Réglages</Title>
       <div className="stack admin-grid">
+        <ThemePicker />
         {!c.persistent && (
           <div className="err">
             Pas de base de données branchée : les données ne sont pas sauvegardées durablement. Sur Vercel, crée une base « Neon » gratuite dans Storage et connecte-la (voir le README).

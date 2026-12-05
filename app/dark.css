@@ -1,0 +1,146 @@
+/* =================================================================
+   DARK THEME — "mat circuit" (design system Villa LoL).
+   Solid matte surfaces, pale brass titles, dusty teal accent, no glow,
+   no glass, no scanlines. The background is the hextech circuit
+   (CircuitBackground) lit in the group's mood colour.
+   Bright theme = everything in globals.css, untouched.
+   ================================================================= */
+@property --m { syntax: "<color>"; inherits: true; initial-value: #8fa3a6; }
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #171b1f;
+  --deep: #242b31;
+  --glass: #1d2328;
+  --sunken: #161b1f;
+  --line: rgba(255, 255, 255, 0.07);
+  --line-strong: rgba(255, 255, 255, 0.14);
+  --cyan: #8dbcc1;
+  --cyan-dim: #5f8a8f;
+  --zaun: #9b86b8;
+  --chem: #9cc79a;
+  --gold: #e4d4a8;
+  --gold-hi: #f0e5c3;
+  --text: #e4e6e3;
+  --muted: #9aa1a5;
+  --win: #86c3a2;
+  --lose: #c98a84;
+  --done: #3e5a5e;
+  --on-accent: #15191c;
+  /* tinted alphas used across globals.css */
+  --cyan-rgb: 141 188 193;
+  --gold-rgb: 228 212 168;
+  --zaun-rgb: 155 134 184;
+  --ink-rgb: 22 27 31;
+  --deep-rgb: 36 43 49;
+}
+html[data-theme="dark"] body { background: var(--bg); }
+html[data-theme="dark"] body::after { display: none; }
+html[data-theme="dark"] canvas.client-bg { display: none; }
+
+/* ---------- circuit background ---------- */
+.circuit-bg { position: fixed; inset: 0; width: 100vw; height: 100dvh; z-index: 0; pointer-events: none; overflow: hidden; --m: #8fa3a6; transition: --m 1.2s ease; }
+.circuit-bg svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.circuit-bg .mc { stroke: var(--m); }
+.circuit-bg.mood-streak { --m: #c8b07a; }
+.circuit-bg.mood-lose { --m: #b0706a; }
+.circuit-bg.mood-sync { --m: #82b1b8; }
+
+/* ---------- surfaces: solid, no glass, no holo sheen ---------- */
+html[data-theme="dark"] .holo {
+  background: var(--glass); border: 1px solid var(--line); border-radius: 12px;
+  box-shadow: 0 10px 20px -14px rgba(0, 0, 0, 0.8); backdrop-filter: none;
+}
+html[data-theme="dark"] .holo::after { display: none; }
+html[data-theme="dark"] .holo::before { display: none; }
+html[data-theme="dark"] .holo.gold { border-color: rgb(228 212 168 / 0.45); box-shadow: 0 10px 20px -14px rgba(0, 0, 0, 0.8); }
+html[data-theme="dark"] .holo.tilt { transform: none !important; }
+
+/* ---------- header & titles ---------- */
+html[data-theme="dark"] header.top { background: linear-gradient(var(--bg) 70%, transparent); }
+html[data-theme="dark"] h2 .t-ico,
+html[data-theme="dark"] .page-title .t-ico { background: var(--deep); color: var(--cyan); filter: none; }
+html[data-theme="dark"] h2::after { height: 1px; opacity: 0.35; background: linear-gradient(90deg, var(--gold), transparent); }
+html[data-theme="dark"] .view .scan { display: none; }
+
+/* ---------- buttons, chips, fields ---------- */
+html[data-theme="dark"] .btn { background: var(--gold); color: var(--on-accent); box-shadow: none; clip-path: none; border-radius: 10px; }
+html[data-theme="dark"] .btn.gold { background: var(--gold-hi); box-shadow: none; }
+html[data-theme="dark"] .btn.ghost { background: transparent; color: var(--cyan); box-shadow: 0 0 0 1px var(--line-strong) inset; }
+html[data-theme="dark"] .ripple { background: radial-gradient(circle, rgba(255, 255, 255, 0.25), transparent 70%); }
+html[data-theme="dark"] .chip-btn { background: var(--sunken); border-color: var(--line-strong); border-radius: 10px; }
+html[data-theme="dark"] .chip-btn.on { background: rgb(228 212 168 / 0.1); border-color: var(--gold); box-shadow: none; }
+html[data-theme="dark"] .chip { background: var(--sunken); border-color: var(--line); }
+html[data-theme="dark"] input.field, html[data-theme="dark"] select.field { background: var(--sunken); border-color: var(--line-strong); border-radius: 10px; }
+html[data-theme="dark"] input.field:focus, html[data-theme="dark"] select.field:focus { border-color: var(--cyan); box-shadow: none; }
+html[data-theme="dark"] .hx-select { background: var(--sunken); border-color: var(--line-strong); clip-path: none; border-radius: 10px; }
+html[data-theme="dark"] .hx-select:focus-visible, html[data-theme="dark"] .hx-select.open { box-shadow: 0 0 0 1px var(--cyan) inset; }
+html[data-theme="dark"] .hx-select.me { background: var(--sunken); border-color: var(--gold); border-radius: 999px; backdrop-filter: none; }
+html[data-theme="dark"] .hx-select.me.open { box-shadow: none; }
+html[data-theme="dark"] .hx-pop { background: var(--glass); border-color: var(--line-strong); backdrop-filter: none; box-shadow: 0 24px 50px -20px #000; border-radius: 10px; }
+html[data-theme="dark"] .hx-pop::before { display: none; }
+html[data-theme="dark"] .hx-sheet { backdrop-filter: none; }
+html[data-theme="dark"] .toast { backdrop-filter: none; }
+
+/* ---------- podium & ranking ---------- */
+html[data-theme="dark"] .hexnum { background: var(--deep); color: var(--text); }
+html[data-theme="dark"] .lb-row { border-bottom-color: var(--line); }
+html[data-theme="dark"] .lb-row .hexnum { background: var(--deep); }
+html[data-theme="dark"] .pod .score { color: var(--cyan); text-shadow: none; }
+html[data-theme="dark"] .pod.first .score { color: var(--gold-hi); text-shadow: none; }
+html[data-theme="dark"] .orb-rings .r1 { stroke: var(--line-strong); filter: none; }
+html[data-theme="dark"] .orb-rings .r2 { stroke: rgb(228 212 168 / 0.35); }
+html[data-theme="dark"] .pod.first .orb-rings .r1 { stroke: var(--gold); filter: none; }
+html[data-theme="dark"] .orb-img { box-shadow: 0 0 0 2px var(--line-strong); }
+html[data-theme="dark"] .pod.first .orb-img { box-shadow: 0 0 0 2px var(--gold); }
+html[data-theme="dark"] .orb-rank { background: var(--deep); color: var(--text); }
+html[data-theme="dark"] .pod.first .orb-rank { background: var(--gold); color: var(--on-accent); }
+html[data-theme="dark"] .energy path { stroke: var(--line-strong); filter: none; }
+html[data-theme="dark"] .champ-name.lock { text-shadow: none; }
+html[data-theme="dark"] .chest-portrait { box-shadow: 0 0 0 2px var(--gold); }
+html[data-theme="dark"] .dial-arc.a1 { stroke: var(--cyan-dim); }
+
+/* ---------- progress & bingo ---------- */
+html[data-theme="dark"] .bar { background: var(--sunken); border-color: var(--line); }
+html[data-theme="dark"] .bar > div { background: var(--cyan); box-shadow: none; }
+html[data-theme="dark"] .bar > div::after { display: none; }
+html[data-theme="dark"] .cell { background: var(--deep); color: var(--muted); }
+html[data-theme="dark"] .cell.done { background: var(--done); color: var(--text); }
+html[data-theme="dark"] .cell.done::before { display: none; }
+
+/* ---------- navigation ---------- */
+html[data-theme="dark"] nav.tabs { background: var(--sunken); backdrop-filter: none; border-color: var(--line); box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.8); border-radius: 16px; }
+html[data-theme="dark"] nav.tabs::before { display: none; }
+html[data-theme="dark"] nav.tabs button.active { color: var(--cyan); text-shadow: none; }
+html[data-theme="dark"] nav.tabs button.active svg { filter: none; }
+html[data-theme="dark"] nav.tabs button.active::before { box-shadow: none; }
+html[data-theme="dark"] .halo { display: none; }
+@media (min-width: 1024px) {
+  html[data-theme="dark"] nav.tabs { background: var(--sunken); border-radius: 12px; }
+  html[data-theme="dark"] nav.tabs button.active { background: var(--deep); color: var(--text); }
+  html[data-theme="dark"] nav.tabs button:hover { background: rgba(255, 255, 255, 0.03); }
+  html[data-theme="dark"] .nav-ico { background: transparent; }
+  html[data-theme="dark"] nav.tabs button.active .nav-ico { background: var(--glass); color: var(--cyan); }
+  html[data-theme="dark"] .side-brand, html[data-theme="dark"] .side-foot { border-color: var(--line); }
+  html[data-theme="dark"] .side-brand .mood-line.streak { color: #c8b07a; }
+  html[data-theme="dark"] .side-brand .mood-line.lose { color: #b0706a; }
+  html[data-theme="dark"] .side-brand .mood-line.sync { color: #82b1b8; }
+}
+
+/* ---------- overlays ---------- */
+html[data-theme="dark"] .loader { background: var(--bg); }
+html[data-theme="dark"] .loader-wave path { filter: none; }
+html[data-theme="dark"] .reveal { background: rgb(18 22 25 / 0.97); }
+html[data-theme="dark"] .reveal .verdict.v { text-shadow: none; }
+html[data-theme="dark"] .reveal .verdict.d { color: var(--lose); text-shadow: none; }
+html[data-theme="dark"] .err { color: #f0d6d3; background: rgb(201 138 132 / 0.12); }
+html[data-theme="dark"] .ok { background: rgb(134 195 162 / 0.12); }
+html[data-theme="dark"] .legal { color: #6b7276; }
+
+/* ---------- appearance picker (Réglages) ---------- */
+.theme-opt { display: grid; justify-items: start; gap: 2px; text-align: left; flex: 1; min-width: 140px; }
+.theme-opt small { font-weight: 500; }
+
+@media (prefers-reduced-motion: reduce) {
+  .circuit-bg { transition: none; }
+}
