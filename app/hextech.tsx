@@ -40,10 +40,12 @@ const RUNES: number[][][] = [
 
 export type CoreMode = "idle" | "charge" | "burst";
 /** Colour of the crystal's light: cyan (default), gold (winning streak) or red (losing streak). */
-export type CoreTone = "cyan" | "gold" | "red";
+export type CoreTone = "cyan" | "gold" | "red" | "teal";
 const TONES: Record<CoreTone, { glow: string; glowHot: string; mid: string; face: [number, number, number, number, number, number]; rune: string; runeGlow: string; arc: string }> = {
   cyan: { glow: "79,240,255", glowHot: "180,250,255", mid: "40,140,255", face: [10, 30, 40, 70, 90, 90], rune: "150,245,255", runeGlow: "#4ff0ff", arc: "220,252,255" },
   gold: { glow: "255,205,110", glowHot: "255,240,190", mid: "255,150,40", face: [70, 60, 45, 60, 10, 30], rune: "255,236,170", runeGlow: "#ffd36e", arc: "255,246,214" },
+  // Matte teal: the dark theme's resting colour (design system, CrystalLogo).
+  teal: { glow: "141,188,193", glowHot: "205,228,230", mid: "70,122,132", face: [30, 50, 50, 70, 55, 70], rune: "185,216,219", runeGlow: "#8dbcc1", arc: "225,240,241" },
   red: { glow: "255,70,90", glowHot: "255,170,170", mid: "150,20,60", face: [60, 70, 8, 20, 20, 30], rune: "255,150,160", runeGlow: "#ff4d5e", arc: "255,210,215" },
 };
 
@@ -59,19 +61,21 @@ const nums = (s: string) => s.split(",").map(Number);
 const hexNums = (h: string) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16));
 type ToneNums = { glow: number[]; glowHot: number[]; mid: number[]; face: number[]; rune: number[]; runeGlow: number[]; arc: number[] };
 const toNums = (t: (typeof TONES)[CoreTone]): ToneNums => ({ glow: nums(t.glow), glowHot: nums(t.glowHot), mid: nums(t.mid), face: [...t.face], rune: nums(t.rune), runeGlow: hexNums(t.runeGlow), arc: nums(t.arc) });
-const TONE_NUMS = { cyan: toNums(TONES.cyan), gold: toNums(TONES.gold), red: toNums(TONES.red) };
+const TONE_NUMS = { cyan: toNums(TONES.cyan), gold: toNums(TONES.gold), red: toNums(TONES.red), teal: toNums(TONES.teal) };
 const str = (a: number[]) => a.map((v) => Math.round(v)).join(",");
 
-export function HexCore({ size = 140, mode = "idle", className, tone = "cyan", energy = 1, mood }: {
+export function HexCore({ size = 140, mode = "idle", className, tone = "cyan", energy = 1, mood, dark }: {
   size?: number; mode?: CoreMode; className?: string;
   tone?: CoreTone;
   /** Spin and arc rate multiplier (0.4 = sluggish, 3 = frantic). */
   energy?: number;
   /** When set, the crystal shows this mood (colour, pace and its own effects) and glides from one mood to the next. */
   mood?: CoreMood;
+  /** Dark theme: the calm mood rests in matte teal instead of cyan; streak, lose and sync keep their colours. */
+  dark?: boolean;
 }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  const look = mood ? MOOD_LOOK[mood] : undefined;
+  const look = mood ? (dark && mood === "calm" ? { ...MOOD_LOOK.calm, tone: "teal" as CoreTone } : MOOD_LOOK[mood]) : undefined;
   const modeRef = useRef<CoreMode>(mode);
   modeRef.current = mode === "idle" && look ? look.mode : mode;
   const toneRef = useRef(tone);
