@@ -133,14 +133,19 @@ export function idLists(data: unknown, field: string): { ids: number[]; play: nu
     const arr = Array.isArray(v) ? v : v ? [v] : [];
     return arr.map((x: any) => ({ ids: (x.ids ?? []).map(Number), play: Number(x.play ?? 0) })).filter((x) => x.ids.length);
   }
-  // Compact text answers: take the section after the field name, up to the next *_items field.
+  // OP.GG's compact text: "class CoreItems: ids,play,pick_rate" then "CoreItems([3118,4645,3157],29211,0.13)".
   const text = String(data);
-  const at = text.indexOf(field);
-  if (at < 0) return [];
-  const rest = text.slice(at + field.length);
-  const end = rest.search(/[a-z]+_items/);
-  const part = end >= 0 ? rest.slice(0, end) : rest;
-  return [...part.matchAll(/\[([\d,\s]+)\]/g)].map((m) => ({ ids: m[1].split(",").map((x) => Number(x.trim())).filter(Boolean), play: 0 })).filter((x) => x.ids.length);
+  const cls = field.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join("");
+  const header = text.match(new RegExp(`class ${cls}:\\s*([\\w,\\s]+?)\\n`));
+  const fields = header ? header[1].split(",").map((x) => x.trim()) : ["ids", "play", "pick_rate"];
+  const out: { ids: number[]; play: number }[] = [];
+  for (const m of text.matchAll(new RegExp(`${cls}\\(([^()]*)\\)`, "g"))) {
+    const args = [...m[1].matchAll(/\[[^\]]*\]|[^,]+/g)].map((x) => x[0].trim());
+    const ids = (args[fields.indexOf("ids")] ?? "").match(/\d+/g)?.map(Number) ?? [];
+    const play = Number(args[fields.indexOf("play")] ?? 0) || 0;
+    if (ids.length) out.push({ ids, play });
+  }
+  return out;
 }
 
 async function fromOpgg(champ: string, champName: string, legendary: Set<number>): Promise<Build[]> {
@@ -246,7 +251,8 @@ export async function getBuilds(champ: string): Promise<ChampBuilds> {
     builds = fallbackBuilds(info?.id ?? champ, info?.tags ?? [], items);
   }
   const out: ChampBuilds = { champ: info?.id ?? champ, version, source, builds };
-  if (builds.length) await kvSet(key, out).catch(() => undefined);
+  // Only real stats are cached: a fallback is retried next time.
+  if (source === "opgg" && builds.length) await kvSet(key, out).catch(() => undefined);
   return out;
 }
 
