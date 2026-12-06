@@ -251,7 +251,8 @@ export async function getBuilds(champ: string): Promise<ChampBuilds> {
     builds = fallbackBuilds(info?.id ?? champ, info?.tags ?? [], items);
   }
   const out: ChampBuilds = { champ: info?.id ?? champ, version, source, builds };
-  if (builds.length) await kvSet(key, out).catch(() => undefined);
+  // Only real stats are cached: a fallback is retried next time.
+  if (source === "opgg" && builds.length) await kvSet(key, out).catch(() => undefined);
   return out;
 }
 
