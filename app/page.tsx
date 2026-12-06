@@ -1089,7 +1089,11 @@ function Defis(ctx: Ctx) {
 /* Collection                                                        */
 /* ---------------------------------------------------------------- */
 
-type Build = { id: string; items: number[] };
+type RunePage = {
+  id: string; play: number; primaryStyle: number; primaryName?: string; primary: number[]; primaryNames?: string[];
+  secondaryStyle: number; secondaryName?: string; secondary: number[]; secondaryNames?: string[]; shards: number[]; shardNames?: string[];
+};
+type Build = { id: string; items: number[]; play?: number; runes?: RunePage };
 const itemIcon = (v: string, id: number) => `${DD}/${v}/img/item/${id}.png`;
 const ROLE_IDS = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"];
 
@@ -1106,27 +1110,31 @@ function useBuilds(champ?: string) {
 }
 
 function BuildRow({ state, build, label }: { state: PublicState; build: Build; label?: string }) {
+  const runes = useRunes(state.ddVersion);
+  const ks = build.runes?.primary[0];
   return (
     <span className="build-row" title={label}>
+      {ks != null && runes[ks] && <img className="ks" src={runes[ks].icon} alt={runes[ks].name} title={runes[ks].name} width={26} height={26} />}
       {build.items.map((id) => <img key={id} src={itemIcon(state.ddVersion, id)} alt="" width={26} height={26} />)}
     </span>
   );
 }
 
-/** Pick one of a champion's top builds. */
+/** Pick one of a champion's builds (items + runes), in a dropdown. */
 function BuildChoice({ state, champ, value, onChange, exclude = [] }: { state: PublicState; champ?: string; value: string; onChange: (v: string) => void; exclude?: string[] }) {
   const b = useBuilds(champ);
+  const names = useItemNames(state.ddVersion);
+  const runes = useRunes(state.ddVersion);
   if (!champ) return null;
   if (!b) return <p className="muted">Chargement des stuffs…</p>;
   const list = b.builds.filter((x) => !exclude.includes(x.id));
-  if (!list.length) return <p className="muted">Aucun autre stuff à débloquer sur ce champion.</p>;
+  if (!list.length) return <p className="muted">Aucun stuff pour ce champion.</p>;
+  const sel = list.find((x) => x.id === value);
   return (
-    <div className="build-choice" role="radiogroup" aria-label="Stuff">
-      {list.map((x, i) => (
-        <button key={x.id} role="radio" aria-checked={value === x.id} className={`chip-btn ${value === x.id ? "on" : ""}`} onClick={() => onChange(value === x.id ? "" : x.id)}>
-          <small className="muted">#{i + 1}</small><BuildRow state={state} build={x} />
-        </button>
-      ))}
+    <div className="stack">
+      <HexSelect label="Stuff (facultatif)" placeholder="Stuff libre" value={value} onChange={onChange} searchable={list.length > 8}
+        options={[{ value: "", label: "Stuff libre" }, ...list.map((x, i) => buildOption(state, x, i, names, runes))]} />
+      {sel && <BuildRow state={state} build={sel} />}
       {b.source === "ddragon" && <small className="muted">Stuffs types (site de stats injoignable pour l'instant).</small>}
     </div>
   );
@@ -1190,12 +1198,83 @@ function useItemNames(version: string) {
   return names;
 }
 
+type RuneInfo = { name: string; icon: string };
+let runeData: Promise<Record<number, RuneInfo>> | undefined;
+/** Rune and rune-tree names and icons, in French, from Data Dragon (loaded once). */
+function useRunes(version: string) {
+  const [runes, setRunes] = useState<Record<number, RuneInfo>>({});
+  useEffect(() => {
+    runeData ??= fetch(`${DD}/${version}/data/fr_FR/runesReforged.json`).then((r) => r.json()).then((styles: any[]) => {
+      const out: Record<number, RuneInfo> = {};
+      for (const st of styles) {
+        out[st.id] = { name: st.name, icon: `${DD}/img/${st.icon}` };
+        for (const slot of st.slots ?? []) for (const r of slot.runes ?? []) out[r.id] = { name: r.name, icon: `${DD}/img/${r.icon}` };
+      }
+      return out;
+    }).catch(() => ({}));
+    let live = true;
+    runeData.then((r) => live && setRunes(r));
+    return () => { live = false; };
+  }, [version]);
+  return runes;
+}
+
+/** Stat shards have no icon in Data Dragon: their French names. */
+const SHARDS: Record<number, string> = {
+  5008: "Force adaptative", 5005: "Vitesse d'attaque", 5007: "Accélération de compétence", 5001: "PV croissants",
+  5002: "Armure", 5003: "Résistance magique", 5010: "Vitesse de déplacement", 5011: "PV", 5013: "Ténacité",
+};
+
+/** Dropdown entry for a build: keystone + item names. */
+function buildOption(state: PublicState, b: Build, i: number, names: Record<string, string>, runes: Record<number, RuneInfo>) {
+  const ks = b.runes?.primary[0];
+  const ksName = ks != null ? runes[ks]?.name ?? b.runes?.primaryNames?.[0] : undefined;
+  return {
+    value: b.id,
+    label: `Stuff ${i + 1}${ksName ? ` · ${ksName}` : ""}`,
+    hint: b.items.map((id) => names[id] ?? `Objet ${id}`).join(" / ") + (b.play ? ` · ${b.play.toLocaleString("fr-FR")} parties` : ""),
+    img: ks != null && runes[ks] ? runes[ks].icon : itemIcon(state.ddVersion, b.items[0]),
+  };
+}
+
+/** A rune page: both trees with their runes, then the stat shards. */
+function RunesDetail({ page, runes }: { page: RunePage; runes: Record<number, RuneInfo> }) {
+  const tree = (style: number, styleName: string | undefined, ids: number[], idNames: string[] | undefined, main: boolean) => (
+    <div className="rune-tree">
+      <span className="rune-style">
+        {runes[style] && <img src={runes[style].icon} alt="" width={20} height={20} />}
+        <b>{runes[style]?.name ?? styleName ?? "Runes"}</b>
+      </span>
+      <div className="rune-list">
+        {ids.map((id, i) => (
+          <span key={id} className={`rune ${main && i === 0 ? "keystone" : ""}`}>
+            {runes[id] ? <img src={runes[id].icon} alt="" width={main && i === 0 ? 44 : 30} height={main && i === 0 ? 44 : 30} /> : <span className="rune-ph" />}
+            <small>{runes[id]?.name ?? idNames?.[i] ?? `Rune ${id}`}</small>
+          </span>
+        ))}
+      </div>
+    </div>
+  );
+  return (
+    <div className="runes-detail">
+      {tree(page.primaryStyle, page.primaryName, page.primary, page.primaryNames, true)}
+      {tree(page.secondaryStyle, page.secondaryName, page.secondary, page.secondaryNames, false)}
+      {page.shards.length > 0 && (
+        <div className="shards">{page.shards.map((id, i) => <span key={i} className="chip">{SHARDS[id] ?? page.shardNames?.[i] ?? `Fragment ${id}`}</span>)}</div>
+      )}
+    </div>
+  );
+}
+
 /** Champion sheet: art, champion level, stats, unlocked builds in detail, builds left to unlock. */
 function ChampSheet({ state, card, mine, plans, send, busy, onClose }: { state: PublicState; card: CardT; mine: boolean; plans: number; send: Send; busy: boolean; onClose: () => void }) {
   const names = useItemNames(state.ddVersion);
+  const runes = useRunes(state.ddVersion);
   const top = useBuilds(card.champ);
   const lv = card.level;
   const locked = (top?.builds ?? []).filter((b) => !card.builds.some((x) => x.id === b.id));
+  const [selId, setSel] = useState(card.builds[0]?.id ?? "");
+  const sel = card.builds.find((b) => b.id === selId) ?? card.builds[0];
   useEffect(() => {
     const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", key);
@@ -1238,23 +1317,34 @@ function ChampSheet({ state, card, mine, plans, send, busy, onClose }: { state: 
             <span><b>{card.builds.length}</b><small>Stuffs</small></span>
           </div>
 
-          <h4>Stuffs débloqués</h4>
-          {card.builds.length ? card.builds.map((b) => <BuildDetail key={b.id} b={b} />)
-            : <p className="muted">{card.pendingBuilds ? "Ton stuff sera tiré à la prochaine Synchro." : "Aucun stuff pour l'instant."}</p>}
-          <p className="muted small-note">Finir la partie avec les 3 objets d'un de ces stuffs (2 si elle dure moins de 25 min) rapporte +{state.rules.xp.build} XP.</p>
+          <h4>Runes et stuffs débloqués ({card.builds.length})</h4>
+          {card.builds.length ? (
+            <>
+              <HexSelect label="Stuff débloqué" value={sel?.id ?? ""} onChange={setSel}
+                options={card.builds.map((b, i) => buildOption(state, b, i, names, runes))} />
+              {sel && (
+                <div className="build-full">
+                  <BuildDetail b={sel} />
+                  {sel.runes ? <RunesDetail page={sel.runes} runes={runes} /> : <p className="muted small-note">Pas de runes avec ce stuff (débloqué avant l'ajout des runes) : runes libres.</p>}
+                </div>
+              )}
+            </>
+          ) : <p className="muted">{card.pendingBuilds ? "Ton stuff sera tiré à la prochaine Synchro." : "Aucun stuff pour l'instant."}</p>}
+          <p className="muted small-note">Finir la partie avec les 3 objets d'un de ces stuffs (2 si elle dure moins de 25 min) et sa rune principale rapporte +{state.rules.xp.build} XP.</p>
 
-          {locked.length > 0 && (
+          {top && (
             <>
               <h4>À débloquer</h4>
-              {locked.map((b) => (
-                <div key={b.id} className="locked-row">
-                  <BuildDetail b={b} lockedRow />
-                  {mine && plans > 0 && (
-                    <button className="btn small" disabled={busy} onClick={() => send("useBuildPlan", { champ: card.champ, build: b.id })}>Débloquer (1 plan)</button>
-                  )}
-                </div>
-              ))}
-              {mine && !plans && <p className="muted small-note">Monte de niveau pour gagner des plans de stuff, ou recapture ce champion.</p>}
+              <p className="muted small-note" style={{ marginTop: 0 }}>
+                {locked.length
+                  ? `${locked.length} stuff${locked.length > 1 ? "s" : ""} (objets + runes) joué${locked.length > 1 ? "s" : ""} au moins 10 fois ce patch, tiré${locked.length > 1 ? "s" : ""} au hasard à chaque capture ou plan.`
+                  : "Tous les stuffs joués au moins 10 fois ce patch sont débloqués."}
+                {top.source === "ddragon" && " Stuffs types pour l'instant : le site de stats ne répond pas."}
+              </p>
+              {mine && plans > 0 && locked.length > 0 && (
+                <button className="btn small" disabled={busy} onClick={() => send("useBuildPlan", { champ: card.champ })}>Débloquer un stuff au hasard (1 plan)</button>
+              )}
+              {mine && !plans && locked.length > 0 && <p className="muted small-note">Monte de niveau pour gagner des plans de stuff, ou recapture ce champion.</p>}
             </>
           )}
           {!top && <p className="muted">Chargement des stuffs les plus joués…</p>}

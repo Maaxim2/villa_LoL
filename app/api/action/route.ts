@@ -236,17 +236,17 @@ export async function POST(req: NextRequest) {
         break;
       }
       case "useBuildPlan": {
-        // Level reward: unlock a build of your choice on one of your champions.
+        // Level reward: unlock a random build (items + runes) on the champion of your choice.
         const p = needMe();
         const c = collectionOf(p);
         if (!c.tokens.build) return fail("Tu n'as pas de plan de stuff : monte de niveau pour en gagner");
         const card = cardOf(p, String(body.champ ?? ""));
         if (!card) return fail("Ce champion n'est pas dans ta collection");
         const { builds } = await getBuilds(card.champ);
-        const b = builds.find((x) => x.id === body.build);
-        if (!b) return fail("Stuff inconnu");
-        if (card.builds.some((x) => x.id === b.id)) return fail("Tu as déjà ce stuff");
-        card.builds.push({ id: b.id, items: b.items });
+        const free = builds.filter((x) => !card.builds.some((y) => y.id === x.id));
+        if (!free.length) return fail("Tu as déjà tous les stuffs de ce champion");
+        const b = pick(free);
+        card.builds.push({ id: b.id, items: b.items, ...(b.runes ? { runes: b.runes } : {}) });
         c.tokens.build--;
         break;
       }
@@ -271,7 +271,7 @@ export async function POST(req: NextRequest) {
           if (!champ) return fail("Choisis un champion pour imposer un stuff");
           build = (await getBuilds(champ)).builds.find((x) => x.id === body.build);
           if (!build) return fail("Stuff inconnu");
-          build = { id: build.id, items: build.items };
+          build = { id: build.id, items: build.items, ...(build.runes ? { runes: build.runes } : {}) };
         }
         if (!champ && !role) return fail("Impose au moins un champion ou un rôle");
         state.imposed = [...(state.imposed ?? []).filter((x) => !(x.target === target && x.reason === (type === "mvpOrder" ? "mvp" : "token"))),

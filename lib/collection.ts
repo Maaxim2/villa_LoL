@@ -249,7 +249,7 @@ export function applyCollection(
     // Build of the card respected at the end of the game.
     const card = cardOf(pl, p.champion);
     const items = p.items ?? [];
-    const okBuild = card?.builds.find((b) => b.items.filter((x) => items.includes(x)).length >= (m.duration < 25 * 60 ? 2 : 3));
+    const okBuild = card?.builds.find((b) => buildRespected(b, items, m.duration, p.keystone));
     if (okBuild) {
       xp += XP.build;
       notes.push(`🛠️ ${pl.gameName} a respecté le stuff de sa carte ${card!.champ} (+${XP.build} XP)`);
@@ -312,7 +312,7 @@ export function applyCollection(
       const checks = [
         x.champ ? same(p.champion, x.champ) : true,
         x.role ? p.position === x.role : true,
-        x.build ? x.build.items.filter((i) => (p.items ?? []).includes(i)).length >= (m.duration < 25 * 60 ? 2 : 3) : true,
+        x.build ? buildRespected(x.build, p.items ?? [], m.duration, p.keystone) : true,
       ];
       const who = byPuuid.get(x.target)?.gameName ?? "?";
       notes.push(`📜 ${who} ${checks.every(Boolean) ? "a respecté" : "n'a pas respecté"} ce qu'on lui a imposé`);
@@ -320,4 +320,14 @@ export function applyCollection(
     });
     if (!state.imposed.length) state.imposed = undefined;
   }
+}
+
+/**
+ * A build is respected when its core items are in the final inventory (2 of 3 for games under
+ * 25 min) and, when it has runes and the game tells the keystone, that keystone was taken.
+ */
+export function buildRespected(build: { items: number[]; runes?: { primary: number[] } }, finalItems: number[], durationSec: number, keystone?: number) {
+  const have = build.items.filter((x) => finalItems.includes(x)).length;
+  const runesOk = !build.runes?.primary.length || keystone == null || build.runes.primary[0] === keystone;
+  return have >= (durationSec < 25 * 60 ? 2 : 3) && runesOk;
 }

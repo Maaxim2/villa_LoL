@@ -558,7 +558,7 @@ body { background: var(--bg); }
 @media (min-width: 1024px) { .hx-select.me { max-width: 260px; padding: 10px 16px; } }
 
 .hx-pop {
-  position: fixed; z-index: 80; overflow-y: auto; overscroll-behavior: contain; padding: 6px;
+  position: fixed; z-index: 100; overflow-y: auto; overscroll-behavior: contain; padding: 6px;
   background: linear-gradient(180deg, rgb(var(--cyan-rgb, 79 240 255) / 0.10), rgb(var(--ink-rgb, 4 14 22) / 0.96) 30%), rgb(var(--ink-rgb, 4 12 20) / 0.97);
   border: 1px solid rgb(var(--cyan-rgb, 79 240 255) / 0.45); border-radius: 4px; backdrop-filter: blur(14px);
   box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 0 30px -6px rgb(var(--cyan-rgb, 79 240 255) / 0.55), 0 24px 50px -20px #000;
@@ -850,3 +850,17 @@ html[data-theme="dark"] .card-tile:hover, html[data-theme="dark"] .card-tile:foc
 .loan-av { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--sunken, #111); object-fit: cover; }
 .loan-arrow { color: var(--muted); }
 .loan-initial { display: grid; place-items: center; font-family: var(--f-title); color: var(--gold-hi); }
+.build-row .ks { border-radius: 50%; background: rgb(0 0 0 / .5); }
+.build-full { display: grid; gap: 10px; margin-top: 10px; }
+.runes-detail { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 10px; border-radius: 10px; background: var(--glass); border: 1px solid var(--line); }
+.rune-tree { display: grid; gap: 8px; align-content: start; }
+.rune-style { display: flex; align-items: center; gap: 6px; font-size: 13px; }
+.rune-style b { font-family: var(--f-title); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--gold); }
+.rune-list { display: grid; gap: 6px; }
+.rune { display: flex; align-items: center; gap: 8px; font-size: 12px; line-height: 1.2; }
+.rune img { border-radius: 50%; background: rgb(0 0 0 / .45); flex: none; }
+.rune.keystone small { font-weight: 700; color: var(--gold-hi); font-size: 13px; }
+.rune-ph { width: 30px; height: 30px; border-radius: 50%; border: 1px dashed var(--line-strong); flex: none; }
+.shards { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
+.shards .chip { font-size: 11px; }
+@media (max-width: 420px) { .runes-detail { grid-template-columns: 1fr; } }

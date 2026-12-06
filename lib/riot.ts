@@ -80,6 +80,7 @@ export function summarize(raw: any): MatchSummary {
       killParticipation: p.challenges?.killParticipation ?? 0,
       position: p.teamPosition ?? "",
       items: [p.item0, p.item1, p.item2, p.item3, p.item4, p.item5, p.item6].filter((x: unknown) => typeof x === "number" && x > 0),
+      keystone: p.perks?.styles?.[0]?.selections?.[0]?.perk ?? undefined,
     })),
     teams: info.teams.map((t: any) => ({
       teamId: t.teamId,

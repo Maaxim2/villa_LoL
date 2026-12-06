@@ -33,6 +33,8 @@ export interface PartSummary {
   position: string;
   /** Final inventory (item ids). */
   items?: number[];
+  /** Keystone rune taken (perks.styles[0].selections[0].perk). */
+  keystone?: number;
 }
 
 export interface MatchSummary {
@@ -87,6 +89,8 @@ export interface Player {
 export interface CardBuild {
   id: string;
   items: number[];
+  /** Rune page unlocked with the items (OP.GG ids and French names). */
+  runes?: import("./builds").RunePage;
 }
 
 /** A champion card: owning it lets you play the champion and progress. */
