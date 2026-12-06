@@ -8,7 +8,17 @@
   body { background: transparent; overflow: hidden; user-select: none; }
   .panel { margin: 4px; background: rgba(23,27,31,.88); border: 1px solid var(--line-strong); border-radius: 12px; padding: 12px 14px; }
   .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-  .head .t { font-size: 12px; }
+  .head { cursor: grab; margin: -6px -8px; padding: 6px 8px; border-radius: 8px; }
+  .head:hover { background: rgba(255,255,255,.04); }
+  .head.dragging { cursor: grabbing; }
+  .head .t { font-size: 12px; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .grip { color: var(--muted); font-size: 11px; letter-spacing: -2px; }
+  .count { font-family: var(--f-title); font-size: 11px; color: var(--win); display: none; }
+  .mini { width: 22px; height: 22px; display: grid; place-items: center; border-radius: 6px; border: 1px solid var(--line-strong); background: var(--card); color: var(--text); font: 600 14px/1 var(--f-text); cursor: pointer; padding: 0; }
+  .mini:hover { border-color: var(--gold); color: var(--gold-hi); }
+  .collapsed .panel { padding: 8px 12px; }
+  .collapsed .body { display: none; }
+  .collapsed .count { display: inline; }
   .clock { font-family: var(--f-title); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
   .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 8px; }
   .stat { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 5px 6px; text-align: center; }
@@ -24,9 +34,6 @@
   li.done .lbl { color: var(--win); }
   li .d { font-size: 11px; color: var(--muted); }
   .foot { margin-top: 8px; font-size: 10.5px; color: var(--muted); }
-  .toast { position: fixed; left: 8px; right: 8px; bottom: 8px; padding: 10px 12px; border-radius: 10px; background: #1f2a27; border: 1px solid var(--win); color: var(--text); font-size: 13px; opacity: 0; transform: translateY(10px); transition: .3s; }
-  .toast.on { opacity: 1; transform: none; }
-  .toast b { display: block; font-family: var(--f-title); font-size: 11px; letter-spacing: .08em; color: var(--win); text-transform: uppercase; margin-bottom: 2px; }
   .coll { margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-size: 12px; display: grid; gap: 6px; }
   .coll.off { border-color: var(--lose); color: var(--lose); }
   .coll .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
@@ -34,17 +41,18 @@
   .coll .caps img { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--gold); }
   .coll .goal { display: flex; justify-content: space-between; }
   .coll .goal.ok { color: var(--win); }
-  .capture { position: fixed; left: 8px; right: 8px; bottom: 8px; display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 12px; background: #262219; border: 1px solid var(--gold); opacity: 0; transform: translateY(14px) scale(.96); transition: .35s; }
-  .capture.on { opacity: 1; transform: none; }
-  .capture img { width: 56px; height: 56px; border-radius: 50%; border: 2px solid var(--gold-hi); }
-  .capture b { display: block; font-family: var(--f-title); font-size: 12px; letter-spacing: .1em; color: var(--gold-hi); text-transform: uppercase; }
-  .capture span { display: block; font-size: 15px; }
-  .capture small { color: var(--muted); font-size: 11px; }
 </style>
 </head>
 <body>
   <div class="panel" id="panel" hidden>
-    <div class="head"><span class="t" id="title">Défis en cours</span><span class="clock" id="clock"></span></div>
+    <div class="head" id="head" title="Glisse pour déplacer">
+      <span class="grip" aria-hidden="true">⋮⋮</span>
+      <span class="t" id="title">Défis en cours</span>
+      <span class="count" id="count"></span>
+      <span class="clock" id="clock"></span>
+      <button class="mini" id="reduce" title="Réduire (Ctrl+Maj+M)" aria-label="Réduire">–</button>
+    </div>
+    <div class="body" id="body">
     <div class="stats">
       <div class="stat"><b id="kda">0/0/0</b><small>KDA</small></div>
       <div class="stat"><b id="cs">0</b><small>CS/min</small></div>
@@ -53,10 +61,9 @@
     </div>
     <div class="coll" id="coll" hidden></div>
     <ul id="quests"></ul>
-    <div class="foot">◆ validé (provisoire) · ◇ en cours · pointillé : vérifié à la Synchro</div>
+    <div class="foot">◆ validé (provisoire) · ◇ en cours · pointillé : vérifié à la Synchro · glisse le titre pour déplacer</div>
+    </div>
   </div>
-  <div class="toast" id="toast"><b>Défi validé</b><span id="toast-txt"></span></div>
-  <div class="capture" id="capture"><img id="cap-img" alt=""><div><b>Capture !</b><span id="cap-txt"></span><small>Confirmée à la Synchro</small></div></div>
 <script src="overlay.js"></script>
 </body>
 </html>

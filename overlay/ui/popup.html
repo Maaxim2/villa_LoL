@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src https://ddragon.leagueoflegends.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { background: transparent; overflow: hidden; user-select: none; display: grid; place-items: start center; height: 100vh; padding-top: 10px; }
+  .pop { position: relative; width: 400px; display: grid; grid-template-columns: auto 1fr; gap: 14px; align-items: center; padding: 14px 18px 14px 14px;
+    border-radius: 14px; background: rgba(23,27,31,.94); border: 1px solid var(--gold); box-shadow: 0 12px 34px -10px rgba(0,0,0,.8);
+    overflow: hidden; opacity: 0; transform: translateY(-24px) scale(.94); }
+  .pop.on { animation: popin .5s cubic-bezier(.2,1.3,.4,1) forwards; }
+  .pop.off { animation: popout .35s ease-in forwards; }
+  @keyframes popin { from { opacity: 0; transform: translateY(-24px) scale(.94); } to { opacity: 1; transform: none; } }
+  @keyframes popout { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-14px) scale(.97); } }
+  /* A light sweep across the card when it lands. */
+  .pop::after { content: ""; position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(240,229,195,.16) 50%, transparent 65%); transform: translateX(-100%); }
+  .pop.on::after { animation: sweep 1.1s .25s ease-out; }
+  @keyframes sweep { to { transform: translateX(100%); } }
+  .pop.quest { border-color: var(--win); }
+  .art { position: relative; width: 72px; height: 72px; display: grid; place-items: center; }
+  .art img { width: 64px; height: 64px; border-radius: 50%; border: 2px solid var(--gold-hi); }
+  .ring { position: absolute; inset: 0; border-radius: 50%; border: 1.5px dashed var(--gold); animation: spin 6s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .gem { width: 34px; height: 34px; transform: rotate(45deg); border-radius: 4px; background: var(--win); box-shadow: 0 0 0 5px rgba(134,195,162,.18); animation: gem .6s .2s cubic-bezier(.2,1.6,.4,1) both; }
+  @keyframes gem { from { transform: rotate(45deg) scale(0); } }
+  .quest .ring { border-color: var(--win); }
+  .txt b { display: block; font-family: var(--f-title); font-size: 13px; letter-spacing: .12em; text-transform: uppercase; color: var(--gold-hi); }
+  .quest .txt b { color: var(--win); }
+  .txt span { display: block; font-size: 17px; font-weight: 600; margin-top: 2px; line-height: 1.2; }
+  .txt small { display: block; color: var(--muted); font-size: 12px; margin-top: 3px; }
+  @media (prefers-reduced-motion: reduce) { .pop.on, .pop.off, .pop.on::after, .ring, .gem { animation-duration: .01s; } }
+</style>
+</head>
+<body>
+  <div class="pop" id="pop" role="status" aria-live="polite">
+    <div class="art" id="art"></div>
+    <div class="txt"><b id="kicker"></b><span id="main"></span><small id="sub"></small></div>
+  </div>
+<script src="popup.js"></script>
+</body>
+</html>
