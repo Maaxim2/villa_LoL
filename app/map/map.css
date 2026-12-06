@@ -92,3 +92,7 @@
 .vmap-card.egg { border-color: rgba(201, 165, 96, 0.6); }
 .vmap-card.egg b { font-family: Cinzel, serif; letter-spacing: 0.08em; color: #f0e5c3; }
 @media (max-width: 760px) { .vmap-mark.region .tag { font-size: 13px; letter-spacing: 0.16em; } }
+
+.vmap-card .reward { color: #e4d4a8; font-weight: 700; margin-top: 6px; }
+.vmap-legend .eggs-hint { color: #9aa1a5; font-size: 10px; max-width: 220px; }
+@media (max-width: 760px) { .vmap-legend .eggs-hint { display: none; } }

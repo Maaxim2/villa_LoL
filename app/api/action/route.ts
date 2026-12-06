@@ -4,6 +4,7 @@ import { getChampions, ddArgs } from "@/lib/ddragon";
 import { getBuilds } from "@/lib/builds";
 import { cardOf, collectionOf, isPoolPlayer, newCard, themeLoans } from "@/lib/collection";
 import { drawStarters, fillCards } from "@/lib/collection-server";
+import { findEgg } from "@/lib/eggs";
 import { getAccount, RiotError } from "@/lib/riot";
 import { loadState, publicView, riotKey, saveState } from "@/lib/state";
 import { syncAll } from "@/lib/sync";
@@ -317,6 +318,10 @@ export async function POST(req: NextRequest) {
           }
         } else collectionOf(target).cards.push(newCard(champ, "gift", Date.now()));
         await fillCards(state);
+        break;
+      }
+      case "findEgg": {
+        findEgg(needMe(), String(body.egg ?? ""));
         break;
       }
       default:

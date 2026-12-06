@@ -285,7 +285,19 @@ function compile(gl: WebGL2RenderingContext, type: number, src: string) {
 }
 
 /** Paints the terrain at `width` px (height follows the world ratio). Returns undefined without WebGL2. */
+const painted = new Map<string, HTMLCanvasElement>();
+
+/** Paints once per size and light, then reuses the picture (switching tabs costs nothing). */
 export function paintTerrain(width: number, night: boolean): HTMLCanvasElement | undefined {
+  const key = `${Math.round(width)}:${night ? 1 : 0}`;
+  const hit = painted.get(key);
+  if (hit) return hit;
+  const out = paintOnce(width, night);
+  if (out) painted.set(key, out);
+  return out;
+}
+
+function paintOnce(width: number, night: boolean): HTMLCanvasElement | undefined {
   const t = buildTerrain();
   const w = Math.round(width);
   const h = Math.round((width * WORLD.h) / WORLD.w);

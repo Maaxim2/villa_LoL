@@ -38,13 +38,28 @@ const STAGES: { level: number; name: string }[] = [
   { level: 5, name: "Le Pont" },
 ];
 const EGG_KEY = "villa:eggs";
+const LIGHT_KEY = "villa:mapLight";
 
-export function VillaMap({ players, dex, milestones, night }: {
+export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eggRewards, onEgg }: {
   players: MapPlayer[];
   dex: number;
   milestones: { n: number; label: string; done: boolean }[];
   night: boolean;
+  /** Secrets the current player already found (server side); undefined = nobody picked. */
+  eggs?: string[];
+  eggRewards?: { xp: number; buildAt: number; modeAt: number };
+  /** Claims a secret's reward for the current player. */
+  onEgg?: (id: string) => Promise<unknown>;
 }) {
+  // Day or night: follows the theme, unless the player picks one on the map.
+  const [light, setLight] = useState<"auto" | "day" | "night">("auto");
+  useEffect(() => { try { const v = localStorage.getItem(LIGHT_KEY); if (v === "day" || v === "night") setLight(v); } catch { /* private mode */ } }, []);
+  const night = light === "auto" ? themeNight : light === "night";
+  const toggleLight = () => {
+    const next = night ? "day" : "night";
+    setLight(next);
+    try { localStorage.setItem(LIGHT_KEY, next); } catch { /* private mode */ }
+  };
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
   const sceneRef = useRef<MapScene | undefined>(undefined);
@@ -53,22 +68,31 @@ export function VillaMap({ players, dex, milestones, night }: {
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<string>();
-  const [egg, setEgg] = useState<string>();
-  const [found, setFound] = useState<string[]>([]);
-  useEffect(() => { try { setFound(JSON.parse(localStorage.getItem(EGG_KEY) || "[]")); } catch { /* private mode */ } }, []);
+  const [egg, setEgg] = useState<{ id: string; reward?: string }>();
+  const [localFound, setLocalFound] = useState<string[]>([]);
+  useEffect(() => { try { setLocalFound(JSON.parse(localStorage.getItem(EGG_KEY) || "[]")); } catch { /* private mode */ } }, []);
+  const found = eggs ?? localFound;
+  const R = eggRewards ?? { xp: 30, buildAt: 5, modeAt: EGGS.length };
   const down = useRef<{ x: number; y: number }>(undefined);
   const tapEgg = (cx: number, cy: number) => {
     const r = wrap.current!.getBoundingClientRect();
     const id = sceneRef.current?.pick(cx - r.left, cy - r.top);
     if (!id) return;
-    setEgg(id);
     setOpen(undefined);
-    setFound((f) => {
-      if (f.includes(id)) return f;
-      const next = [...f, id];
+    if (found.includes(id)) { setEgg({ id, reward: "Déjà trouvé." }); return; }
+    const n = found.length + 1;
+    let reward: string;
+    if (eggs && onEgg) {
+      const bonus = n === R.modeAt ? " et un jeton « Choix du mode »" : n === R.buildAt ? " et un plan de stuff" : "";
+      reward = `+${R.xp} XP${bonus} !`;
+      onEgg(id).catch(() => setEgg({ id, reward: "La récompense n'a pas pu être enregistrée." }));
+    } else {
+      reward = "Choisis qui tu es pour gagner la récompense.";
+      const next = [...localFound, id];
+      setLocalFound(next);
       try { localStorage.setItem(EGG_KEY, JSON.stringify(next)); } catch { /* private mode */ }
-      return next;
-    });
+    }
+    setEgg({ id, reward });
   };
 
   // Where each player stands, fanned out when several share a spot.
@@ -123,7 +147,7 @@ export function VillaMap({ players, dex, milestones, night }: {
       try {
         const { createMapScene } = await import("./scene");
         if (!alive) return;
-        sc = createMapScene(canvas.current!, night, Math.min(2, window.devicePixelRatio || 1));
+        sc = createMapScene(canvas.current!, night, Math.min(1.5, window.devicePixelRatio || 1));
         sceneRef.current = sc;
         const r = el.getBoundingClientRect();
         sc.setSize(r.width, r.height);
@@ -131,7 +155,8 @@ export function VillaMap({ players, dex, milestones, night }: {
         const loop = (time: number) => {
           raf = requestAnimationFrame(loop);
           if (!visible || document.hidden || !sc) return;
-          sc.render(time);
+          if (!sc.render(time) && !layoutDirty.current) return;
+          layoutDirty.current = false;
           placedRef.current.forEach((o, i) => {
             const pin = pins.current[i];
             if (!pin) return;
@@ -171,6 +196,8 @@ export function VillaMap({ players, dex, milestones, night }: {
   placedRef.current = placed;
   const labelsRef = useRef(labels);
   labelsRef.current = labels;
+  const layoutDirty = useRef(true);
+  useEffect(() => { layoutDirty.current = true; }, [placed, labels]);
 
   useEffect(() => { sceneRef.current?.setNight(night); }, [night, ready]);
   useEffect(() => { sceneRef.current?.setBeacons(milestones.map((m) => m.done)); }, [milestones, ready]);
@@ -220,6 +247,7 @@ export function VillaMap({ players, dex, milestones, night }: {
         </div>
         {ready && (
           <div className="vmap-tools">
+            <button className="btn ghost small" onClick={toggleLight}>{night ? "Jour" : "Nuit"}</button>
             <button className="btn ghost small" onClick={() => sceneRef.current?.home()}>Vue d'ensemble</button>
             {placed.some((o) => o.p.me) && (
               <button className="btn ghost small" onClick={() => { const o = placed.find((q) => q.p.me)!; sceneRef.current?.focus(o.x, o.y); }}>Moi</button>
@@ -230,13 +258,14 @@ export function VillaMap({ players, dex, milestones, night }: {
           <b>Collection de la villa</b>
           <span>{dex} champions</span>
           <span className="eggs">Secrets trouvés : {found.length} / {EGGS.length}</span>
+          <span className="eggs-hint">+{R.xp} XP par secret, un plan de stuff à {R.buildAt}, un choix du mode à {R.modeAt}</span>
           <div className="vmap-beacons">
             {milestones.map((m) => <i key={m.n} className={m.done ? "lit" : ""} title={m.label}>{m.n}</i>)}
           </div>
         </div>
       </div>
       {egg && (() => {
-        const e = EGGS.find((x) => x.id === egg)!;
+        const e = EGGS.find((x) => x.id === egg.id)!;
         return (
           <div className="vmap-card egg">
             <div className="row spread">
@@ -244,7 +273,8 @@ export function VillaMap({ players, dex, milestones, night }: {
               <button className="btn ghost small" onClick={() => setEgg(undefined)}>Fermer</button>
             </div>
             <p className="muted">{e.text}</p>
-            <p className="eggs">Secret {found.indexOf(e.id) + 1} sur {EGGS.length}</p>
+            {egg.reward && <p className="reward">{egg.reward}</p>}
+            <p className="eggs">Secrets trouvés : {Math.max(found.length, found.includes(e.id) ? found.length : found.length + 1)} sur {EGGS.length}</p>
           </div>
         );
       })()}

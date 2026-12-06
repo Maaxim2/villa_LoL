@@ -91,7 +91,7 @@ export function addLandmarks(scene: THREE.Scene, placeRaw: Place): Landmarks {
 
   const white = M("whiteStone"), blueRoof = M("roofBlue"), gold = M("gold"), dark = M("darkStone"), crimson = M("crimson");
   const brass = M("brass"), stone = M("stone"), sandstone = M("sandstone"), jade = M("jade"), wood = M("wood");
-  const ice = M("ice"), red = M("roofRed"), violet = new THREE.MeshPhysicalMaterial({ color: 0x8a46c0, emissive: 0x2a0c3a, roughness: 0.15, clearcoat: 1, transmission: 0.2, thickness: 3 });
+  const ice = M("ice"), red = M("roofRed"), violet = new THREE.MeshStandardMaterial({ color: 0x8a46c0, emissive: 0x2a0c3a, roughness: 0.15, metalness: 0.1 });
 
   /* Demacia: white keep, round towers with blue roofs, crenellated walls, gatehouse, banners */
   {
@@ -149,8 +149,8 @@ export function addLandmarks(scene: THREE.Scene, placeRaw: Place): Landmarks {
   /* Piltover: brass towers with glass domes and hextech crystals, a great cog */
   {
     const g = new THREE.Group();
-    const crystal = new THREE.MeshPhysicalMaterial({ color: 0x7fe0ee, emissive: 0x1f6a78, roughness: 0.05, transmission: 0.4, thickness: 2, clearcoat: 1 });
-    const glass = new THREE.MeshPhysicalMaterial({ color: 0xbfe9f0, roughness: 0.05, metalness: 0.1, transmission: 0.6, thickness: 1, transparent: true, opacity: 0.8 });
+    const crystal = new THREE.MeshStandardMaterial({ color: 0x7fe0ee, emissive: 0x1f6a78, roughness: 0.08, metalness: 0.1 });
+    const glass = new THREE.MeshStandardMaterial({ color: 0xbfe9f0, roughness: 0.05, metalness: 0.2, transparent: true, opacity: 0.85 });
     // a stepped stone plinth sunk into the ground
     g.add(at(box(56, 16, 56, M("stone")), 0, -14, 0));
     g.add(box(48, 4, 48, white));

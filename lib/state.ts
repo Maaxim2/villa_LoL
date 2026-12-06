@@ -1,5 +1,6 @@
 import { bingoScore, totals, contractDef, bingoDef, THEMES, BET_LABELS, POINTS, ROLES, TROPHIES, ACTIVITIES, REROLL_MAX } from "./challenges";
 import { allowedChamps, CAPTURE, CHAMP_LEVELS, champLevel, goalsFor, IMPOSE_EVERY, levelOf, MODE_EVERY, ROLE_GOALS, TEAM_MILESTONES, teamDex, TIERS, XP } from "./collection";
+import { EGG_REWARDS } from "./eggs";
 import { kvGet, kvSet, hasPersistentStore } from "./store";
 import { lookup } from "./ddragon";
 import type { ChampInfo, State, TrophyKey } from "./types";
@@ -73,6 +74,7 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
         mvps: p.collection.mvps,
         pity: p.collection.pity,
         gifts: p.collection.gifts ?? [],
+        eggs: p.collection.eggs ?? [],
       },
       allowed: s.collectionOn && !p.pool?.length ? allowedChamps(s, p, Date.now()) : undefined,
       hasContract: !!p.contract,
@@ -94,6 +96,7 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
     mode: s.mode,
     teamDex: teamDex(s),
     teamMilestones: TEAM_MILESTONES.map((m) => ({ ...m, done: (s.teamMilestones ?? []).includes(m.n) })),
+    eggRewards: EGG_REWARDS,
     rules: { champLevels: CHAMP_LEVELS, capture: CAPTURE, xp: XP, imposeEvery: IMPOSE_EVERY, modeEvery: MODE_EVERY, modes: Object.entries(ACTIVITIES).map(([key, a]) => ({ key, label: a.label, hint: a.hint })), tiers: TIERS, roleGoals: ROLE_GOALS, defaultGoals: goalsFor("") },
     trophies: trophyView(s, me),
     matches: s.matches.slice(0, 50),

@@ -118,6 +118,8 @@ export interface Collection {
   mvps: number;
   /** Fixed-pool players (LePalouf) keep their captures here to offer them. */
   gifts?: string[];
+  /** Secrets found on the villa map. */
+  eggs?: string[];
 }
 
 /** Champion and/or role and/or build imposed on a player for their next game. */

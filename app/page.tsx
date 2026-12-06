@@ -1288,7 +1288,7 @@ function ModeChoice({ state, send, busy }: Ctx) {
 }
 
 /** "Monde": every player's journey from the villa to the summit, on one 3D relief map. */
-function WorldTab({ state, me }: Ctx) {
+function WorldTab({ state, me, send }: Ctx) {
   const [theme] = useTheme();
   const [gl, setGl] = useState(true);
   useEffect(() => setGl(webglOk()), []);
@@ -1311,13 +1311,21 @@ function WorldTab({ state, me }: Ctx) {
     <div className="layout">
       <section className="blk wide">
         {gl ? (
-          <VillaMap players={players} dex={state.teamDex.length} milestones={state.teamMilestones} night={theme === "dark"} />
+          <VillaMap
+            players={players}
+            dex={state.teamDex.length}
+            milestones={state.teamMilestones}
+            night={theme === "dark"}
+            eggs={me ? state.players.find((p) => p.puuid === me)?.collection?.eggs ?? [] : undefined}
+            eggRewards={state.eggRewards}
+            onEgg={(id) => send("findEgg", { egg: id })}
+          />
         ) : (
           <div className="err">Ton appareil ne peut pas afficher la carte en 3D.</div>
         )}
         <p className="muted" style={{ marginTop: 10 }}>
           Chacun monte de la villa jusqu'au sommet (niveau 10) en gagnant de l'XP. Les phares s'allument quand la collection de la villa
-          atteint {state.teamMilestones.map((m) => m.n).join(", ")} champions. Fais glisser pour tourner, pince ou molette pour zoomer, deux doigts pour te déplacer.
+          atteint {state.teamMilestones.map((m) => m.n).join(", ")} champions. Des secrets sont cachés sur la carte : clique dessus pour gagner de l'XP. Fais glisser pour tourner, pince ou molette pour zoomer, deux doigts pour te déplacer.
         </p>
       </section>
     </div>
