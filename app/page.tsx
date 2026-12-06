@@ -7,7 +7,7 @@ import { Ceremony } from "./fx-scenes";
 import type { PublicState } from "@/lib/state";
 import { HexDateTime, HexSelect } from "./controls";
 import { CircuitBackground, useTheme } from "./theme";
-import { ClientBackground, Dial, Halo, HexCore, HexLoader, Icon, MiniCore, reduceMotion, type CoreMood, type IconName } from "./hextech";
+import { Dial, Halo, HexCore, HexLoader, Icon, MiniCore, reduceMotion, type CoreMood, type IconName } from "./hextech";
 
 type Tab = "lb" | "defis" | "cartes" | "bingo" | "games" | "admin";
 type Send = (type: string, extra?: Record<string, unknown>) => Promise<PublicState | undefined>;
@@ -235,7 +235,7 @@ export default function Home() {
 
   return (
     <>
-      {dark ? <CircuitBackground mood={mood} /> : <ClientBackground />}
+      <CircuitBackground mood={mood} />
       <div className="app">
         <header className="top">
           <div className="brand"><HexCore size={46} className="brand-core" mood={mood} dark={dark} />VILLA LOL</div>

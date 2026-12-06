@@ -3,18 +3,19 @@
    Solid matte surfaces, pale brass titles, dusty teal accent, no glow,
    no glass, no scanlines. The background is the hextech circuit
    (CircuitBackground) lit in the group's mood colour.
-   Bright theme = everything in globals.css, untouched.
+   Bright theme = globals.css (smoothed hextech, same circuit background).
    ================================================================= */
 @property --m { syntax: "<color>"; inherits: true; initial-value: #8fa3a6; }
 
 html[data-theme="dark"] {
   color-scheme: dark;
-  --bg: #171b1f;
-  --deep: #242b31;
-  --glass: #1d2328;
-  --sunken: #161b1f;
-  --line: rgba(255, 255, 255, 0.07);
-  --line-strong: rgba(255, 255, 255, 0.14);
+  /* 2026-12: background a step darker, cards a step lighter, so panels read clearly. */
+  --bg: #131619;
+  --deep: #2a3239;
+  --glass: #232b31;
+  --sunken: #171b1f;
+  --line: rgba(255, 255, 255, 0.085);
+  --line-strong: rgba(255, 255, 255, 0.15);
   --cyan: #8dbcc1;
   --cyan-dim: #5f8a8f;
   --zaun: #9b86b8;
@@ -31,29 +32,31 @@ html[data-theme="dark"] {
   --cyan-rgb: 141 188 193;
   --gold-rgb: 228 212 168;
   --zaun-rgb: 155 134 184;
-  --ink-rgb: 22 27 31;
-  --deep-rgb: 36 43 49;
+  --ink-rgb: 19 22 25;
+  --deep-rgb: 42 50 57;
 }
 html[data-theme="dark"] body { background: var(--bg); }
-html[data-theme="dark"] body::after { display: none; }
-html[data-theme="dark"] canvas.client-bg { display: none; }
 
-/* ---------- circuit background ---------- */
+/* ---------- circuit background (both themes) ---------- */
 .circuit-bg { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100lvh; z-index: 0; pointer-events: none; overflow: hidden; --m: #8fa3a6; transition: --m 1.2s ease; }
 .circuit-bg canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .circuit-bg canvas:first-child { will-change: transform; }
 .circuit-bg.mood-streak { --m: #c8b07a; }
 .circuit-bg.mood-lose { --m: #b0706a; }
 .circuit-bg.mood-sync { --m: #82b1b8; }
+/* bright: same circuit, lit in the hextech colours (softened cyan at rest) */
+html[data-theme="bright"] .circuit-bg { --m: #6fbfca; }
+html[data-theme="bright"] .circuit-bg.mood-streak { --m: #dcc386; }
+html[data-theme="bright"] .circuit-bg.mood-lose { --m: #d17c86; }
+html[data-theme="bright"] .circuit-bg.mood-sync { --m: #8edbe4; }
 
 /* ---------- surfaces: solid, no glass, no holo sheen ---------- */
 html[data-theme="dark"] .holo {
   background: var(--glass); border: 1px solid var(--line); border-radius: 12px;
-  box-shadow: 0 10px 20px -14px rgba(0, 0, 0, 0.8); backdrop-filter: none;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 1px 0 rgba(0, 0, 0, 0.4), 0 14px 28px -16px rgba(0, 0, 0, 0.95); backdrop-filter: none;
 }
 html[data-theme="dark"] .holo::after { display: none; }
-html[data-theme="dark"] .holo::before { display: none; }
-html[data-theme="dark"] .holo.gold { border-color: rgb(228 212 168 / 0.45); box-shadow: 0 10px 20px -14px rgba(0, 0, 0, 0.8); }
+html[data-theme="dark"] .holo.gold { border-color: rgb(228 212 168 / 0.45); box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04), 0 14px 28px -16px rgba(0, 0, 0, 0.95); }
 html[data-theme="dark"] .holo.tilt { transform: none !important; }
 
 /* ---------- header & titles ---------- */
@@ -109,18 +112,17 @@ html[data-theme="dark"] .cell.done { background: var(--done); color: var(--text)
 html[data-theme="dark"] .cell.done::before { display: none; }
 
 /* ---------- navigation ---------- */
-html[data-theme="dark"] nav.tabs { background: var(--sunken); backdrop-filter: none; border-color: var(--line); box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.8); border-radius: 16px; }
-html[data-theme="dark"] nav.tabs::before { display: none; }
+html[data-theme="dark"] nav.tabs { background: var(--glass); backdrop-filter: none; border-color: var(--line); box-shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.8); border-radius: 16px; }
 html[data-theme="dark"] nav.tabs button.active { color: var(--cyan); text-shadow: none; }
 html[data-theme="dark"] nav.tabs button.active svg { filter: none; }
 html[data-theme="dark"] nav.tabs button.active::before { box-shadow: none; }
 html[data-theme="dark"] .halo { display: none; }
 @media (min-width: 1024px) {
-  html[data-theme="dark"] nav.tabs { background: var(--sunken); border-radius: 12px; }
+  html[data-theme="dark"] nav.tabs { background: var(--glass); border-radius: 12px; }
   html[data-theme="dark"] nav.tabs button.active { background: var(--deep); color: var(--text); }
   html[data-theme="dark"] nav.tabs button:hover { background: rgba(255, 255, 255, 0.03); }
   html[data-theme="dark"] .nav-ico { background: transparent; }
-  html[data-theme="dark"] nav.tabs button.active .nav-ico { background: var(--glass); color: var(--cyan); }
+  html[data-theme="dark"] nav.tabs button.active .nav-ico { background: var(--sunken); color: var(--cyan); }
   html[data-theme="dark"] .side-brand, html[data-theme="dark"] .side-foot { border-color: var(--line); }
   html[data-theme="dark"] .side-brand .mood-line.streak { color: #c8b07a; }
   html[data-theme="dark"] .side-brand .mood-line.lose { color: #b0706a; }
@@ -130,7 +132,7 @@ html[data-theme="dark"] .halo { display: none; }
 /* ---------- overlays ---------- */
 html[data-theme="dark"] .loader { background: var(--bg); }
 html[data-theme="dark"] .loader-wave path { filter: none; }
-html[data-theme="dark"] .reveal { background: rgb(18 22 25 / 0.97); }
+html[data-theme="dark"] .reveal { background: rgb(16 19 22 / 0.97); }
 html[data-theme="dark"] .reveal .verdict.v { text-shadow: none; }
 html[data-theme="dark"] .reveal .verdict.d { color: var(--lose); text-shadow: none; }
 html[data-theme="dark"] .err { color: #f0d6d3; background: rgb(201 138 132 / 0.12); }
