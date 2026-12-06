@@ -176,7 +176,7 @@ export function mat(kind: MatKind): THREE.MeshStandardMaterial {
     case "gold": { const [a, b] = plain(0xd9b45e, 8, true); m = std(a, b, 0.3, 0.95, 0.2); break; }
     case "crimson": { const [a, b] = plain(0x8c1d22, 18, true); m = std(a, b, 0.9, 0, 0.4); m.side = THREE.DoubleSide; break; }
     case "cloth": { const [a, b] = plain(0xece3cc, 12, true); m = std(a, b, 0.95, 0, 0.3); m.side = THREE.DoubleSide; break; }
-    case "ice": m = new THREE.MeshPhysicalMaterial({ color: 0xcfeef8, roughness: 0.12, metalness: 0, transmission: 0.35, thickness: 4, clearcoat: 1 }); break;
+    case "ice": m = new THREE.MeshStandardMaterial({ color: 0xcfeef8, roughness: 0.1, metalness: 0.05, transparent: true, opacity: 0.9 }); break;
   }
   cache.set(kind, m);
   return m;

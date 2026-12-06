@@ -39,7 +39,8 @@ export interface MapScene {
   focus(x: number, y: number): void;
   setNight(night: boolean): void;
   setBeacons(lit: boolean[]): void;
-  render(time: number): void;
+  /** Returns true when a new frame was drawn. */
+  render(time: number): boolean;
   dispose(): void;
 }
 
@@ -65,13 +66,15 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
-  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  renderer.shadowMap.type = THREE.PCFShadowMap;
+  renderer.shadowMap.autoUpdate = false; // nothing moves: shadows are drawn once
+  renderer.shadowMap.needsUpdate = true;
   const small = Math.min(window.innerWidth, window.innerHeight) < 700;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(34, 1.6, 5, 9000);
 
   /* ---------- terrain mesh ---------- */
-  const SEG_X = small ? 480 : 640, SEG_Z = small ? 300 : 400;
+  const SEG_X = small ? 320 : 480, SEG_Z = small ? 200 : 300;
   const geo = new THREE.PlaneGeometry(WORLD.w, WORLD.h, SEG_X, SEG_Z);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -81,7 +84,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   }
   geo.computeVertexNormals();
   const texFor = (n: boolean) => {
-    const img = paintTerrain(Math.min(small ? 3072 : 4096, renderer.capabilities.maxTextureSize), n);
+    const img = paintTerrain(Math.min(small ? 2048 : 3072, renderer.capabilities.maxTextureSize), n);
     const tex = img ? new THREE.CanvasTexture(img) : undefined;
     if (tex) {
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -165,7 +168,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   const sun = new THREE.DirectionalLight(0xffe2b8, 2.6);
   sun.position.set(-900, 620, -330);
   sun.castShadow = true;
-  sun.shadow.mapSize.set(small ? 2048 : 4096, small ? 2048 : 4096);
+  sun.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
   const sc = sun.shadow.camera as THREE.OrthographicCamera;
   sc.left = -1100; sc.right = 1100; sc.top = 900; sc.bottom = -900; sc.near = 10; sc.far = 3200;
   sc.updateProjectionMatrix();
@@ -319,22 +322,19 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     t.y = Math.max(0, Math.min(200, t.y));
   };
   let started = false;
+  /** Draw only when something changed: an idle map costs nothing. */
+  let dirty = true;
+  controls.addEventListener("change", () => { dirty = true; });
   const frame = (time: number) => {
     if (!started) { started = true; home(); }
     // A very slow drift until the user takes the camera.
-    if (!userMoved && !reduce) {
-      controls.autoRotate = true;
-      controls.autoRotateSpeed = 0.12 * Math.sin(time / 14000);
-    } else controls.autoRotate = false;
     clampTarget();
-    controls.update();
-    if (!reduce) {
-      waves.offset.set(time / 90000, time / 140000);
-      waves2.offset.set(-time / 160000, time / 120000);
-    }
+    if (controls.update()) dirty = true;
   };
 
   const applyNight = (n: boolean) => {
+    dirty = true;
+    renderer.shadowMap.needsUpdate = true;
     const tex = getTex(n);
     if (tex) tmat.map = tex;
     tmat.needsUpdate = true;
@@ -363,6 +363,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
       W = Math.max(1, w);
       Hh = Math.max(1, h);
       renderer.setSize(W, Hh, false);
+      dirty = true;
       const wasPortrait = camera.aspect < 0.9;
       camera.aspect = W / Hh;
       camera.updateProjectionMatrix();
@@ -389,13 +390,17 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     },
     setNight: applyNight,
     setBeacons(lit) {
+      dirty = true;
       fires.forEach((f, i) => {
         (f.material as THREE.MeshBasicMaterial).opacity = lit[i] ? 1 : 0;
       });
     },
     render(time) {
       frame(time);
+      if (!dirty) return false;
+      dirty = false;
       renderer.render(scene, camera);
+      return true;
     },
     dispose() {
       controls.dispose();
