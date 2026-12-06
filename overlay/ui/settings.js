@@ -26,6 +26,7 @@ $("save").onclick = async () => {
   await window.villa.saveConfig({ server: $("server").value.trim(), me: $("me").value, side: $("side").value });
   $("status").textContent = "Enregistré. Lance une partie : l'overlay apparaît tout seul.";
 };
+$("reset").onclick = () => window.villa.resetPos();
 $("demo").onclick = async () => {
   demo = !demo;
   $("demo").textContent = demo ? "Arrêter le test" : "Tester sans League";

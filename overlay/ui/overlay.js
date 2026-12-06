@@ -2,21 +2,8 @@ const KIND = { roulette: "Roulette", contrat: "Contrat secret", bingo: "Bingo", 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
 const order = { contrat: 0, roulette: 1, theme: 2, impose: 3, bingo: 4 };
-let toastTimer;
-let capTimer;
-const capQueue = [];
 const DD = "https://ddragon.leagueoflegends.com/cdn";
 const pct = (x) => `${Math.round(x * 100)} %`;
-
-function showCaptures() {
-  if (document.getElementById("capture").classList.contains("on") || !capQueue.length) return;
-  const { champ, icon, kind } = capQueue.shift();
-  $("cap-img").src = icon;
-  $("cap-txt").textContent = `${champ} rejoint ta collection${kind === "assist" ? " (sur une assist)" : ""}`;
-  $("capture").classList.add("on");
-  clearTimeout(capTimer);
-  capTimer = setTimeout(() => { $("capture").classList.remove("on"); setTimeout(showCaptures, 400); }, 5000);
-}
 
 function renderCollection(v) {
   const c = v.collection;
@@ -35,8 +22,6 @@ function renderCollection(v) {
   if (c.goals) parts.push(...c.goals.map((g) => `<div class="goal ${g.ok ? "ok" : ""}"><span>${esc(g.label)}</span><span>${esc(g.value)}</span></div>`));
   if (v.captures?.length) parts.push(`<div class="row caps">Captures : ${v.captures.map((x) => `<img src="${icon(x.champ)}" alt="${esc(x.champ)}" title="${esc(x.champ)}">`).join("")}</div>`);
   el.innerHTML = parts.join("");
-  for (const x of v.captures ?? []) if (x.fresh) capQueue.push({ ...x, icon: icon(x.champ) });
-  showCaptures();
 }
 
 function render(v) {
@@ -56,12 +41,48 @@ function render(v) {
     .map((q) => `<li class="${q.status}"><span class="ico"></span><span><span class="k">${KIND[q.kind] ?? q.kind}</span><span class="lbl">${esc(q.label)}</span>${q.detail ? `<div class="d">${esc(q.detail)}</div>` : ""}</span></li>`)
     .join("") || `<li><span class="ico"></span><span class="muted">Aucun défi en cours. Tire-en un dans l'app avant la partie.</span></li>`;
   renderCollection(v);
-  if (v.fresh?.length) {
-    $("toast-txt").textContent = v.fresh.join(" · ");
-    $("toast").classList.add("on");
-    clearTimeout(toastTimer);
-    toastTimer = setTimeout(() => $("toast").classList.remove("on"), 5000);
-  }
+  const done = v.quests.filter((q) => q.status === "done").length;
+  $("count").textContent = `◆ ${done}/${v.quests.length}`;
 }
 
 window.villa.onView(render);
+
+/* Collapse */
+let collapsed = false;
+function setCollapsed(on) {
+  collapsed = on;
+  document.body.classList.toggle("collapsed", on);
+  $("reduce").textContent = on ? "+" : "–";
+  $("reduce").title = on ? "Agrandir (Ctrl+Maj+M)" : "Réduire (Ctrl+Maj+M)";
+}
+window.villa.onCollapsed(setCollapsed);
+$("reduce").addEventListener("click", (e) => { e.stopPropagation(); window.villa.collapse(!collapsed); });
+
+/* Drag: the window is click-through, except while the mouse is over the header. */
+const head = $("head");
+let drag = null;
+head.addEventListener("mouseenter", () => window.villa.mouse(true));
+head.addEventListener("mouseleave", () => { if (!drag) window.villa.mouse(false); });
+head.addEventListener("pointerdown", (e) => {
+  if (e.button !== 0 || e.target.closest(".mini")) return;
+  drag = { x: e.screenX, y: e.screenY, moved: false };
+  head.setPointerCapture(e.pointerId);
+  head.classList.add("dragging");
+});
+head.addEventListener("pointermove", (e) => {
+  if (!drag) return;
+  const dx = e.screenX - drag.x, dy = e.screenY - drag.y;
+  if (!dx && !dy) return;
+  drag.x = e.screenX; drag.y = e.screenY; drag.moved = true;
+  window.villa.drag(dx, dy);
+});
+const endDrag = (e) => {
+  if (!drag) return;
+  if (drag.moved) window.villa.dragEnd();
+  drag = null;
+  head.classList.remove("dragging");
+  if (!head.matches(":hover")) window.villa.mouse(false);
+};
+head.addEventListener("pointerup", endDrag);
+head.addEventListener("pointercancel", endDrag);
+head.addEventListener("dblclick", () => window.villa.collapse(!collapsed));
