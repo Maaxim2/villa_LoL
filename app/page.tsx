@@ -1025,10 +1025,23 @@ function Defis(ctx: Ctx) {
             <h3>{state.theme.label}</h3>
             <p className="muted" style={{ marginTop: 0 }}>Tous les joueurs de la villa dans la game doivent respecter le thème. Réussi = +{P.theme} chacun.</p>
             {state.theme.loans && Object.keys(state.theme.loans).length > 0 && (
-              <p className="small-note">
-                Champion prêté pour ce thème (aucune carte qui colle dans la collection, il compte pour la collection) :{" "}
-                {Object.entries(state.theme.loans).map(([pu, ch], i) => <span key={pu}>{i > 0 && ", "}<b>{name(state, pu)}</b> → {ch}</span>)}
-              </p>
+              <div className="theme-loans">
+                <p className="small-note">Champion prêté pour ce thème (aucune carte qui colle dans la collection, il compte pour la collection) :</p>
+                {Object.entries(state.theme.loans).map(([pu, ch]) => {
+                  const pl = state.players.find((x) => x.puuid === pu);
+                  const av = pl && avatar(state, pl);
+                  return (
+                    <div className="loan-row" key={pu}>
+                      <span className="loan-who">
+                        {av ? <img className="loan-av" src={av} alt="" /> : <span className="loan-av loan-initial">{name(state, pu).slice(0, 1)}</span>}
+                        <b>{name(state, pu)}</b>
+                      </span>
+                      <span className="loan-arrow" aria-hidden>→</span>
+                      <span className="draft-champ"><img src={icon(state.ddVersion, ch)} alt="" />{state.champList.find((c) => c.id === ch)?.name ?? ch}</span>
+                    </div>
+                  );
+                })}
+              </div>
             )}
             <ThemeChamps state={state} themeKey={state.theme.key} open />
             <button className="btn ghost" disabled={busy} onClick={() => send("cancelTheme")}>Annuler le thème</button>
