@@ -28,8 +28,8 @@ export const xpForLevel = (L: number) => {
   for (let l = 1; l < L; l++) s += 300 + 100 * (l - 1);
   return s;
 };
-/** The summit is this level. */
-export const SUMMIT = 10;
+/** The summit is this level: about 40 games at ~260 XP per game. */
+export const SUMMIT = 13;
 const XP_MAX = xpForLevel(SUMMIT);
 export const xpToT = (xp: number) => Math.min(1, xp / XP_MAX);
 
@@ -39,6 +39,9 @@ const STAGES: { level: number; name: string }[] = [
 ];
 const EGG_KEY = "villa:eggs";
 const LIGHT_KEY = "villa:mapLight";
+const SEEN_KEY = "villa:mapSeen";
+const WALK_MS = 3200;
+const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
 
 export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eggRewards, onEgg }: {
   players: MapPlayer[];
@@ -98,7 +101,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
   // Where each player stands, fanned out when several share a spot.
   const placed = useMemo(() => {
     const sorted = [...players].sort((a, b) => a.xp - b.xp);
-    const out: { p: MapPlayer; x: number; y: number; t: number }[] = [];
+    const out: { p: MapPlayer; x: number; y: number; t: number; side: number }[] = [];
     let group: number[] = [];
     const flush = () => {
       group.forEach((idx, k) => {
@@ -107,13 +110,14 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
         const side = (k - (group.length - 1) / 2) * 48;
         o.x = r.x + r.nx * side;
         o.y = r.y + r.ny * side;
+        o.side = side;
       });
       group = [];
     };
     sorted.forEach((p, i) => {
       const t = xpToT(p.xp);
       const r = routeAt(t);
-      out.push({ p, x: r.x, y: r.y, t });
+      out.push({ p, x: r.x, y: r.y, t, side: 0 });
       if (group.length && Math.abs(out[group[group.length - 1]].t - t) > 0.045) flush();
       group.push(i);
     });
@@ -155,12 +159,24 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
         const loop = (time: number) => {
           raf = requestAnimationFrame(loop);
           if (!visible || document.hidden || !sc) return;
-          if (!sc.render(time) && !layoutDirty.current) return;
+          const walking = walk.current.size > 0;
+          if (!sc.render(time) && !layoutDirty.current && !walking) return;
           layoutDirty.current = false;
+          const now = performance.now();
           placedRef.current.forEach((o, i) => {
             const pin = pins.current[i];
             if (!pin) return;
-            const s = sc!.project(o.x, o.y, 0);
+            let x = o.x, y = o.y;
+            const w = walk.current.get(o.p.puuid);
+            if (w) {
+              const k = Math.min(1, Math.max(0, (now - w.start) / WALK_MS));
+              const r = routeAt(w.from + (w.to - w.from) * ease(k));
+              x = r.x + r.nx * o.side;
+              y = r.y + r.ny * o.side;
+              pin.classList.toggle("walking", k > 0 && k < 1);
+              if (k >= 1) walk.current.delete(o.p.puuid);
+            }
+            const s = sc!.project(x, y, 0);
             pin.style.transform = `translate3d(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px, 0)`;
             pin.style.visibility = s.visible ? "" : "hidden";
           });
@@ -198,6 +214,36 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
   labelsRef.current = labels;
   const layoutDirty = useRef(true);
   useEffect(() => { layoutDirty.current = true; }, [placed, labels]);
+
+  // Pins walk along the road when a player gains XP, also since your last visit.
+  const walk = useRef(new Map<string, { from: number; to: number; start: number }>());
+  const shownT = useRef(new Map<string, number>());
+  const [gains, setGains] = useState<Record<string, number>>({});
+  useEffect(() => {
+    if (!ready) return; // start walking once the map is on screen
+    let seen: Record<string, number> = {};
+    try { seen = JSON.parse(localStorage.getItem(SEEN_KEY) || "{}"); } catch { /* private mode */ }
+    const now = performance.now();
+    const g: Record<string, number> = {};
+    placed.forEach((o, i) => {
+      const id = o.p.puuid;
+      const prevXp = shownT.current.has(id) ? undefined : seen[id];
+      const from = shownT.current.get(id) ?? (prevXp != null ? xpToT(prevXp) : o.t);
+      if (o.t > from + 0.0005) {
+        walk.current.set(id, { from, to: o.t, start: now + 1600 + i * 400 });
+        const before = prevXp ?? Math.round(from * XP_MAX);
+        if (o.p.xp > before) g[id] = o.p.xp - before;
+      }
+      shownT.current.set(id, o.t);
+      seen[id] = o.p.xp;
+    });
+    try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch { /* private mode */ }
+    if (Object.keys(g).length) {
+      setGains(g);
+      const t = setTimeout(() => setGains({}), 9000);
+      return () => clearTimeout(t);
+    }
+  }, [placed, ready]);
 
   useEffect(() => { sceneRef.current?.setNight(night); }, [night, ready]);
   useEffect(() => { sceneRef.current?.setBeacons(milestones.map((m) => m.done)); }, [milestones, ready]);
@@ -242,6 +288,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
               <span className="stem" />
               <span className="head">{o.p.avatar ? <img src={o.p.avatar} alt="" draggable={false} /> : <i>{o.p.name.slice(0, 1)}</i>}</span>
               <span className="name">{o.p.name}<em>Niv. {o.p.level}</em></span>
+              {gains[o.p.puuid] ? <span className="gain">+{gains[o.p.puuid]} XP</span> : null}
             </button>
           ))}
         </div>
