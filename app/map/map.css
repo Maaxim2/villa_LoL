@@ -1,0 +1,94 @@
+/* La carte de la villa (2.5D). Matte in both themes: no glow, soft real shadows. */
+.vmap { position: relative; }
+.vmap-stage {
+  position: relative; width: 100%; height: clamp(420px, 62vw, 760px); overflow: hidden;
+  border-radius: 14px; touch-action: pan-y; user-select: none; cursor: grab;
+  background: radial-gradient(120% 90% at 50% 40%, #2a3036 0%, #15191d 100%);
+}
+.vmap.day .vmap-stage { background: radial-gradient(120% 90% at 50% 35%, #3a4550 0%, #1b2128 100%); }
+.vmap-stage:active { cursor: grabbing; }
+.vmap-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 1.2s ease; }
+.vmap-stage canvas.on { opacity: 1; }
+.vmap-wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; letter-spacing: 0.08em; }
+.vmap-layer { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1s ease 0.6s; }
+.vmap-layer.on { opacity: 1; }
+
+.vmap-mark { position: absolute; left: 0; top: 0; will-change: transform; }
+.vmap-mark .tag {
+  position: absolute; transform: translate(-50%, -100%); white-space: nowrap; text-align: center;
+  font-family: Cinzel, var(--f-title), serif; font-weight: 700; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase;
+  color: #f6eedb; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85), 0 0 8px rgba(0, 0, 0, 0.45);
+}
+.vmap-mark .tag small { display: block; font-family: var(--f-ui); font-weight: 500; font-size: 10px; letter-spacing: 0.04em; text-transform: none; color: #d9d2c2; opacity: 0.9; }
+.vmap-mark.place .tag { transform: translate(-50%, 10px); }
+.vmap-mark.beacon .tag b { color: #c9c3b6; }
+.vmap-mark.beacon.lit .tag b { color: #ffd38a; }
+.vmap-mark.level .lv {
+  position: absolute; transform: translate(-50%, -50%); width: 17px; height: 17px; border-radius: 50%;
+  display: grid; place-items: center; font: 700 9.5px/1 var(--f-title); color: #2b2418;
+  background: #e8dcc0; border: 1px solid #8a7752; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+}
+
+.vmap-pin { position: absolute; left: 0; top: 0; padding: 0; border: 0; background: none; pointer-events: auto; cursor: pointer; will-change: transform; }
+.vmap-pin .stem { position: absolute; left: -1px; bottom: 0; width: 2px; height: 30px; background: linear-gradient(#e4d4a8, #6f5f3c); box-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
+.vmap-pin .stem::after { content: ""; position: absolute; left: -5px; bottom: -3px; width: 12px; height: 6px; border-radius: 50%; background: rgba(0, 0, 0, 0.45); filter: blur(1.5px); }
+.vmap-pin .head {
+  position: absolute; left: -19px; bottom: 28px; width: 38px; height: 38px; border-radius: 50%; overflow: hidden;
+  border: 2px solid #e4d4a8; background: #20262b; box-shadow: 0 4px 10px rgba(0, 0, 0, 0.55);
+  display: grid; place-items: center; transition: transform 0.25s ease;
+}
+.vmap-pin .head img { width: 100%; height: 100%; object-fit: cover; }
+.vmap-pin .head i { font: 800 15px var(--f-title); color: #e4d4a8; font-style: normal; }
+.vmap-pin .name {
+  position: absolute; left: 0; bottom: 70px; transform: translateX(-50%); white-space: nowrap;
+  font: 700 11px var(--f-ui); color: #fff; padding: 2px 7px; border-radius: 6px;
+  background: rgba(18, 22, 26, 0.82); box-shadow: 0 2px 6px rgba(0, 0, 0, 0.4);
+}
+.vmap-pin .name em { font-style: normal; color: #e4d4a8; margin-left: 6px; font-weight: 600; }
+.vmap-pin.me .head { border-color: #8dbcc1; }
+.vmap-pin.me .stem { background: linear-gradient(#8dbcc1, #3e5a5e); }
+.vmap-pin.lead .head { border-width: 3px; }
+.vmap-pin:hover .head { transform: scale(1.08); }
+
+.vmap-legend {
+  position: absolute; left: 12px; top: 12px; padding: 8px 12px; border-radius: 10px;
+  background: rgba(18, 22, 26, 0.78); color: #e4e6e3; font-size: 11px; display: grid; gap: 2px; pointer-events: none;
+}
+.vmap-legend b { font-family: var(--f-title); letter-spacing: 0.1em; text-transform: uppercase; font-size: 10px; color: #e4d4a8; }
+.vmap-beacons { display: flex; gap: 6px; margin-top: 4px; }
+.vmap-beacons i { font-style: normal; font: 700 10px var(--f-title); padding: 2px 6px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.18); color: #9aa1a5; }
+.vmap-beacons i.lit { color: #2b2418; background: #ffcf80; border-color: #ffcf80; }
+
+.vmap-card {
+  position: absolute; right: 12px; top: 12px; width: min(300px, calc(100% - 24px)); padding: 12px 14px; border-radius: 12px;
+  background: var(--glass, #1d2328); border: 1px solid var(--line-strong, rgba(255,255,255,.14)); box-shadow: 0 12px 28px -10px rgba(0, 0, 0, 0.7);
+}
+.vmap-card p { margin: 8px 0 0; font-size: 12.5px; }
+.vmap-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; text-align: center; font-size: 10.5px; color: var(--muted); }
+.vmap-stats b { display: block; font: 800 18px var(--f-title); color: var(--gold-hi); }
+.vmap-stage { touch-action: none; }
+.vmap-tools { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 6px; }
+.vmap-tools .btn { background: rgba(18, 22, 26, 0.78); }
+
+@media (max-width: 760px) {
+  .vmap-stage { height: min(74vh, 640px); border-radius: 12px; }
+  .vmap-legend { top: 10px; bottom: auto; left: 10px; }
+  .vmap-tools { right: 10px; bottom: 10px; }
+  .vmap-mark .tag { font-size: 10px; }
+  .vmap-mark .tag small { display: none; }
+  .vmap-pin .head { width: 32px; height: 32px; left: -16px; bottom: 26px; }
+  .vmap-pin .stem { height: 28px; }
+  .vmap-pin .name { bottom: 61px; font-size: 10px; }
+  .vmap-card { top: auto; bottom: 54px; right: 10px; }
+}
+
+.vmap-mark.region .tag {
+  transform: translate(-50%, -50%); font-family: Cinzel, serif; font-weight: 900; font-size: 16px; letter-spacing: 0.22em;
+  color: #f3e3b8; text-shadow: 0 2px 3px rgba(0, 0, 0, 0.9), 0 0 14px rgba(0, 0, 0, 0.55);
+}
+.vmap-mark.region .tag::after { content: ""; display: block; margin: 3px auto 0; width: 70%; height: 1px; background: linear-gradient(90deg, transparent, #c9a560, transparent); }
+.vmap.night .vmap-mark.region .tag { color: #d9cfb4; }
+.vmap-legend .eggs, .vmap-card .eggs { color: #c9a560; font-size: 10.5px; letter-spacing: 0.04em; }
+.vmap-card.egg { border-color: rgba(201, 165, 96, 0.6); }
+.vmap-card.egg b { font-family: Cinzel, serif; letter-spacing: 0.08em; color: #f0e5c3; }
+@media (max-width: 760px) { .vmap-mark.region .tag { font-size: 13px; letter-spacing: 0.16em; } }

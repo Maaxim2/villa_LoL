@@ -9,7 +9,7 @@ import { HexDateTime, HexSelect } from "./controls";
 import { CircuitBackground, useTheme } from "./theme";
 import { Dial, Halo, HexCore, HexLoader, Icon, MiniCore, reduceMotion, type CoreMood, type IconName } from "./hextech";
 
-type Tab = "lb" | "defis" | "cartes" | "bingo" | "games" | "admin";
+type Tab = "lb" | "monde" | "defis" | "cartes" | "bingo" | "games" | "admin";
 type Send = (type: string, extra?: Record<string, unknown>) => Promise<PublicState | undefined>;
 type Match = PublicState["matches"][number];
 
@@ -18,6 +18,7 @@ const CinemaPentakill = dynamic(() => import("./holo/cinema").then((m) => m.Cine
 const CinemaReveal = dynamic(() => import("./holo/poster").then((m) => m.CinemaReveal), { ssr: false });
 const CinemaCoronation = dynamic(() => import("./holo/crowncine").then((m) => m.CinemaCoronation), { ssr: false });
 const CinemaCeremony = dynamic(() => import("./holo/oscars").then((m) => m.CinemaCeremony), { ssr: false });
+const VillaMap = dynamic(() => import("./map/VillaMap").then((m) => m.VillaMap), { ssr: false });
 const CinemaBoard = dynamic(() => import("./holo/strips").then((m) => m.CinemaBoard), { ssr: false });
 const webglOk = () => { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } };
 const champLabel = (s: PublicState, id: string) => s.champList.find((c) => c.id === id)?.name ?? id;
@@ -90,10 +91,11 @@ function Holo({ className = "", children, style, tilt = false }: { className?: s
   );
 }
 
-const ICONS: Record<Tab, IconName> = { lb: "rank", defis: "challenge", cartes: "scroll", bingo: "bingo", games: "games", admin: "settings" };
+const ICONS: Record<Tab, IconName> = { lb: "rank", monde: "map", defis: "challenge", cartes: "scroll", bingo: "bingo", games: "games", admin: "settings" };
 
 const TABS: { id: Tab; label: string; long: string; hint: string }[] = [
   { id: "lb", label: "Rang", long: "Classement", hint: "Podium et points" },
+  { id: "monde", label: "Monde", long: "La carte", hint: "La progression de toute la villa" },
   { id: "defis", label: "Défis", long: "Défis", hint: "Coffre, contrats, paris" },
   { id: "cartes", label: "Cartes", long: "Collection", hint: "Champions capturés et niveaux" },
   { id: "bingo", label: "Bingo", long: "Bingo", hint: "Grilles auto-cochées" },
@@ -271,6 +273,7 @@ export default function Home() {
               </Holo>
             )}
             {tab === "lb" && <Leaderboard {...ctx} />}
+            {tab === "monde" && <WorldTab {...ctx} />}
             {tab === "defis" && <Defis {...ctx} />}
             {tab === "cartes" && <CollectionTab {...ctx} />}
             {tab === "bingo" && <Bingo {...ctx} />}
@@ -1280,6 +1283,43 @@ function ModeChoice({ state, send, busy }: Ctx) {
             onClick={() => send("useMode", { mode: m.key, theme: m.key === "theme" ? theme : undefined })}>Lancer</button>
         </div>
       ))}
+    </div>
+  );
+}
+
+/** "Monde": every player's journey from the villa to the summit, on one 3D relief map. */
+function WorldTab({ state, me }: Ctx) {
+  const [theme] = useTheme();
+  const [gl, setGl] = useState(true);
+  useEffect(() => setGl(webglOk()), []);
+  const players = useMemo(() => state.players.map((p) => {
+    const col = p.collection;
+    const best = [...(col?.cards ?? [])].sort((a, b) => (b.xp ?? 0) - (a.xp ?? 0))[0];
+    return {
+      puuid: p.puuid,
+      name: p.gameName,
+      avatar: avatar(state, { profileIcon: p.profileIcon, lastChampion: state.leaderboard.find((r) => r.puuid === p.puuid)?.lastChampion }),
+      xp: col?.xp ?? 0,
+      level: col?.level ?? 1,
+      cards: (col?.cards.length ?? 0) + (col?.gifts.length ?? 0),
+      mvps: col?.mvps ?? 0,
+      bestChamp: best && (best.xp ?? 0) > 0 ? { id: best.champ, name: champLabel(state, best.champ), level: best.level.level } : undefined,
+      me: p.puuid === me,
+    };
+  }), [state, me]);
+  return (
+    <div className="layout">
+      <section className="blk wide">
+        {gl ? (
+          <VillaMap players={players} dex={state.teamDex.length} milestones={state.teamMilestones} night={theme === "dark"} />
+        ) : (
+          <div className="err">Ton appareil ne peut pas afficher la carte en 3D.</div>
+        )}
+        <p className="muted" style={{ marginTop: 10 }}>
+          Chacun monte de la villa jusqu'au sommet (niveau 10) en gagnant de l'XP. Les phares s'allument quand la collection de la villa
+          atteint {state.teamMilestones.map((m) => m.n).join(", ")} champions. Fais glisser pour tourner, pince ou molette pour zoomer, deux doigts pour te déplacer.
+        </p>
+      </section>
     </div>
   );
 }

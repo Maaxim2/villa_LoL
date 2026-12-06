@@ -188,7 +188,7 @@ nav.tabs {
   left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right));
   bottom: calc(10px + env(safe-area-inset-bottom));
   max-width: 540px; margin: 0 auto;
-  display: grid; grid-template-columns: repeat(6, 1fr);
+  display: grid; grid-template-columns: repeat(7, 1fr);
   background: rgb(var(--ink-rgb, 6 16 24) / 0.82); backdrop-filter: blur(14px);
   border: 1px solid var(--line); border-radius: 20px;
   box-shadow: 0 10px 30px -10px #000, 0 0 24px -12px var(--cyan);

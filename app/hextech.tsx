@@ -381,6 +381,7 @@ const P: Record<string, React.ReactNode> = {
   globe: <><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3c3 3.5 3 14.5 0 18M12 3c-3 3.5-3 14.5 0 18" /></>,
   scroll: <><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7" /><path d="M6 3a2 2 0 0 0-2 2v2h4V5a2 2 0 0 0-2-2zM9 8h6M9 12h6M9 16h4" /></>,
   bolt: <><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></>,
+  map: <><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" /><path d="M9 4v14M15 6v14" /></>,
 };
 
 export type IconName = keyof typeof P;
