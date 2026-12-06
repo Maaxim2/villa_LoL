@@ -2,17 +2,41 @@ import { getChampions } from "./ddragon";
 import { kvGet, kvSet } from "./store";
 
 /**
- * The most played item builds per champion, from OP.GG's public MCP server
- * (https://mcp-api.op.gg/mcp, tool lol_get_champion_analysis), cached per patch.
+ * Item builds and rune pages played at least MIN_PLAY times this patch, from OP.GG's public MCP
+ * server (https://mcp-api.op.gg/mcp, tool lol_get_champion_analysis), cached per patch.
  */
 export interface Build {
-  /** Stable id: the core item ids joined by "-". */
+  /** Stable id: the core item ids joined by "-", then "~" and the rune page id when there is one. */
   id: string;
   /** Core items, in buy order (Data Dragon item ids). */
   items: number[];
   /** Share of games using this build, when known. */
   pickRate?: number;
+  /** Games played with these items this patch, when known. */
+  play?: number;
+  /** Rune page that goes with it (the main page of the role these items come from). */
+  runes?: RunePage;
 }
+
+/** A rune page. Ids are Data Dragon rune ids (runesReforged.json); names come from OP.GG in French. */
+export interface RunePage {
+  id: string;
+  play: number;
+  primaryStyle: number;
+  primaryName?: string;
+  /** Keystone first. */
+  primary: number[];
+  primaryNames?: string[];
+  secondaryStyle: number;
+  secondaryName?: string;
+  secondary: number[];
+  secondaryNames?: string[];
+  shards: number[];
+  shardNames?: string[];
+}
+
+/** A build or rune page must have been played at least this many times this patch. */
+export const MIN_PLAY = 10;
 
 const MCP = "https://mcp-api.op.gg/mcp";
 const TOOL = "lol_get_champion_analysis";
@@ -113,7 +137,117 @@ export function opggChampion(name: string) {
 }
 
 const POSITIONS = ["top", "jungle", "mid", "adc", "support"];
-const FIELDS = ["data.core_items.{ids[],pick_rate,play}", "data.fourth_items[].{ids[],pick_rate,play}", "data.fifth_items[].{ids[],pick_rate,play}"];
+const FIELDS = [
+  "data.core_items.{ids[],pick_rate,play}",
+  "data.fourth_items[].{ids[],pick_rate,play}",
+  "data.fifth_items[].{ids[],pick_rate,play}",
+  "data.sixth_items[].{ids[],pick_rate,play}",
+  "data.runes.{id,play,primary_page_id,primary_page_name,primary_rune_ids[],primary_rune_names[],secondary_page_id,secondary_page_name,secondary_rune_ids[],secondary_rune_names[],stat_mod_ids[],stat_mod_names[]}",
+];
+
+/* ------------------------------------------------------------------ */
+/* OP.GG compact text                                                  */
+/* ------------------------------------------------------------------ */
+
+/**
+ * OP.GG answers in a compact text: "class X: field1,field2" headers, then one expression
+ * such as LolGetChampionAnalysis(Data(CoreItems([3118,4645,3157],29211,0.13))).
+ * Returns it as plain objects, with the field names of the headers.
+ */
+export function parseCompact(text: string): unknown {
+  const classes = new Map<string, string[]>();
+  const body: string[] = [];
+  for (const line of text.split("\n")) {
+    const h = line.match(/^class (\w+):\s*(.*)$/);
+    if (h) classes.set(h[1], h[2].split(",").map((x) => x.trim()).filter(Boolean));
+    else if (line.trim()) body.push(line);
+  }
+  const src = body.join("\n");
+  let i = 0;
+  const ws = () => { while (i < src.length && /\s/.test(src[i])) i++; };
+  const value = (): unknown => {
+    ws();
+    const c = src[i];
+    if (c === "[") {
+      i++;
+      const out: unknown[] = [];
+      for (;;) {
+        ws();
+        if (src[i] === "]") { i++; return out; }
+        out.push(value());
+        ws();
+        if (src[i] === ",") i++;
+        else if (src[i] === "]") { i++; return out; }
+        else throw new Error(`OP.GG: ']' attendu en ${i}`);
+      }
+    }
+    if (c === "'" || c === '"') {
+      i++;
+      let s = "";
+      while (i < src.length && src[i] !== c) {
+        if (src[i] === "\\" && i + 1 < src.length) { s += src[i + 1]; i += 2; } else s += src[i++];
+      }
+      i++;
+      return s;
+    }
+    const tok = src.slice(i).match(/^[\w.+-]+/)?.[0];
+    if (!tok) throw new Error(`OP.GG: valeur illisible en ${i}`);
+    i += tok.length;
+    ws();
+    if (src[i] === "(") {
+      i++;
+      const args: unknown[] = [];
+      for (;;) {
+        ws();
+        if (src[i] === ")") { i++; break; }
+        args.push(value());
+        ws();
+        if (src[i] === ",") i++;
+        else if (src[i] === ")") { i++; break; }
+        else throw new Error(`OP.GG: ')' attendu en ${i}`);
+      }
+      const fields = classes.get(tok) ?? args.map((_, k) => String(k));
+      return Object.fromEntries(fields.map((f, k) => [f, args[k]]));
+    }
+    if (/^-?\d+(\.\d+)?(e[+-]?\d+)?$/i.test(tok)) return Number(tok);
+    if (tok === "None" || tok === "null") return null;
+    if (tok === "True" || tok === "true") return true;
+    if (tok === "False" || tok === "false") return false;
+    return tok;
+  };
+  return value();
+}
+
+/** The rune page of an OP.GG answer (JSON or compact text). */
+export function runePage(data: unknown): RunePage | undefined {
+  if (typeof data === "string") {
+    try {
+      data = parseCompact(data);
+    } catch {
+      return undefined;
+    }
+  }
+  const d = (data as any)?.data ?? data;
+  const r = Array.isArray(d?.runes) ? d.runes[0] : d?.runes;
+  const nums = (x: unknown) => (Array.isArray(x) ? x.map(Number).filter((n) => Number.isFinite(n)) : []);
+  const strs = (x: unknown) => (Array.isArray(x) ? x.map(String) : undefined);
+  if (!r || !nums(r.primary_rune_ids).length) return undefined;
+  const primary = nums(r.primary_rune_ids), secondary = nums(r.secondary_rune_ids), shards = nums(r.stat_mod_ids);
+  return {
+    id: String(r.id ?? [...primary, ...secondary, ...shards].join("-")),
+    play: Number(r.play ?? 0) || 0,
+    primaryStyle: Number(r.primary_page_id ?? 0),
+    primaryName: r.primary_page_name ?? undefined,
+    primary,
+    primaryNames: strs(r.primary_rune_names),
+    secondaryStyle: Number(r.secondary_page_id ?? 0),
+    secondaryName: r.secondary_page_name ?? undefined,
+    secondary,
+    secondaryNames: strs(r.secondary_rune_names),
+    shards,
+    shardNames: strs(r.stat_mod_names),
+  };
+}
 
 /** Text of an MCP tool result, parsed as JSON when it is JSON. */
 function resultData(res: any): unknown {
@@ -127,12 +261,24 @@ function resultData(res: any): unknown {
 
 /** Item id lists of a field (core_items, fourth_items...), in the order the server gives them. */
 export function idLists(data: unknown, field: string): { ids: number[]; play: number }[] {
+  if (typeof data === "string") {
+    try {
+      data = parseCompact(data);
+    } catch {
+      return idListsLoose(data as string, field);
+    }
+  }
   if (data && typeof data === "object") {
     const d = (data as any).data ?? data;
     const v = d?.[field];
     const arr = Array.isArray(v) ? v : v ? [v] : [];
     return arr.map((x: any) => ({ ids: (x.ids ?? []).map(Number), play: Number(x.play ?? 0) })).filter((x) => x.ids.length);
   }
+  return [];
+}
+
+/** Last resort for compact text the parser could not read: regex on "CoreItems(...)". */
+function idListsLoose(data: string, field: string): { ids: number[]; play: number }[] {
   // OP.GG's compact text: "class CoreItems: ids,play,pick_rate" then "CoreItems([3118,4645,3157],29211,0.13)".
   const text = String(data);
   const cls = field.split("_").map((w) => w[0].toUpperCase() + w.slice(1)).join("");
@@ -148,46 +294,68 @@ export function idLists(data: unknown, field: string): { ids: number[]; play: nu
   return out;
 }
 
+/** What OP.GG says about one position of a champion. */
+export interface PositionStats {
+  pos: string;
+  core?: { ids: number[]; play: number };
+  next: { ids: number[]; play: number }[];
+  runes?: RunePage;
+}
+
+/**
+ * Every build played at least MIN_PLAY times: the core of each position, and its variants
+ * (two core items + a 4th/5th/6th item played that often). Each one comes with the main
+ * rune page of its position, when that page was played that often too.
+ */
+export function buildPool(perPos: PositionStats[], legendary: Set<number>, min = MIN_PLAY): Build[] {
+  const out: Build[] = [];
+  const seen = new Set<string>();
+  const legend = (ids: number[]) => ids.filter((x) => legendary.has(x));
+  for (const p of perPos) {
+    if (!p.core || p.core.play < min) continue;
+    const runes = p.runes && p.runes.play >= min ? p.runes : undefined;
+    const push = (ids: number[], play: number) => {
+      const core = legend(ids).slice(0, 3);
+      if (core.length < 3) return;
+      const key = [...core].sort().join("-") + (runes ? `~${runes.id}` : "");
+      if (seen.has(key)) return;
+      seen.add(key);
+      out.push({ id: core.join("-") + (runes ? `~${runes.id}` : ""), items: core, play, ...(runes ? { runes } : {}) });
+    };
+    const main = legend(p.core.ids);
+    push(main, p.core.play);
+    if (main.length < 3) continue;
+    for (const n of p.next) {
+      if (n.play < min) continue;
+      for (const extra of legend(n.ids)) {
+        if (main.includes(extra)) continue;
+        push([main[0], main[1], extra], n.play);
+        push([main[0], main[2], extra], n.play);
+      }
+    }
+  }
+  return out;
+}
+
 async function fromOpgg(champ: string, champName: string, legendary: Set<number>): Promise<Build[]> {
   const call = await mcpSession();
   const ask = async (position: string, champion: string) =>
-    resultData(await call("tools/call", { name: TOOL, arguments: { game_mode: "ranked", champion, position, desired_output_fields: FIELDS, client_app: "VillaLoL/1.0" } }));
+    resultData(await call("tools/call", { name: TOOL, arguments: { game_mode: "ranked", champion, position, lang: "fr_FR", desired_output_fields: FIELDS, client_app: "VillaLoL/1.0" } }));
   // The champion key: from its French display name first, then from its Data Dragon id.
   const keys = [...new Set([opggChampion(champName), opggChampion(champ.replace(/([a-z])([A-Z])/g, "$1 $2")), champ.toUpperCase()])];
-  const perPos: { pos: string; core?: { ids: number[]; play: number }; next: { ids: number[]; play: number }[] }[] = [];
+  const perPos: PositionStats[] = [];
   for (const key of keys) {
     for (const pos of POSITIONS) {
       const data = await ask(pos, key).catch(() => undefined);
       if (data == null) continue;
-      const core = idLists(data, "core_items")[0];
-      if (core) perPos.push({ pos, core, next: [...idLists(data, "fourth_items"), ...idLists(data, "fifth_items")] });
+      const parsed = typeof data === "string" ? (() => { try { return parseCompact(data); } catch { return data; } })() : data;
+      const core = idLists(parsed, "core_items")[0];
+      if (core) perPos.push({ pos, core, next: ["fourth_items", "fifth_items", "sixth_items"].flatMap((f) => idLists(parsed, f)), runes: runePage(parsed) });
     }
     if (perPos.length) break;
   }
-  if (!perPos.length) return [];
   perPos.sort((a, b) => (b.core!.play ?? 0) - (a.core!.play ?? 0));
-  const top = perPos[0].core!.play || 1;
-  const legend = (ids: number[]) => ids.filter((x) => legendary.has(x));
-  const out: Build[] = [];
-  const seen = new Set<string>();
-  const push = (ids: number[]) => {
-    const core = legend(ids).slice(0, 3);
-    const key = [...core].sort().join("-");
-    if (core.length === 3 && !seen.has(key)) {
-      seen.add(key);
-      out.push(buildOf(core));
-    }
-  };
-  // 1. The core build of each position the champion is really played in.
-  for (const p of perPos) if ((p.core!.play || top) >= top * 0.1) push(p.core!.ids);
-  // 2. Variants of the main core: its first two items plus a popular next item.
-  const main = legend(perPos[0].core!.ids);
-  for (const n of perPos[0].next) {
-    if (out.length >= 5) break;
-    const extra = legend(n.ids).find((x) => !main.slice(0, 2).includes(x));
-    if (extra && main.length >= 2) push([main[0], main[1], extra]);
-  }
-  return out.slice(0, 5);
+  return buildPool(perPos, legendary);
 }
 
 /** Five typical builds from Data Dragon when the stats server does not answer, by champion class. */
@@ -231,10 +399,11 @@ export interface ChampBuilds {
   builds: Build[];
 }
 
-/** Top 5 builds of a champion, cached per patch. */
+/** Builds of a champion played 10+ times this patch, cached per patch. */
 export async function getBuilds(champ: string): Promise<ChampBuilds> {
   const { version, champs } = await getChampions();
-  const key = `villa:builds:${version}:${champ.toLowerCase()}`;
+  // v2: whole pool of builds played 10+ times, with runes.
+  const key = `villa:builds2:${version}:${champ.toLowerCase()}`;
   const cached = await kvGet<ChampBuilds>(key).catch(() => undefined);
   if (cached?.builds.length) return cached;
   const items = await getItems();
@@ -256,8 +425,4 @@ export async function getBuilds(champ: string): Promise<ChampBuilds> {
   return out;
 }
 
-/** A build is respected when its core items are in the final inventory (2 of 3 for games under 25 min). */
-export function buildRespected(build: Build, finalItems: number[], durationSec: number) {
-  const have = build.items.filter((x) => finalItems.includes(x)).length;
-  return have >= (durationSec < 25 * 60 ? 2 : 3);
-}
+export { buildRespected } from "./collection";

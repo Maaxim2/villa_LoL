@@ -27,12 +27,20 @@ export async function fillCards(state: State, rnd = Math.random) {
   for (const p of state.players) {
     for (const card of p.collection?.cards ?? []) {
       let n = card.pendingBuilds ?? 0;
+      const noRunes = card.builds.filter((b) => !b.runes);
+      if (!n && !noRunes.length) continue;
+      const { builds } = await getBuilds(card.champ).catch(() => ({ builds: [] as Awaited<ReturnType<typeof getBuilds>>["builds"] }));
+      // Builds unlocked before runes existed: give them the runes of the same items, when known.
+      const same = (a: number[], b: number[]) => [...a].sort().join("-") === [...b].sort().join("-");
+      for (const old of noRunes) {
+        const match = builds.find((b) => b.runes && same(b.items, old.items) && !card.builds.some((x) => x.id === b.id));
+        if (match) Object.assign(old, { id: match.id, runes: match.runes });
+      }
       if (!n) continue;
-      const { builds } = await getBuilds(card.champ).catch(() => ({ builds: [] }));
       const free = builds.filter((b) => !card.builds.some((x) => x.id === b.id));
       while (n > 0 && free.length) {
         const b = free.splice(Math.floor(rnd() * free.length), 1)[0];
-        card.builds.push({ id: b.id, items: b.items });
+        card.builds.push({ id: b.id, items: b.items, ...(b.runes ? { runes: b.runes } : {}) });
         n--;
       }
       // Nothing left to unlock: drop what is owed. Keep it if the stats were unreachable.
