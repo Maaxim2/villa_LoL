@@ -200,6 +200,30 @@ export const bridge = (() => {
 /* ------------------------------------------------------------------ */
 
 export const VILLA: Pt = [168, 812];
+
+/**
+ * Regions of Runeterra (fan nods, original shapes). `biome` indexes the shader's biome table.
+ * The road climbs Bilgewater -> Ionia -> Demacia -> Noxus -> Piltover -> Mont Targon.
+ */
+export const REGIONS: { id: string; name: string; x: number; y: number; biome: number; label?: Pt }[] = [
+  { id: "bilgewater", name: "Bilgewater", x: 300, y: 885, biome: 0, label: [360, 930] },
+  { id: "ionia", name: "Ionia", x: 400, y: 560, biome: 1 },
+  { id: "demacia", name: "Demacia", x: 640, y: 790, biome: 2 },
+  { id: "noxus", name: "Noxus", x: 800, y: 440, biome: 3 },
+  { id: "piltover", name: "Piltover", x: 1150, y: 480, biome: 4 },
+  { id: "targon", name: "Mont Targon", x: 1470, y: 270, biome: 5, label: [1480, 330] },
+  { id: "freljord", name: "Freljord", x: 640, y: 140, biome: 6 },
+  { id: "shurima", name: "Shurima", x: 1390, y: 790, biome: 7 },
+  { id: "ixtal", name: "Ixtal", x: 1030, y: 860, biome: 8 },
+  { id: "shadow", name: "Îles Obscures", x: 80, y: 965, biome: 9 },
+  { id: "void", name: "Le Néant", x: 150, y: 170, biome: 10 },
+];
+export const BARON_PIT: Pt = [1118, 600];
+export const DRAGON_PIT: Pt = [948, 610];
+const bowl = (x: number, y: number, cx: number, cy: number, r: number) => {
+  const d = Math.hypot(x - cx, y - cy) / r;
+  return d < 1 ? (1 - d * d) ** 2 : 0;
+};
 /** Where the hamlet sits along the road. */
 export const HAMLET_T = 0.2;
 export const BEACONS: Pt[] = [[600, 470], [1218, 618], [1500, 470]];
@@ -249,6 +273,19 @@ function rawHeight(x: number, y: number) {
   // the summit
   const ds = Math.hypot(x - 1432, y - 150);
   h += 0.14 * Math.exp(-(ds * ds) / (2 * 110 * 110));
+  // Shurima: a wide, flat desert with long dunes
+  const desert = smooth(330, 160, Math.hypot((x - 1390) * 0.85, y - 800));
+  if (desert > 0) h += (0.13 + 0.012 * Math.sin((x * 0.6 + y) / 26 + fbm(x / 200, y / 200, 2) * 5) + fbm(x / 160, y / 160, 3) * 0.03 - h) * desert * 0.85;
+  // The Shadow Isles: a dark island off the coast
+  const isle = Math.hypot((x - 80) * 0.85, y - 965);
+  if (isle < 160) h = Math.min(h, -0.03 * smooth(160, 100, isle) + h * (1 - smooth(160, 100, isle)));
+  if (isle < 85) h = Math.max(h, (0.07 + fbm(x / 60, y / 60, 4) * 0.05) * smooth(85, 35, isle) - 0.01);
+  // The Void: a scarred crater
+  h -= 0.13 * bowl(x, y, 150, 170, 120);
+  h += 0.03 * bowl(x, y, 150, 170, 40);
+  // The Rift's pits by the river
+  h -= 0.035 * bowl(x, y, BARON_PIT[0], BARON_PIT[1], 30);
+  h -= 0.035 * bowl(x, y, DRAGON_PIT[0], DRAGON_PIT[1], 30);
   return h;
 }
 
@@ -324,7 +361,8 @@ export function buildTerrain(): Terrain {
     masks[i * 4 + 1] = Math.round(clamp((rv.dist[i] - riverWidth(t) + 8) / 32) * 255);
     const dv = Math.hypot(x - VILLA[0] - 120, y - VILLA[1] + 40);
     const dh = Math.hypot(x - hamlet.x, y - hamlet.y);
-    const fields = Math.max(smooth(190, 90, dv), smooth(150, 60, dh)) * smooth(0.12, 0.05, height[i]);
+    const dd = Math.hypot(x - 600, y - 800);
+    const fields = Math.max(smooth(190, 90, dv), smooth(150, 60, dh), smooth(190, 90, dd)) * smooth(0.14, 0.05, height[i]);
     masks[i * 4 + 2] = Math.round(clamp(fields + fbm(x / 90, y / 90, 3) * 0.3) * 255);
     const clear = Math.max(smooth(110, 60, Math.hypot(x - VILLA[0], y - VILLA[1])), smooth(70, 30, dh));
     masks[i * 4 + 3] = Math.round(clamp(clear) * 255);

@@ -6,6 +6,7 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { paintTerrain } from "./render";
+import { addLandmarks } from "./landmarks";
 import { BEACONS, buildTerrain, CELL, GRID, HAMLET_T, RELIEF, routeAt, bridge, VILLA, WORLD, type Terrain } from "./terrain";
 
 /** Vertical exaggeration on screen (world px per height unit). */
@@ -29,6 +30,8 @@ export interface MapScene {
   /** Screen position (css px) of a map point, `up` scene units above the ground; visible = in front of the camera. */
   project(x: number, y: number, up?: number): { x: number; y: number; visible: boolean };
   setSize(w: number, h: number): void;
+  /** Easter egg under a screen point (css px), if any. */
+  pick(x: number, y: number): string | undefined;
   /** Back to the starting view. */
   home(): void;
   /** Centre the camera on a map point. */
@@ -93,15 +96,18 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   const skirt = (pts: [number, number][]) => {
     const verts: number[] = [];
     const cols: number[] = [];
-    const top = new THREE.Color(night ? 0x2a2a28 : 0x6a5c48), mid = new THREE.Color(night ? 0x1c1d1e : 0x4a4136), low = new THREE.Color(night ? 0x131416 : 0x2d2822);
+    const gold = new THREE.Color(night ? 0x8a7650 : 0xc9a560), top = new THREE.Color(night ? 0x2b2219 : 0x4a3424), low = new THREE.Color(night ? 0x151110 : 0x231912);
     for (let i = 0; i < pts.length - 1; i++) {
       const [ax, az] = pts[i], [bx, bz] = pts[i + 1];
       const ay = groundY(terrain, ax, az), by = groundY(terrain, bx, bz);
-      const quad = [[ax, ay, az, top], [bx, by, bz, top], [ax, -BASE, az, low], [bx, by, bz, top], [bx, -BASE, bz, low], [ax, -BASE, az, low]] as const;
-      for (const [x, y, z, c] of quad) {
+      const rim = 3.5;
+      const quads = [
+        [[ax, ay, az, gold], [bx, by, bz, gold], [ax, ay - rim, az, gold], [bx, by, bz, gold], [bx, by - rim, bz, gold], [ax, ay - rim, az, gold]],
+        [[ax, ay - rim, az, top], [bx, by - rim, bz, top], [ax, -BASE, az, low], [bx, by - rim, bz, top], [bx, -BASE, bz, low], [ax, -BASE, az, low]],
+      ] as const;
+      for (const quad of quads) for (const [x, y, z, c] of quad) {
         verts.push(x - WORLD.w / 2, y, z - WORLD.h / 2);
-        const cc = y < 0 ? low : y < 30 ? mid : c;
-        cols.push(cc.r, cc.g, cc.b);
+        cols.push(c.r, c.g, c.b);
       }
     }
     const g = new THREE.BufferGeometry();
@@ -129,8 +135,8 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   const roofTerra = new THREE.MeshLambertMaterial({ color: 0xa0543a });
   const roofSlate = new THREE.MeshLambertMaterial({ color: 0x4d5560 });
   const windowMat = new THREE.MeshBasicMaterial({ color: 0xffc977 });
-  const sun = new THREE.DirectionalLight(0xfff2dc, 3);
-  sun.position.set(-620, 700, -580);
+  const sun = new THREE.DirectionalLight(0xffe2b8, 3);
+  sun.position.set(-900, 620, -330);
   const hemi = new THREE.HemisphereLight(0xdfe6ee, 0x7a7660, 1.8);
   scene.add(sun, hemi);
 
@@ -184,16 +190,6 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   const bt = routeAt(bridge.t);
   place(br, bt.x, bt.y, -Math.atan2(-bt.nx, bt.ny));
 
-  // Summit: a small stone shrine
-  const top = routeAt(1);
-  const shrine = new THREE.Group();
-  const plinth = new THREE.Mesh(new THREE.CylinderGeometry(9, 11, 3, 6), wallStone);
-  plinth.position.y = 1.5;
-  const obelisk = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 2.6, 22, 4), new THREE.MeshLambertMaterial({ color: 0xcdb98a }));
-  obelisk.position.y = 14;
-  shrine.add(plinth, obelisk);
-  place(shrine, top.x, top.y);
-
   // Beacons: stone towers, a fire when lit
   const fires: THREE.Mesh[] = [];
   for (const [bx, by] of BEACONS) {
@@ -208,6 +204,8 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     tower.add(body, crown, fire);
     place(tower, bx, by);
   }
+
+  const marks = addLandmarks(scene, place);
 
   /* ---------- camera: free orbit (drag to turn, pinch / wheel to zoom, two fingers / right click to move) ---------- */
   let W = 1, Hh = 1;
@@ -268,11 +266,12 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     const tex = getTex(n);
     if (tex) mat.map = tex;
     mat.needsUpdate = true;
-    sun.color.set(n ? 0x9fb3d9 : 0xfff2dc);
+    sun.color.set(n ? 0x9fb3d9 : 0xffe2b8);
     sun.intensity = n ? 1.1 : 3;
-    sun.position.set(n ? 600 : -620, 700, -580);
+    if (n) sun.position.set(600, 700, -580); else sun.position.set(-900, 620, -330);
     hemi.intensity = n ? 0.7 : 1.8;
     windowMat.color.set(n ? 0xffc977 : 0x9fb0b8);
+    marks.nightLights.forEach((m) => { m.visible = true; });
   };
   applyNight(night);
 
@@ -289,6 +288,12 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
       camera.aspect = W / Hh;
       camera.updateProjectionMatrix();
       if (started && !userMoved && wasPortrait !== camera.aspect < 0.9) home();
+    },
+    pick(x, y) {
+      const ray = new THREE.Raycaster();
+      ray.setFromCamera(new THREE.Vector2((x / W) * 2 - 1, -(y / Hh) * 2 + 1), camera);
+      const hit = ray.intersectObjects(marks.hits, false)[0];
+      return hit?.object.userData.egg as string | undefined;
     },
     home() {
       userMoved = false;

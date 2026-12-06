@@ -5,7 +5,8 @@
  * the three beacons light up with the team's collection milestones.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BEACONS, bridge, HAMLET_T, routeAt, VILLA } from "./terrain";
+import { BEACONS, bridge, REGIONS, routeAt, VILLA } from "./terrain";
+import { EGGS } from "./landmarks";
 import type { MapScene } from "./scene";
 import "./map.css";
 
@@ -34,11 +35,10 @@ export const xpToT = (xp: number) => Math.min(1, xp / XP_MAX);
 
 const STAGES: { level: number; name: string }[] = [
   { level: 1, name: "La Villa" },
-  { level: 3, name: "Le Hameau" },
   { level: 5, name: "Le Pont" },
-  { level: 7, name: "Le Col" },
   { level: SUMMIT, name: "Le Sommet" },
 ];
+const EGG_KEY = "villa:eggs";
 
 export function VillaMap({ players, dex, milestones, night }: {
   players: MapPlayer[];
@@ -54,6 +54,23 @@ export function VillaMap({ players, dex, milestones, night }: {
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<string>();
+  const [egg, setEgg] = useState<string>();
+  const [found, setFound] = useState<string[]>([]);
+  useEffect(() => { try { setFound(JSON.parse(localStorage.getItem(EGG_KEY) || "[]")); } catch { /* private mode */ } }, []);
+  const down = useRef<{ x: number; y: number }>(undefined);
+  const tapEgg = (cx: number, cy: number) => {
+    const r = wrap.current!.getBoundingClientRect();
+    const id = sceneRef.current?.pick(cx - r.left, cy - r.top);
+    if (!id) return;
+    setEgg(id);
+    setOpen(undefined);
+    setFound((f) => {
+      if (f.includes(id)) return f;
+      const next = [...f, id];
+      try { localStorage.setItem(EGG_KEY, JSON.stringify(next)); } catch { /* private mode */ }
+      return next;
+    });
+  };
 
   // Where each player stands, fanned out when several share a spot.
   const placed = useMemo(() => {
@@ -85,9 +102,10 @@ export function VillaMap({ players, dex, milestones, night }: {
   const labels = useMemo(() => {
     const L: { key: string; x: number; y: number; up: number; text: string; sub?: string; kind: string; lit?: boolean }[] = [];
     for (const s of STAGES) {
-      const at = s.level === 1 ? { x: VILLA[0], y: VILLA[1] } : s.name === "Le Pont" ? routeAt(bridge.t) : s.name === "Le Hameau" ? routeAt(HAMLET_T) : routeAt(xpToT(xpForLevel(s.level)));
+      const at = s.level === 1 ? { x: VILLA[0], y: VILLA[1] } : s.name === "Le Pont" ? routeAt(bridge.t) : routeAt(xpToT(xpForLevel(s.level)));
       L.push({ key: s.name, x: at.x, y: at.y, up: 0, text: s.name, kind: "place" });
     }
+    for (const r of REGIONS) L.push({ key: r.id, x: r.label?.[0] ?? r.x, y: r.label?.[1] ?? r.y, up: 60, text: r.name, kind: "region" });
     for (let l = 2; l <= SUMMIT; l++) {
       const r = routeAt(xpToT(xpForLevel(l)));
       L.push({ key: `lv${l}`, x: r.x, y: r.y, up: 0, text: String(l), kind: "level" });
@@ -166,6 +184,12 @@ export function VillaMap({ players, dex, milestones, night }: {
       <div
         ref={wrap}
         className="vmap-stage"
+        onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY }; }}
+        onPointerUp={(e) => {
+          const d = down.current;
+          down.current = undefined;
+          if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) tapEgg(e.clientX, e.clientY);
+        }}
       >
         <canvas ref={canvas} className={ready ? "on" : ""} />
         {!ready && !failed && <div className="vmap-wait">Chargement de la carte…</div>}
@@ -206,11 +230,25 @@ export function VillaMap({ players, dex, milestones, night }: {
         <div className="vmap-legend">
           <b>Collection de la villa</b>
           <span>{dex} champions</span>
+          <span className="eggs">Secrets trouvés : {found.length} / {EGGS.length}</span>
           <div className="vmap-beacons">
             {milestones.map((m) => <i key={m.n} className={m.done ? "lit" : ""} title={m.label}>{m.n}</i>)}
           </div>
         </div>
       </div>
+      {egg && (() => {
+        const e = EGGS.find((x) => x.id === egg)!;
+        return (
+          <div className="vmap-card egg">
+            <div className="row spread">
+              <b>{e.title}</b>
+              <button className="btn ghost small" onClick={() => setEgg(undefined)}>Fermer</button>
+            </div>
+            <p className="muted">{e.text}</p>
+            <p className="eggs">Secret {found.indexOf(e.id) + 1} sur {EGGS.length}</p>
+          </div>
+        );
+      })()}
       {openP && (
         <div className="vmap-card">
           <div className="row spread">

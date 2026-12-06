@@ -51,7 +51,7 @@
 .vmap-pin:hover .head { transform: scale(1.08); }
 
 .vmap-legend {
-  position: absolute; left: 12px; bottom: 12px; padding: 8px 12px; border-radius: 10px;
+  position: absolute; left: 12px; top: 12px; padding: 8px 12px; border-radius: 10px;
   background: rgba(18, 22, 26, 0.78); color: #e4e6e3; font-size: 11px; display: grid; gap: 2px; pointer-events: none;
 }
 .vmap-legend b { font-family: var(--f-title); letter-spacing: 0.1em; text-transform: uppercase; font-size: 10px; color: #e4d4a8; }
@@ -81,3 +81,14 @@
   .vmap-pin .name { bottom: 61px; font-size: 10px; }
   .vmap-card { top: auto; bottom: 54px; right: 10px; }
 }
+
+.vmap-mark.region .tag {
+  transform: translate(-50%, -50%); font-family: Cinzel, serif; font-weight: 900; font-size: 16px; letter-spacing: 0.22em;
+  color: #f3e3b8; text-shadow: 0 2px 3px rgba(0, 0, 0, 0.9), 0 0 14px rgba(0, 0, 0, 0.55);
+}
+.vmap-mark.region .tag::after { content: ""; display: block; margin: 3px auto 0; width: 70%; height: 1px; background: linear-gradient(90deg, transparent, #c9a560, transparent); }
+.vmap.night .vmap-mark.region .tag { color: #d9cfb4; }
+.vmap-legend .eggs, .vmap-card .eggs { color: #c9a560; font-size: 10.5px; letter-spacing: 0.04em; }
+.vmap-card.egg { border-color: rgba(201, 165, 96, 0.6); }
+.vmap-card.egg b { font-family: Cinzel, serif; letter-spacing: 0.08em; color: #f0e5c3; }
+@media (max-width: 760px) { .vmap-mark.region .tag { font-size: 13px; letter-spacing: 0.16em; } }
