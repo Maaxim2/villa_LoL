@@ -55,6 +55,8 @@ export interface Pending {
   createdAt: number;
   /** Roulette only: imposed role (teamPosition) for players with a fixed champion pool. */
   role?: string;
+  /** Theme only: champion lent to a collector who owns no card that fits (puuid -> champion). */
+  loans?: Record<string, string>;
 }
 
 export interface Account {

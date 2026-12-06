@@ -1,4 +1,4 @@
-import { applyCollection, gameCounts, type CollectionInput } from "./collection";
+import { addCapture, applyCollection, gameCounts, type CollectionInput } from "./collection";
 import type {
   BetCategory,
   BingoCell,
@@ -515,6 +515,12 @@ export function processMatch(
         if (p.win) add(p.puuid, POINTS.rouletteWin, `Roulette : victoire avec ${wanted}`);
         notes.push(`🎰 ${pl.gameName} a joué ${wanted} (roulette)${p.win ? " et a gagné !" : ""}`);
         if (p.win) reroll(p.puuid, "victoire avec le coffre");
+        // Collection: winning with the chest champion captures it (or upgrades the card).
+        if (p.win && state.collectionOn && !pl.pool?.length) {
+          const res = addCapture(pl, pl.roulette.key, m.start);
+          const what = res === "new" ? "capture sa carte" : res === "upgrade" ? "améliore sa carte" : "a déjà sa carte au max";
+          notes.push(`🃏 Coffre gagné : ${pl.gameName} ${what} ${pl.roulette.key}`);
+        }
       } else {
         notes.push(`🎰 ${pl.gameName} n'a pas joué ${wanted} (roulette ratée)`);
       }

@@ -167,7 +167,8 @@ export function liveView(state: State, pl: Player, data: LiveData): LiveView | u
     if (c) quests.push({ kind: "contrat", label: c.label, status: liveStatus(c.test, p, m) });
   }
   const theme = state.theme && THEMES[state.theme.key];
-  if (theme) quests.push({ kind: "theme", label: `Thème : ${theme.label}`, status: "synchro" });
+  const loan = state.theme?.loans?.[pl.puuid];
+  if (theme) quests.push({ kind: "theme", label: `Thème : ${theme.label}`, status: "synchro", detail: loan ? `Champion prêté : ${loan}` : undefined });
   for (const x of state.imposed ?? []) {
     if (x.target !== pl.puuid) continue;
     const by = state.players.find((q) => q.puuid === x.by)?.gameName ?? "?";

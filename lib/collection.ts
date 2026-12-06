@@ -35,7 +35,6 @@ export const TEAM_MILESTONES: { n: number; label: string }[] = [
   { n: 50, label: "Trophée de la villa" },
 ];
 
-export const MODES = ["ARAM", "Arène", "Flex à 5", "Partie personnalisée 5v5", "Draft aveugle", "URF ou mode du moment"];
 
 /** LePalouf's goals, by role: damage/min, CS/min, max deaths, vision/min. */
 export const ROLE_GOALS: Record<string, { dmg: number; cs: number; deaths: number; vision: number }> = {
@@ -104,6 +103,25 @@ export function allowedChamps(state: State, pl: Player, start: number): string[]
   if (dp?.champ && dp.at != null && start >= dp.at) out.push(dp.champ);
   if (state.king?.target === pl.puuid && state.king.champ && state.king.at != null && start >= state.king.at) out.push(state.king.champ);
   for (const x of state.imposed ?? []) if (x.target === pl.puuid && x.champ && start >= x.at) out.push(x.champ);
+  const loan = state.theme?.loans?.[pl.puuid];
+  if (loan && start >= state.theme!.createdAt) out.push(loan);
+  return out;
+}
+
+/**
+ * A theme was drawn: every collector who owns no card that fits it gets a random fitting
+ * champion lent for the themed game, so the theme never locks them out of progressing.
+ */
+export function themeLoans(state: State, fits: string[], rnd = Math.random): Record<string, string> {
+  const out: Record<string, string> = {};
+  if (!state.collectionOn || !fits.length) return out;
+  const fitSet = new Set(fits.map((c) => c.toLowerCase()));
+  for (const pl of state.players) {
+    if (isPoolPlayer(pl)) continue;
+    const cards = pl.collection?.cards ?? [];
+    if (cards.some((c) => fitSet.has(c.champ.toLowerCase()))) continue;
+    out[pl.puuid] = fits[Math.floor(rnd() * fits.length)];
+  }
   return out;
 }
 
