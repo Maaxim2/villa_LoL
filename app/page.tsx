@@ -1324,7 +1324,7 @@ function WorldTab({ state, me, send }: Ctx) {
           <div className="err">Ton appareil ne peut pas afficher la carte en 3D.</div>
         )}
         <p className="muted" style={{ marginTop: 10 }}>
-          Chacun monte de la villa jusqu'au sommet (niveau 10) en gagnant de l'XP. Les phares s'allument quand la collection de la villa
+          Chacun monte de la villa jusqu'au sommet du Mont Targon (niveau 13, environ 40 games) en gagnant de l'XP ; les pions avancent quand vous progressez. Les phares s'allument quand la collection de la villa
           atteint {state.teamMilestones.map((m) => m.n).join(", ")} champions. Des secrets sont cachés sur la carte : clique dessus pour gagner de l'XP. Fais glisser pour tourner, pince ou molette pour zoomer, deux doigts pour te déplacer.
         </p>
       </section>
