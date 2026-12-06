@@ -198,12 +198,15 @@ void main(){
   float lone = step(0.93, treeId) * smoothstep(0.01, 0.03, h) * (1.0 - smoothstep(0.4, 0.55, h))
              * smoothstep(8.0, 12.0, roadD) * smoothstep(3.0, 6.0, rivD) * (1.0 - smoothstep(0.3, 0.45, slope)) * (1.0 - clearing * 0.7)
              * (1.0 - bio.sand);
-  float canopy = 1.0 - smoothstep(0.75, 1.0, tr.z);
+  // ragged crowns, dark gaps under the canopy
+  float rag = fbm(p / 1.6 + treeId * 13.0) * 0.45;
+  float canopy = 1.0 - smoothstep(0.62, 0.95, tr.z + rag - 0.18);
+  col = mix(col, col * 0.45, forest * (1.0 - canopy) * 0.8);
   float trees = max(forest * mix(0.55, 1.0, canopy), lone * canopy * 0.95);
   vec3 treeN = vec3(0.0);
   if (trees > 0.0) {
     float q = clamp(tr.z, 0.0, 1.0);
-    treeN = normalize(vec3(tr.xy * 1.3, sqrt(max(0.0, 1.0 - q * q)) + 0.2));
+    treeN = normalize(vec3(tr.xy * 0.8 + (vec2(fbm(p / 1.3), fbm(p / 1.3 + 5.0)) - 0.5) * 1.1, sqrt(max(0.0, 1.0 - q * q)) + 0.45));
     vec3 leaf = mix(bio.leafA, bio.leafB, treeId);
     // blossom: a mix of pink canopies and green ones
     vec3 green = mix(vec3(0.17, 0.30, 0.15), vec3(0.24, 0.36, 0.17), treeId);
@@ -211,9 +214,10 @@ void main(){
     leaf = mix(leaf, vec3(0.19, 0.25, 0.20), smoothstep(0.3, 0.5, h) * (1.0 - bio.dead));
     // snow on conifers
     leaf = mix(leaf, vec3(0.85, 0.88, 0.92), bio.snow * smoothstep(0.4, 0.9, tr.y * 0.5 + 0.5) * 0.7);
+    leaf *= 0.82 + 0.32 * fbm(p / 1.1 + 3.0);
     col = mix(col, leaf, trees * (1.0 - bio.dead * 0.25 * canopy));
   }
-  vec3 nn = normalize(mix(n, treeN, trees * canopy * 0.75));
+  vec3 nn = normalize(mix(n, treeN, trees * canopy * 0.6));
 
   float road = 1.0 - smoothstep(3.0, 4.2, roadD);
   float verge = (1.0 - smoothstep(4.2, 6.5, roadD)) * (1.0 - road);

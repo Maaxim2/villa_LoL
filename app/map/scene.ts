@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { paintTerrain } from "./render";
 import { addLandmarks } from "./landmarks";
+import { boxUV, mat, skyEnv, tileOf, waveNormals, type MatKind } from "./materials";
 import { BEACONS, buildTerrain, CELL, GRID, HAMLET_T, RELIEF, routeAt, bridge, VILLA, WORLD, type Terrain } from "./terrain";
 
 /** Vertical exaggeration on screen (world px per height unit). */
@@ -61,11 +62,16 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, alpha: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(dpr);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.05;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+  const small = Math.min(window.innerWidth, window.innerHeight) < 700;
   const scene = new THREE.Scene();
   const camera = new THREE.PerspectiveCamera(34, 1.6, 5, 9000);
 
   /* ---------- terrain mesh ---------- */
-  const SEG_X = 400, SEG_Z = 250;
+  const SEG_X = small ? 480 : 640, SEG_Z = small ? 300 : 400;
   const geo = new THREE.PlaneGeometry(WORLD.w, WORLD.h, SEG_X, SEG_Z);
   geo.rotateX(-Math.PI / 2);
   const pos = geo.attributes.position as THREE.BufferAttribute;
@@ -75,7 +81,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   }
   geo.computeVertexNormals();
   const texFor = (n: boolean) => {
-    const img = paintTerrain(2400, n);
+    const img = paintTerrain(Math.min(small ? 3072 : 4096, renderer.capabilities.maxTextureSize), n);
     const tex = img ? new THREE.CanvasTexture(img) : undefined;
     if (tex) {
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -87,9 +93,28 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   };
   const textures: Record<string, THREE.Texture | undefined> = {};
   const getTex = (n: boolean) => (textures[n ? "n" : "d"] ??= texFor(n));
-  const mat = new THREE.MeshBasicMaterial({ map: getTex(night) ?? null, color: getTex(night) ? 0xffffff : 0x6b7a5a });
-  const ground = new THREE.Mesh(geo, mat);
+  const tmat = new THREE.MeshBasicMaterial({ map: getTex(night) ?? null, color: getTex(night) ? 0xffffff : 0x6b7a5a });
+  tmat.toneMapped = false;
+  const ground = new THREE.Mesh(geo, tmat);
   scene.add(ground);
+  // Buildings cast real shadows on the (baked) ground through a shadow-only copy of it.
+  const shadowCatcher = new THREE.Mesh(geo, new THREE.ShadowMaterial({ opacity: 0.42, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+  shadowCatcher.receiveShadow = true;
+  scene.add(shadowCatcher);
+
+  /* ---------- sea: a moving, reflective surface over the painted water ---------- */
+  const waves = waveNormals();
+  waves.repeat.set(14, 9);
+  const waves2 = waves.clone();
+  waves2.repeat.set(5, 3.2);
+  const sea = new THREE.Mesh(
+    new THREE.PlaneGeometry(WORLD.w, WORLD.h),
+    new THREE.MeshPhysicalMaterial({ color: 0x0f3a4a, transparent: true, opacity: 0.38, roughness: 0.06, metalness: 0, normalMap: waves, normalScale: new THREE.Vector2(0.35, 0.35), clearcoat: 1, clearcoatRoughness: 0.08, clearcoatNormalMap: waves2, clearcoatNormalScale: new THREE.Vector2(0.25, 0.25), depthWrite: false }),
+  );
+  sea.rotateX(-Math.PI / 2);
+  sea.position.y = 0.25;
+  sea.renderOrder = 1;
+  scene.add(sea);
 
   /* ---------- the model's base (cut edges like a relief model) ---------- */
   const edgeMat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
@@ -113,7 +138,9 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     const g = new THREE.BufferGeometry();
     g.setAttribute("position", new THREE.Float32BufferAttribute(verts, 3));
     g.setAttribute("color", new THREE.Float32BufferAttribute(cols, 3));
-    return new THREE.Mesh(g, edgeMat);
+    const sk = new THREE.Mesh(g, edgeMat);
+    sk.userData.noShadow = true;
+    return sk;
   };
   const step = 8;
   const south: [number, number][] = [], north: [number, number][] = [], west: [number, number][] = [], east: [number, number][] = [];
@@ -130,15 +157,25 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   scene.add(shadowPlane);
 
   /* ---------- buildings ---------- */
-  const wall = new THREE.MeshLambertMaterial({ color: 0xe9e1d0 });
-  const wallStone = new THREE.MeshLambertMaterial({ color: 0xb9ae9a });
-  const roofTerra = new THREE.MeshLambertMaterial({ color: 0xa0543a });
-  const roofSlate = new THREE.MeshLambertMaterial({ color: 0x4d5560 });
-  const windowMat = new THREE.MeshBasicMaterial({ color: 0xffc977 });
-  const sun = new THREE.DirectionalLight(0xffe2b8, 3);
+  const wall = mat("stucco");
+  const wallStone = mat("stone");
+  const roofTerra = mat("roofTerra");
+  const roofSlate = mat("roofSlate");
+  const windowMat = new THREE.MeshStandardMaterial({ color: 0x1b1d22, emissive: 0xffc977, emissiveIntensity: 0, roughness: 0.3 });
+  const sun = new THREE.DirectionalLight(0xffe2b8, 2.6);
   sun.position.set(-900, 620, -330);
-  const hemi = new THREE.HemisphereLight(0xdfe6ee, 0x7a7660, 1.8);
-  scene.add(sun, hemi);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(small ? 2048 : 4096, small ? 2048 : 4096);
+  const sc = sun.shadow.camera as THREE.OrthographicCamera;
+  sc.left = -1100; sc.right = 1100; sc.top = 900; sc.bottom = -900; sc.near = 10; sc.far = 3200;
+  sc.updateProjectionMatrix();
+  sun.shadow.bias = -0.0004;
+  sun.shadow.normalBias = 0.6;
+  sun.shadow.radius = 3;
+  const hemi = new THREE.HemisphereLight(0xdfe6ee, 0x7a7660, 0.6);
+  scene.add(sun, sun.target, hemi);
+  const envs: Record<string, THREE.Texture> = {};
+  const envFor = (n: boolean) => (envs[n ? "n" : "d"] ??= skyEnv(renderer, n));
 
   const place = (o: THREE.Object3D, x: number, y: number, rot = 0) => {
     o.position.copy(toScene(terrain, x, y));
@@ -151,9 +188,28 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   const main = roofHouse(30, 18, 11, roofTerra, wall);
   const wing = roofHouse(16, 14, 8, roofTerra, wall);
   wing.position.set(20, 0, 10);
-  const pool = new THREE.Mesh(new THREE.BoxGeometry(22, 0.8, 10), new THREE.MeshBasicMaterial({ color: 0x3fb8c9 }));
+  const pool = new THREE.Mesh(new THREE.BoxGeometry(22, 0.8, 10), new THREE.MeshPhysicalMaterial({ color: 0x2fb2c8, roughness: 0.05, clearcoat: 1, normalMap: waves, normalScale: new THREE.Vector2(0.2, 0.2) }));
   pool.position.set(-4, 0.4, 20);
-  const deck = new THREE.Mesh(new THREE.BoxGeometry(34, 0.5, 18), new THREE.MeshLambertMaterial({ color: 0xd8cdb4 }));
+  const deck = new THREE.Mesh(new THREE.BoxGeometry(34, 0.5, 18), mat("wood"));
+  // palm trees around the pool
+  const palm = (x: number, z: number, h: number, lean: number) => {
+    const g = new THREE.Group();
+    const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.35, 0.6, h, 6), new THREE.MeshStandardMaterial({ color: 0x7a6248, roughness: 1 }));
+    trunk.position.y = h / 2;
+    g.add(trunk);
+    const leafM = new THREE.MeshStandardMaterial({ color: 0x3f6a2c, roughness: 0.8, side: THREE.DoubleSide });
+    for (let i = 0; i < 7; i++) {
+      const leaf = new THREE.Mesh(new THREE.PlaneGeometry(1.6, 7), leafM);
+      leaf.position.set(0, h, 0);
+      leaf.rotation.set(-1.1, (i / 7) * Math.PI * 2, 0, "YXZ");
+      leaf.translateY(3);
+      g.add(leaf);
+    }
+    g.rotation.z = lean;
+    g.position.set(x, 0, z);
+    return g;
+  };
+  villa.add(palm(-22, 24, 11, 0.12), palm(14, 26, 9, -0.15), palm(-26, 8, 12, 0.05));
   deck.position.set(-4, 0.2, 20);
   const lights: THREE.Mesh[] = [];
   for (let i = 0; i < 4; i++) {
@@ -206,6 +262,18 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   }
 
   const marks = addLandmarks(scene, place);
+  // Textures at their real scale, shadows on every building
+  scene.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || m === ground || m === shadowCatcher || m === sea || m.userData.noShadow) return;
+    m.castShadow = true;
+    m.receiveShadow = true;
+    const ms = m.material as THREE.MeshStandardMaterial;
+    const kind = (["stone", "whiteStone", "darkStone", "sandstone", "jade", "roofTerra", "roofBlue", "roofSlate", "roofRed", "wood", "stucco", "brass", "gold", "crimson", "cloth"] as MatKind[]).find((k) => mat(k) === ms);
+    if (kind) boxUV(m.geometry, tileOf(kind));
+  });
+  ground.castShadow = false;
+  shadowCatcher.castShadow = false;
 
   /* ---------- camera: free orbit (drag to turn, pinch / wheel to zoom, two fingers / right click to move) ---------- */
   let W = 1, Hh = 1;
@@ -226,7 +294,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   controls.addEventListener("start", () => { userMoved = true; });
   const home = () => {
     const aspect = W / Hh;
-    const tilt = THREE.MathUtils.degToRad(52);
+    const tilt = THREE.MathUtils.degToRad(44);
     controls.target.set(0, 40, 20);
     if (aspect < 0.9) {
       // Portrait phone: look from the west, so the road climbs from the bottom (villa) to the top (summit).
@@ -260,18 +328,29 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     } else controls.autoRotate = false;
     clampTarget();
     controls.update();
+    if (!reduce) {
+      waves.offset.set(time / 90000, time / 140000);
+      waves2.offset.set(-time / 160000, time / 120000);
+    }
   };
 
   const applyNight = (n: boolean) => {
     const tex = getTex(n);
-    if (tex) mat.map = tex;
-    mat.needsUpdate = true;
+    if (tex) tmat.map = tex;
+    tmat.needsUpdate = true;
     sun.color.set(n ? 0x9fb3d9 : 0xffe2b8);
-    sun.intensity = n ? 1.1 : 3;
+    sun.intensity = n ? 0.9 : 2.6;
+    scene.environment = envFor(n);
+    scene.environmentIntensity = n ? 0.35 : 0.9;
+    scene.fog = new THREE.FogExp2(n ? 0x141a24 : 0xc9d3dc, n ? 0.00022 : 0.00016);
+    sea.material.color.set(n ? 0x0a1a26 : 0x0f3a4a);
     if (n) sun.position.set(600, 700, -580); else sun.position.set(-900, 620, -330);
-    hemi.intensity = n ? 0.7 : 1.8;
-    windowMat.color.set(n ? 0xffc977 : 0x9fb0b8);
-    marks.nightLights.forEach((m) => { m.visible = true; });
+    hemi.intensity = n ? 0.25 : 0.6;
+    windowMat.emissiveIntensity = n ? 1.4 : 0;
+    marks.nightLights.forEach((m) => {
+      const mm = m.material as THREE.MeshStandardMaterial;
+      if (mm.emissiveIntensity !== undefined) mm.emissiveIntensity = mm.userData.base ??= mm.emissiveIntensity, mm.emissiveIntensity = n ? Math.max(1.2, mm.userData.base) : mm.userData.base;
+    });
   };
   applyNight(night);
 

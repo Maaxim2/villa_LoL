@@ -4,6 +4,7 @@
  */
 import * as THREE from "three";
 import { BARON_PIT, DRAGON_PIT, routeAt, type Pt } from "./terrain";
+import { mat } from "./materials";
 
 export interface Egg { id: string; title: string; text: string; x: number; y: number }
 
@@ -22,164 +23,270 @@ export const EGGS: Egg[] = [
 
 type Place = (o: THREE.Object3D, x: number, y: number, rot?: number) => THREE.Object3D;
 
-const lam = (c: number, emissive = 0) => new THREE.MeshLambertMaterial({ color: c, emissive });
+const lam = (c: number, emissive = 0) => new THREE.MeshStandardMaterial({ color: c, emissive, roughness: 0.8 });
+const M = mat;
 const box = (w: number, h: number, d: number, m: THREE.Material) => { const g = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); g.position.y = h / 2; return g; };
-const cyl = (r1: number, r2: number, h: number, m: THREE.Material, seg = 10) => { const g = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, seg), m); g.position.y = h / 2; return g; };
+const cyl = (r1: number, r2: number, h: number, m: THREE.Material, seg = 16) => { const g = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, seg), m); g.position.y = h / 2; return g; };
+const cone = (r: number, h: number, m: THREE.Material, seg = 16) => { const g = new THREE.Mesh(new THREE.ConeGeometry(r, h, seg), m); g.position.y = h / 2; return g; };
 const at = <T extends THREE.Object3D>(o: T, x: number, y: number, z: number) => { o.position.x += x; o.position.y += y; o.position.z += z; return o; };
+
+/** Crenellations along a segment (local x axis). */
+function merlons(len: number, y: number, depth: number, m: THREE.Material, size = 2.2) {
+  const g = new THREE.Group();
+  const n = Math.max(2, Math.floor(len / (size * 2)));
+  for (let i = 0; i < n; i++) g.add(at(box(size, size * 1.2, depth, m), -len / 2 + size / 2 + (i * (len - size)) / (n - 1), y, 0));
+  return g;
+}
+/** Round tower with crenels or a cone roof. */
+function tower(r: number, h: number, wall: THREE.Material, roof?: THREE.Material, roofH = r * 2.2) {
+  const g = new THREE.Group();
+  g.add(cyl(r, r * 1.08, h, wall, 20));
+  g.add(at(cyl(r * 1.18, r * 1.18, 1.6, wall, 20), 0, h - 0.4, 0));
+  if (roof) g.add(at(cone(r * 1.3, roofH, roof, 20), 0, h + 1.2, 0));
+  else for (let i = 0; i < 10; i++) {
+    const a = (i / 10) * Math.PI * 2;
+    g.add(at(box(1.6, 2, 1.6, wall), Math.cos(a) * r * 1.05, h + 1.2, Math.sin(a) * r * 1.05));
+  }
+  return g;
+}
+/** Window panes, lit at night. */
+function windows(lights: THREE.Mesh[], n: number, w: number, y: number, z: number, span: number, color = 0xffc97a) {
+  const g = new THREE.Group();
+  const m = new THREE.MeshStandardMaterial({ color: 0x1b1d22, emissive: color, emissiveIntensity: 0, roughness: 0.3 });
+  for (let i = 0; i < n; i++) {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 1.5), m);
+    p.position.set(-span / 2 + (span * (i + 0.5)) / n, y, z);
+    g.add(p);
+  }
+  lights.push(g.children[0] as THREE.Mesh);
+  return g;
+}
+/** Four-sided roof with flared eaves (pagoda style). */
+function flaredRoof(w: number, h: number, m: THREE.Material) {
+  const geo = new THREE.ConeGeometry(w * 0.78, h, 4, 3, true);
+  const p = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < p.count; i++) {
+    const y = p.getY(i);
+    const t = 1 - (y + h / 2) / h; // 0 top, 1 bottom
+    const k = 1 + t * t * 0.35;
+    p.setX(i, p.getX(i) * k);
+    p.setZ(i, p.getZ(i) * k);
+    if (t > 0.9) p.setY(i, y + h * 0.18);
+  }
+  geo.computeVertexNormals();
+  const r = new THREE.Mesh(geo, m);
+  r.material.side = THREE.DoubleSide;
+  r.rotation.y = Math.PI / 4;
+  r.position.y = h / 2;
+  return r;
+}
 
 export interface Landmarks { hits: THREE.Mesh[]; nightLights: THREE.Mesh[] }
 
-export function addLandmarks(scene: THREE.Scene, place: Place): Landmarks {
+export function addLandmarks(scene: THREE.Scene, placeRaw: Place): Landmarks {
+  // Region monuments are shown larger than life, like on a game board.
+  const place: Place = (o, x, y, r) => { o.scale.setScalar(1.45); return placeRaw(o, x, y, r); };
   const nightLights: THREE.Mesh[] = [];
-  const glow = (c: number) => { const m = new THREE.MeshBasicMaterial({ color: c }); return m; };
+  const glowM = (c: number) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.9 });
 
-  const white = lam(0xece6d8), blueRoof = lam(0x3d5f9c), gold = lam(0xd8b25a), dark = lam(0x2a2628), crimson = lam(0x8e1f22);
-  const brass = lam(0xb98a4a), stone = lam(0xb9ae9a), sandstone = lam(0xd9bb84), jade = lam(0x6f8f78), wood = lam(0x6b4a33);
-  const ice = new THREE.MeshLambertMaterial({ color: 0xbfe3f2, transparent: true, opacity: 0.92 }), red = lam(0xb2392e), violet = lam(0x7a3fa0, 0x2a0c3a);
+  const white = M("whiteStone"), blueRoof = M("roofBlue"), gold = M("gold"), dark = M("darkStone"), crimson = M("crimson");
+  const brass = M("brass"), stone = M("stone"), sandstone = M("sandstone"), jade = M("jade"), wood = M("wood");
+  const ice = M("ice"), red = M("roofRed"), violet = new THREE.MeshPhysicalMaterial({ color: 0x8a46c0, emissive: 0x2a0c3a, roughness: 0.15, clearcoat: 1, transmission: 0.2, thickness: 3 });
 
-  /* Demacia: white keep, blue cone roofs, a ring of walls */
+  /* Demacia: white keep, round towers with blue roofs, crenellated walls, gatehouse, banners */
   {
     const g = new THREE.Group();
-    g.add(box(22, 22, 22, white));
-    g.add(at(new THREE.Mesh(new THREE.ConeGeometry(17, 14, 4), blueRoof), 0, 29, 0));
-    for (const [x, z] of [[-26, -26], [26, -26], [-26, 26], [26, 26]]) {
-      g.add(at(cyl(5, 5.6, 18, white), x, 0, z));
-      g.add(at(new THREE.Mesh(new THREE.ConeGeometry(6.6, 11, 10), blueRoof), x, 23.5, z));
+    g.add(box(24, 26, 20, white));
+    const keepRoof = cone(17.5, 20, blueRoof, 4);
+    keepRoof.rotation.y = Math.PI / 4;
+    keepRoof.scale.z = 0.85;
+    g.add(at(keepRoof, 0, 26, 0));
+    g.add(at(tower(5, 36, white, blueRoof, 14), 8, 0, -6));
+    g.add(windows(nightLights, 3, 2.2, 14, 10.05, 16));
+    for (const [x, z] of [[-28, -24], [28, -24], [-28, 24], [28, 24]]) g.add(at(tower(5.5, 20, white, blueRoof, 12), x, 0, z));
+    for (const [x, z, rot, len] of [[0, -24, 0, 50], [0, 24, 0, 50], [-28, 0, Math.PI / 2, 42], [28, 0, Math.PI / 2, 42]] as const) {
+      const wall = new THREE.Group();
+      wall.add(box(len, 11, 3, white));
+      wall.add(merlons(len, 11, 3, white, 2));
+      wall.rotation.y = rot;
+      wall.position.set(x, 0, z);
+      g.add(wall);
     }
-    for (const [x, z, w, d] of [[0, -26, 52, 3], [0, 26, 52, 3], [-26, 0, 3, 52], [26, 0, 3, 52]]) g.add(at(box(w, 9, d, white), x, 0, z));
-    g.add(at(box(0.8, 10, 0.8, gold), 0, 36, 0));
-    g.add(at(box(6, 3.5, 0.4, lam(0x2b4c8a)), 3, 42, 0));
-    const win = new THREE.Mesh(new THREE.PlaneGeometry(4, 5), glow(0xffd28a)); win.position.set(0, 12, 11.1); g.add(win); nightLights.push(win);
+    // gatehouse
+    g.add(at(box(14, 15, 7, white), 0, 0, 24));
+    g.add(at(merlons(14, 15, 7, white, 2), 0, 0, 24));
+    g.add(at(box(5.5, 8, 0.6, lam(0x231a14)), 0, 0, 27.7));
+    for (const x of [-11, 11]) g.add(at(box(4, 9, 0.3, M("cloth")), x, 3, 25.8));
+    g.add(at(cyl(0.3, 0.3, 14, gold, 6), 8, 50, -6));
+    g.add(at(box(7, 4, 0.3, lam(0x2d4f8e)), 11.6, 59, -6));
     place(g, 610, 735, 0.2);
   }
 
-  /* Noxus: a black fortress with crimson banners and spikes */
+  /* Noxus: a black fortress, crimson banners, iron spikes, a brazier on top */
   {
     const g = new THREE.Group();
-    g.add(box(30, 16, 30, dark));
-    g.add(at(box(16, 30, 16, dark), 0, 16, 0));
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const sp = new THREE.Mesh(new THREE.ConeGeometry(2.4, 16, 6), dark);
-      sp.position.set(Math.cos(a) * 18, 22, Math.sin(a) * 18);
+    g.add(box(34, 14, 34, dark));
+    g.add(at(merlons(34, 14, 34, dark, 2.6), 0, 0, 0));
+    g.add(at(box(18, 34, 18, dark), 0, 14, 0));
+    g.add(at(cyl(5, 9, 10, dark, 6), 0, 48, 0));
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const sp = new THREE.Mesh(new THREE.ConeGeometry(1.8, 18, 6), M("darkStone"));
+      sp.position.set(Math.cos(a) * 20, 23, Math.sin(a) * 20);
+      sp.rotation.z = Math.cos(a) * 0.25;
+      sp.rotation.x = -Math.sin(a) * 0.25;
       g.add(sp);
     }
-    for (const x of [-9, 9]) g.add(at(box(5, 14, 0.6, crimson), x, 18, 15.4));
-    const fire = new THREE.Mesh(new THREE.SphereGeometry(2.6, 10, 8), glow(0xff6a3a)); fire.position.set(0, 48, 0); g.add(fire); nightLights.push(fire);
-    g.add(at(cyl(1, 1.6, 2, dark), 0, 46, 0));
+    for (const x of [-6, 6]) g.add(at(box(5, 22, 0.4, crimson), x, 20, 9.3));
+    g.add(at(box(6, 20, 0.4, crimson), 0, 0, 17.3));
+    const fire = new THREE.Mesh(new THREE.SphereGeometry(3, 12, 10), glowM(0xff6a3a)); fire.position.set(0, 60, 0); g.add(fire); nightLights.push(fire);
+    g.add(windows(nightLights, 2, 2, 30, 9.05, 10, 0xff7a40));
     place(g, 740, 410, -0.3);
   }
 
-  /* Piltover: brass towers topped with hextech crystals */
+  /* Piltover: brass towers with glass domes and hextech crystals, a great cog */
   {
     const g = new THREE.Group();
-    const crystal = new THREE.MeshLambertMaterial({ color: 0x7fe0ee, emissive: 0x1f6a78 });
-    const towers: [number, number, number][] = [[0, 0, 46], [16, 8, 32], [-14, 10, 28], [6, -16, 24], [-8, -12, 36]];
-    for (const [x, z, h] of towers) {
-      g.add(at(cyl(4.5, 5.5, h, brass, 12), x, 0, z));
-      g.add(at(cyl(5.8, 5.8, 2, gold, 12), x, h - 6, z));
-      const c = new THREE.Mesh(new THREE.OctahedronGeometry(3.4), crystal);
-      c.position.set(x, h + 4, z);
+    const crystal = new THREE.MeshPhysicalMaterial({ color: 0x7fe0ee, emissive: 0x1f6a78, roughness: 0.05, transmission: 0.4, thickness: 2, clearcoat: 1 });
+    const glass = new THREE.MeshPhysicalMaterial({ color: 0xbfe9f0, roughness: 0.05, metalness: 0.1, transmission: 0.6, thickness: 1, transparent: true, opacity: 0.8 });
+    g.add(box(48, 4, 48, white));
+    const towers: [number, number, number, number][] = [[0, 0, 52, 6], [17, 9, 34, 4.5], [-15, 11, 30, 4.5], [7, -17, 26, 4], [-10, -13, 40, 5]];
+    for (const [x, z, h, r] of towers) {
+      g.add(at(cyl(r, r * 1.15, h, white, 18), x, 4, z));
+      for (const k of [0.35, 0.7, 0.98]) g.add(at(cyl(r * 1.12, r * 1.12, 1.2, brass, 18), x, 4 + h * k - 0.6, z));
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(r * 1.05, 18, 10, 0, Math.PI * 2, 0, Math.PI / 2), glass);
+      dome.position.set(x, 4 + h, z);
+      g.add(dome);
+      const c = new THREE.Mesh(new THREE.OctahedronGeometry(r * 0.55), crystal);
+      c.position.set(x, 4 + h + r * 0.6, z);
+      c.scale.y = 1.6;
       g.add(c);
       nightLights.push(c);
+      g.add(windows(nightLights, 2, 1.4, 4 + h * 0.55, 0, r * 1.2, 0x9fe8ff).translateX(x).translateZ(z + r + 0.1));
     }
-    g.add(box(42, 4, 42, stone));
-    // a cog on the big tower
-    const cog = new THREE.Mesh(new THREE.TorusGeometry(6.5, 1.1, 6, 12), gold);
-    cog.position.set(0, 30, 5.6);
+    const cog = new THREE.Mesh(new THREE.TorusGeometry(7, 1.3, 8, 24), brass);
+    cog.position.set(0, 38, 6.5);
     g.add(cog);
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      g.add(at(box(1.6, 1.6, 1.4, brass), Math.cos(a) * 8.6, 37.2 + Math.sin(a) * 8.6, 6.5));
+    }
     place(g, 1135, 505, 0.4);
   }
 
-  /* Ionia: a pagoda and a red gate on the road */
+  /* Ionia: a five-tier pagoda with flared roofs, a red gate on the road */
   {
     const g = new THREE.Group();
-    let y = 0;
-    for (let i = 0; i < 4; i++) {
-      const w = 15 - i * 2.6;
-      g.add(at(box(w * 0.7, 5, w * 0.7, lam(0xe8dcc6)), 0, y, 0));
-      const roof = new THREE.Mesh(new THREE.ConeGeometry(w * 0.85, 3.6, 4, 1, true), red);
-      roof.rotation.y = Math.PI / 4;
-      roof.position.y = y + 6.4;
-      g.add(roof);
-      y += 6.6;
+    g.add(box(18, 2, 18, stone));
+    let y = 2;
+    for (let i = 0; i < 5; i++) {
+      const w = 15 - i * 2.2;
+      g.add(at(box(w * 0.62, 5, w * 0.62, M("stucco")), 0, y, 0));
+      for (const [cx, cz] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) g.add(at(cyl(0.35, 0.35, 5, red, 6), cx * w * 0.31, y, cz * w * 0.31));
+      g.add(at(flaredRoof(w, 3.4, red), 0, y + 4.6, 0));
+      y += 7.2;
     }
-    g.add(at(box(0.6, 6, 0.6, gold), 0, y, 0));
-    const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.4, 8, 6), glow(0xffb36b)); lamp.position.set(5, 3, 5); g.add(lamp); nightLights.push(lamp);
+    g.add(at(cyl(0.25, 0.4, 8, gold, 8), 0, y, 0));
+    for (let i = 0; i < 4; i++) g.add(at(new THREE.Mesh(new THREE.TorusGeometry(0.9, 0.2, 6, 12), gold), 0, y + 2 + i * 1.4, 0));
+    const lamp = new THREE.Mesh(new THREE.SphereGeometry(1.3, 10, 8), glowM(0xffb36b)); lamp.position.set(7, 3.5, 7); g.add(lamp); nightLights.push(lamp);
     place(g, 470, 600, 0.3);
     const r = routeAt(0.26);
     const gate = new THREE.Group();
-    for (const s of [-7, 7]) gate.add(at(cyl(0.8, 0.8, 14, red, 8), s, 0, 0));
-    gate.add(at(box(22, 1.4, 2.2, dark), 0, 14, 0));
-    gate.add(at(box(17, 1.1, 1.6, red), 0, 10.5, 0));
+    const lacq = lam(0xb3261e);
+    for (const sx of [-7, 7]) gate.add(at(cyl(0.9, 1, 14, lacq, 10), sx, 0, 0));
+    const top = new THREE.Mesh(new THREE.BoxGeometry(24, 1.4, 2.4), lam(0x1c1716));
+    top.position.y = 14.6;
+    const tp = top.geometry.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < tp.count; i++) if (Math.abs(tp.getX(i)) > 11) tp.setY(i, tp.getY(i) + 1.2);
+    top.geometry.computeVertexNormals();
+    gate.add(top);
+    gate.add(at(box(18, 1.1, 1.6, lacq), 0, 11, 0));
     place(gate, r.x, r.y, Math.atan2(r.nx, r.ny));
   }
 
-  /* Targon: the summit's star altar */
+  /* Targon: the star altar at the summit */
   {
     const g = new THREE.Group();
-    g.add(cyl(10, 12, 3, stone, 8));
-    g.add(at(cyl(1.4, 2.8, 24, gold, 4), 0, 3, 0));
-    const star = new THREE.Mesh(new THREE.OctahedronGeometry(4.5, 0), new THREE.MeshLambertMaterial({ color: 0xfff1c4, emissive: 0x6b5a2a }));
-    star.position.y = 36;
-    star.scale.set(1, 1.6, 1);
+    g.add(cyl(11, 13, 2, stone, 8));
+    g.add(at(cyl(8, 9, 2, stone, 8), 0, 2, 0));
+    for (let i = 0; i < 6; i++) {
+      const a = (i / 6) * Math.PI * 2;
+      g.add(at(cyl(0.8, 1, 10, white, 8), Math.cos(a) * 8, 4, Math.sin(a) * 8));
+    }
+    g.add(at(cyl(1.2, 2.6, 26, gold, 4), 0, 4, 0));
+    const star = new THREE.Mesh(new THREE.OctahedronGeometry(4.2, 0), new THREE.MeshStandardMaterial({ color: 0xfff1c4, emissive: 0xffd88a, emissiveIntensity: 0.6, metalness: 0.4, roughness: 0.2 }));
+    star.position.y = 39;
+    star.scale.set(1, 1.7, 1);
     g.add(star);
     nightLights.push(star);
     const r = routeAt(1);
     place(g, r.x, r.y);
   }
 
-  /* Freljord: ice spikes and a frozen hall */
+  /* Freljord: ice spikes around a timber long hall */
   {
     const g = new THREE.Group();
-    for (let i = 0; i < 9; i++) {
-      const a = i * 2.4, rr = 8 + (i % 3) * 9, hh = 14 + (i * 7) % 20;
-      const sp = new THREE.Mesh(new THREE.ConeGeometry(3 + (i % 2) * 1.5, hh, 5), ice);
+    for (let i = 0; i < 11; i++) {
+      const a = i * 2.4, rr = 12 + (i % 3) * 9, hh = 14 + (i * 7) % 22;
+      const sp = new THREE.Mesh(new THREE.ConeGeometry(2.6 + (i % 2) * 1.6, hh, 6), ice);
       sp.position.set(Math.cos(a) * rr, hh / 2 - 1, Math.sin(a) * rr);
-      sp.rotation.z = (Math.cos(a * 3) * 0.25);
+      sp.rotation.z = Math.cos(a * 3) * 0.22;
       g.add(sp);
     }
-    g.add(box(16, 9, 12, lam(0x8a7660)));
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(12, 8, 4), lam(0xe6eef2)); roof.rotation.y = Math.PI / 4; roof.position.y = 13; roof.scale.z = 0.7; g.add(roof);
+    g.add(box(20, 8, 11, wood));
+    const roof = new THREE.Mesh(new THREE.CylinderGeometry(0.1, 8.5, 9, 4, 1), M("roofSlate"));
+    roof.rotation.y = Math.PI / 4; roof.scale.set(1.45, 1, 0.75); roof.position.y = 12.5;
+    g.add(roof);
+    const door = new THREE.Mesh(new THREE.PlaneGeometry(3, 4.5), lam(0x201812)); door.position.set(0, 2.25, 5.55); g.add(door);
+    g.add(windows(nightLights, 1, 1.4, 5, 5.56, 10, 0xffb86b));
     place(g, 620, 160);
   }
 
-  /* Shurima: a pyramid */
+  /* Shurima: a great pyramid with obelisks */
   {
     const g = new THREE.Group();
-    const pyr = new THREE.Mesh(new THREE.ConeGeometry(40, 36, 4), sandstone);
-    pyr.rotation.y = Math.PI / 4; pyr.position.y = 18;
-    g.add(pyr);
-    for (const s of [-1, 1]) g.add(at(box(6, 18, 6, sandstone), s * 46, 0, 30));
+    for (let i = 0; i < 9; i++) g.add(at(box(78 - i * 8.6, 4.4, 78 - i * 8.6, sandstone), 0, i * 4.4, 0));
+    g.add(at(box(6, 4, 6, gold), 0, 39.6, 0));
+    for (const sx of [-1, 1]) {
+      g.add(at(cyl(1.6, 2.6, 24, sandstone, 4), sx * 50, 0, 34));
+      g.add(at(cone(2, 3, gold, 4), sx * 50, 24, 34));
+    }
+    g.add(at(box(10, 12, 3, sandstone), 0, 0, 40));
     place(g, 1330, 820, 0.1);
   }
 
-  /* Ixtal: a stepped jungle temple */
+  /* Ixtal: a stepped jungle temple with a stair */
   {
     const g = new THREE.Group();
-    for (let i = 0; i < 5; i++) g.add(at(box(34 - i * 6, 5, 34 - i * 6, jade), 0, i * 5, 0));
-    g.add(at(box(6, 6, 6, lam(0x4f6c58)), 0, 25, 0));
+    for (let i = 0; i < 6; i++) g.add(at(box(38 - i * 6, 5, 38 - i * 6, jade), 0, i * 5, 0));
+    g.add(at(box(8, 7, 8, jade), 0, 30, 0));
+    g.add(at(cone(5.5, 5, M("roofSlate"), 4), 0, 37, 0));
+    const stair = new THREE.Mesh(new THREE.BoxGeometry(7, 30, 26), stone);
+    stair.rotation.x = 0.95; stair.position.set(0, 12, 16);
+    g.add(stair);
     place(g, 1070, 880, 0.5);
   }
 
   /* Shadow Isles: ruined black spires */
   {
     const g = new THREE.Group();
-    const ruin = lam(0x2c3330);
-    for (const [x, z, h] of [[0, 0, 34], [12, 6, 22], [-10, 8, 18], [4, -12, 14]] as const) {
-      const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.6, 4.4, h, 5), ruin);
-      sp.position.set(x, h / 2, z); sp.rotation.z = (x % 7) * 0.02;
+    const ruin = M("darkStone");
+    for (const [x, z, h] of [[0, 0, 36], [12, 6, 22], [-10, 8, 18], [4, -12, 14], [-6, -6, 10]] as const) {
+      const sp = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 4.4, h, 6), ruin);
+      sp.position.set(x, h / 2, z); sp.rotation.z = (x % 7) * 0.03;
       g.add(sp);
     }
+    g.add(at(box(20, 6, 3, ruin), 2, 0, 12));
     place(g, 66, 972);
   }
 
-  /* Bilgewater: wooden docks by the villa */
+  /* Bilgewater: wooden docks with posts and crates */
   {
     const g = new THREE.Group();
     g.add(at(box(60, 1.2, 7, wood), 0, 0.6, 0));
     for (const x of [-20, 0, 20]) g.add(at(box(5, 1.2, 26, wood), x, 0.6, 14));
-    for (const x of [-28, -10, 10, 28]) g.add(at(cyl(0.8, 0.8, 5, wood, 6), x, -2, 3.5));
+    for (const x of [-28, -10, 10, 28]) for (const z of [3.5, 26]) g.add(at(cyl(0.7, 0.7, 6, wood, 6), x * 0.71, -3, z));
+    for (const [x, z] of [[-14, 0], [-11, 1.5], [12, -1]]) g.add(at(box(2.6, 2.6, 2.6, wood), x, 1.2, z));
     place(g, 238, 846, 0);
   }
 
@@ -211,7 +318,7 @@ export function addLandmarks(scene: THREE.Scene, place: Place): Landmarks {
   // Poros
   {
     const g = new THREE.Group();
-    const fur = lam(0xf4f1ec);
+    const fur = new THREE.MeshStandardMaterial({ color: 0xf6f3ee, roughness: 1 });
     for (const [x, z, s] of [[0, 0, 1], [6, 3, 0.8], [-5, 4, 0.7]] as const) {
       const p = new THREE.Mesh(new THREE.SphereGeometry(2.4 * s, 12, 10), fur); p.position.set(x, 2.2 * s, z); g.add(p);
       for (const e of [-0.9, 0.9]) { const h = new THREE.Mesh(new THREE.ConeGeometry(0.5 * s, 1.6 * s, 6), lam(0xdcc9a8)); h.position.set(x + e * s, 4.4 * s, z); h.rotation.z = -e * 0.5; g.add(h); }
@@ -244,7 +351,7 @@ export function addLandmarks(scene: THREE.Scene, place: Place): Landmarks {
   {
     const g = new THREE.Group();
     g.add(cyl(0.6, 0.9, 4, dark, 6));
-    const eye = new THREE.Mesh(new THREE.SphereGeometry(1.6, 10, 8), new THREE.MeshLambertMaterial({ color: 0xff4f8b, emissive: 0x6a1030 })); eye.position.y = 5; g.add(eye); nightLights.push(eye);
+    const eye = new THREE.Mesh(new THREE.SphereGeometry(1.6, 10, 8), new THREE.MeshStandardMaterial({ color: 0xff4f8b, emissive: 0x6a1030 })); eye.position.y = 5; g.add(eye); nightLights.push(eye);
     eggObj.ward = g;
   }
   // Sword in the stone
@@ -259,10 +366,10 @@ export function addLandmarks(scene: THREE.Scene, place: Place): Landmarks {
   // Sun disc floating over the pyramid
   {
     const g = new THREE.Group();
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(14, 1.6, 8, 32), new THREE.MeshLambertMaterial({ color: 0xf0c45a, emissive: 0x4a3608 }));
-    ring.position.set(-60, 70, 30);
+    const ring = new THREE.Mesh(new THREE.TorusGeometry(14, 1.6, 8, 32), new THREE.MeshStandardMaterial({ color: 0xf0c45a, emissive: 0x4a3608 }));
+    ring.position.set(-48, 62, 24);
     g.add(ring);
-    const core = new THREE.Mesh(new THREE.CircleGeometry(9, 24), new THREE.MeshLambertMaterial({ color: 0xffe08a, emissive: 0x6b4c10, side: THREE.DoubleSide }));
+    const core = new THREE.Mesh(new THREE.CircleGeometry(9, 24), new THREE.MeshStandardMaterial({ color: 0xffe08a, emissive: 0x6b4c10, side: THREE.DoubleSide }));
     core.position.copy(ring.position);
     g.add(core);
     nightLights.push(core);
@@ -284,7 +391,7 @@ export function addLandmarks(scene: THREE.Scene, place: Place): Landmarks {
   {
     const g = new THREE.Group();
     g.add(cyl(0.3, 0.3, 8, dark, 6));
-    const l = new THREE.Mesh(new THREE.OctahedronGeometry(1.8), new THREE.MeshLambertMaterial({ color: 0x6dffb0, emissive: 0x1a7a4a })); l.position.y = 9; g.add(l); nightLights.push(l);
+    const l = new THREE.Mesh(new THREE.OctahedronGeometry(1.8), new THREE.MeshStandardMaterial({ color: 0x6dffb0, emissive: 0x1a7a4a })); l.position.y = 9; g.add(l); nightLights.push(l);
     eggObj.lantern = g;
   }
 
@@ -294,10 +401,11 @@ export function addLandmarks(scene: THREE.Scene, place: Place): Landmarks {
     const o = eggObj[e.id];
     if (!o) continue;
     const off: Record<string, Pt> = { disc: [0, 0] };
-    place(o, e.x + (off[e.id]?.[0] ?? 0), e.y + (off[e.id]?.[1] ?? 0), e.id === "ship" ? 2.2 : 0);
+    o.scale.setScalar(1.25);
+    placeRaw(o, e.x + (off[e.id]?.[0] ?? 0), e.y + (off[e.id]?.[1] ?? 0), e.id === "ship" ? 2.2 : 0);
     const hit = new THREE.Mesh(new THREE.SphereGeometry(e.id === "disc" ? 30 : 20, 8, 6), hitMat);
     hit.position.copy(o.position);
-    hit.position.y += e.id === "disc" ? 70 : 6;
+    hit.position.y += e.id === "disc" ? 78 : 8;
     if (e.id === "disc") hit.position.x -= 60, hit.position.z += 30;
     hit.userData.egg = e.id;
     scene.add(hit);

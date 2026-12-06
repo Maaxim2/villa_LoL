@@ -36,7 +36,6 @@ export const xpToT = (xp: number) => Math.min(1, xp / XP_MAX);
 const STAGES: { level: number; name: string }[] = [
   { level: 1, name: "La Villa" },
   { level: 5, name: "Le Pont" },
-  { level: SUMMIT, name: "Le Sommet" },
 ];
 const EGG_KEY = "villa:eggs";
 
