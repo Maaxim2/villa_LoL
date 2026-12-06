@@ -16,7 +16,8 @@ const url = process.env.KV_REST_API_URL ?? process.env.UPSTASH_REDIS_REST_URL;
 const token = process.env.KV_REST_API_TOKEN ?? process.env.UPSTASH_REDIS_REST_TOKEN;
 const redis = !sql && url && token ? new Redis({ url, token }) : undefined;
 
-const FILE = path.join(process.cwd(), ".data", "store.json");
+// Vercel's code folder is read-only: without a database, fall back to /tmp (lost between instances).
+const FILE = process.env.VERCEL ? path.join("/tmp", "villa-store.json") : path.join(process.cwd(), ".data", "store.json");
 
 let tableReady: Promise<unknown> | undefined;
 function ensureTable() {
@@ -66,8 +67,12 @@ export async function kvSet<T>(key: string, value: T): Promise<void> {
   }
   const all = await readFile();
   all[key] = value;
-  await fs.mkdir(path.dirname(FILE), { recursive: true });
-  await fs.writeFile(FILE, JSON.stringify(all));
+  try {
+    await fs.mkdir(path.dirname(FILE), { recursive: true });
+    await fs.writeFile(FILE, JSON.stringify(all));
+  } catch {
+    // Read-only disk: nothing to keep, the app still answers.
+  }
 }
 
 /** Returns true if the lock was acquired. */

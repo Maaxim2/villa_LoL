@@ -177,7 +177,7 @@ export interface ChampBuilds {
 export async function getBuilds(champ: string): Promise<ChampBuilds> {
   const { version, champs } = await getChampions();
   const key = `villa:builds:${version}:${champ.toLowerCase()}`;
-  const cached = await kvGet<ChampBuilds>(key);
+  const cached = await kvGet<ChampBuilds>(key).catch(() => undefined);
   if (cached?.builds.length) return cached;
   const items = await getItems();
   const info = champs.find((c) => c.id.toLowerCase() === champ.toLowerCase());
@@ -193,7 +193,7 @@ export async function getBuilds(champ: string): Promise<ChampBuilds> {
     builds = fallbackBuilds(info?.id ?? champ, info?.tags ?? [], items);
   }
   const out: ChampBuilds = { champ: info?.id ?? champ, version, source, builds };
-  if (builds.length) await kvSet(key, out);
+  if (builds.length) await kvSet(key, out).catch(() => undefined);
   return out;
 }
 
