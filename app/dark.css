@@ -39,9 +39,9 @@ html[data-theme="dark"] body::after { display: none; }
 html[data-theme="dark"] canvas.client-bg { display: none; }
 
 /* ---------- circuit background ---------- */
-.circuit-bg { position: fixed; inset: 0; width: 100vw; height: 100dvh; z-index: 0; pointer-events: none; overflow: hidden; --m: #8fa3a6; transition: --m 1.2s ease; }
-.circuit-bg svg { position: absolute; inset: 0; width: 100%; height: 100%; }
-.circuit-bg .mc { stroke: var(--m); }
+.circuit-bg { position: fixed; inset: 0; width: 100vw; height: 100vh; height: 100lvh; z-index: 0; pointer-events: none; overflow: hidden; --m: #8fa3a6; transition: --m 1.2s ease; }
+.circuit-bg canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.circuit-bg canvas:first-child { will-change: transform; }
 .circuit-bg.mood-streak { --m: #c8b07a; }
 .circuit-bg.mood-lose { --m: #b0706a; }
 .circuit-bg.mood-sync { --m: #82b1b8; }
