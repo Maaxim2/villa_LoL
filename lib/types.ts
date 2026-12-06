@@ -98,6 +98,11 @@ export interface Card {
   pendingBuilds?: number;
   from: "starter" | "capture" | "gift" | "team";
   at: number;
+  /** Games, wins, kills and XP earned while playing this champion (champion level). */
+  games?: number;
+  wins?: number;
+  kills?: number;
+  xp?: number;
 }
 
 export interface Collection {

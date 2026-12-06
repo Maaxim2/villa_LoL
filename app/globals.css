@@ -815,7 +815,45 @@ body { background: radial-gradient(90% 70% at 65% 35%, #0e2a40 0%, #071521 45%, 
 .coll-layout .wide { grid-column: 1 / -1; }
 .lvl b { font-family: var(--f-title); font-size: 26px; color: var(--gold-hi); margin-left: 6px; }
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
-.card-tile { display: grid; gap: 8px; align-content: start; padding: 10px; border-radius: 14px; background: var(--glass); border: 1px solid var(--line-strong); }
+.card-tile { all: unset; box-sizing: border-box; cursor: pointer; display: grid; gap: 8px; align-content: start; padding: 10px; border-radius: 14px; background: var(--glass); border: 1px solid var(--line-strong); color: var(--text); transition: transform .22s cubic-bezier(.2, .9, .3, 1.2), border-color .2s, box-shadow .22s; }
+.card-tile:hover, .card-tile:focus-visible { transform: translateY(-4px) scale(1.05); border-color: var(--gold); box-shadow: 0 14px 30px -14px #000, 0 0 0 1px var(--gold), 0 0 22px -6px rgb(var(--gold-rgb, 215 180 106) / .55); z-index: 1; }
+.card-tile:focus-visible { outline: 2px solid var(--gold-hi); outline-offset: 3px; }
+.card-tile .card-art { transition: filter .22s; }
+.card-tile:hover .card-art { filter: brightness(1.12) saturate(1.1); }
+.card-lvl { position: absolute; bottom: 6px; right: 6px; width: 26px; height: 26px; display: grid; place-items: center; transform: rotate(45deg); background: rgb(0 0 0 / .7); border: 1px solid var(--gold); font-family: var(--f-title); font-size: 12px; color: var(--gold-hi); }
+.card-lvl i, .champ-lvl-badge i { font-style: normal; transform: rotate(-45deg); }
+html[data-theme="dark"] .card-tile:hover, html[data-theme="dark"] .card-tile:focus-visible { box-shadow: 0 14px 30px -14px #000, 0 0 0 1px var(--gold); }
+@media (prefers-reduced-motion: reduce) { .card-tile, .card-tile:hover { transition: none; transform: none; } }
+.mini-card { all: unset; cursor: pointer; display: inline-flex; border-radius: 50%; transition: transform .15s; }
+.mini-card:hover, .mini-card:focus-visible { transform: scale(1.2); }
+.champ-backdrop { align-items: center; justify-content: center; z-index: 90; }
+.champ-sheet { position: relative; width: min(560px, 100%); max-height: 92dvh; overflow: auto; border-radius: 16px; background: var(--bg, #0b1219); border: 1px solid var(--line-strong); animation: champin .3s cubic-bezier(.2, 1, .3, 1) both; }
+.champ-sheet.tier-2 { border-color: #b9c2c9; } .champ-sheet.tier-3 { border-color: var(--gold); }
+@keyframes champin { from { opacity: 0; transform: translateY(16px) scale(.97); } }
+@media (prefers-reduced-motion: reduce) { .champ-sheet { animation: none; } }
+@media (max-width: 640px) { .champ-backdrop { align-items: flex-end; } .champ-sheet { border-radius: 16px 16px 0 0; } }
+.champ-hero { position: relative; height: 200px; background: var(--sunken, #111) center 20% / cover; display: flex; align-items: flex-end; }
+.champ-hero::before { content: ""; position: absolute; inset: 0; background: linear-gradient(180deg, transparent 30%, var(--bg, #0b1219)); }
+.champ-hero-txt { position: relative; padding: 14px 18px; display: grid; gap: 4px; justify-items: start; }
+.champ-hero-txt .card-tier { position: static; }
+.champ-hero h2 { margin: 0; font-family: var(--f-title); letter-spacing: .08em; color: var(--gold-hi); font-size: 26px; }
+.champ-close { position: absolute; top: 10px; right: 10px; z-index: 1; width: 36px; height: 36px; border-radius: 50%; border: 1px solid var(--line-strong); background: rgb(0 0 0 / .55); color: var(--text); font-size: 22px; cursor: pointer; }
+.champ-body { padding: 6px 18px 20px; display: grid; gap: 12px; }
+.champ-body h4 { margin: 6px 0 0; font-family: var(--f-title); font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--gold); }
+.champ-level { display: flex; align-items: center; gap: 14px; }
+.champ-lvl-badge { width: 40px; height: 40px; margin: 0 6px; display: grid; place-items: center; transform: rotate(45deg); border: 1.5px solid var(--gold); background: var(--glass); font-family: var(--f-title); font-size: 18px; color: var(--gold-hi); flex: none; }
+.champ-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.champ-stats span { display: grid; justify-items: center; padding: 8px 4px; border-radius: 10px; background: var(--glass); border: 1px solid var(--line); }
+.champ-stats b { font-family: var(--f-title); font-size: 18px; color: var(--gold-hi); }
+.champ-stats small { font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+.build-detail { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; padding: 8px; border-radius: 10px; background: var(--glass); border: 1px solid var(--line); }
+.build-detail .item { display: grid; justify-items: center; gap: 4px; text-align: center; }
+.build-detail .item img { border-radius: 6px; border: 1px solid var(--line-strong); }
+.build-detail .item small { font-size: 11px; line-height: 1.2; }
+.build-detail.locked { opacity: .5; filter: grayscale(.8); }
+.locked-row { display: grid; gap: 6px; }
+.small-note { font-size: 12px; margin: 0; }
+
 .card-tile.tier-2 { border-color: #b9c2c9; }
 .card-tile.tier-3 { border-color: var(--gold); }
 .card-art { position: relative; aspect-ratio: 308 / 400; border-radius: 10px; background: var(--sunken, #111) center/cover; overflow: hidden; }
