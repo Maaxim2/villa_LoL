@@ -218,6 +218,10 @@ export const REGIONS: { id: string; name: string; x: number; y: number; biome: n
   { id: "shadow", name: "Îles Obscures", x: 80, y: 965, biome: 9 },
   { id: "void", name: "Le Néant", x: 150, y: 170, biome: 10 },
 ];
+/** Monument sites: the ground is levelled into a terrace under each one. [x, y, radius] */
+export const SITES: [number, number, number][] = [
+  [610, 735, 62], [740, 410, 48], [1135, 505, 72], [470, 600, 26], [620, 160, 52], [1330, 820, 78], [1070, 880, 48],
+];
 export const BARON_PIT: Pt = [1118, 600];
 export const DRAGON_PIT: Pt = [948, 610];
 const bowl = (x: number, y: number, cx: number, cy: number, r: number) => {
@@ -347,6 +351,24 @@ export function buildTerrain(): Terrain {
     if (d < 90) {
       const i = gy * w + gx;
       height[i] += (0.022 - height[i]) * smooth(90, 40, d);
+    }
+  }
+
+  // Terraces under the monuments: level to the mean height, ease out around.
+  for (const [sx, sy, sr] of SITES) {
+    let sum = 0, n = 0;
+    for (let gy = Math.floor((sy - sr) / CELL); gy <= (sy + sr) / CELL; gy++) for (let gx = Math.floor((sx - sr) / CELL); gx <= (sx + sr) / CELL; gx++) {
+      if (gx < 0 || gy < 0 || gx >= w || gy >= h) continue;
+      if (Math.hypot((gx + 0.5) * CELL - sx, (gy + 0.5) * CELL - sy) < sr) { sum += height[gy * w + gx]; n++; }
+    }
+    const level = n ? sum / n : 0;
+    const R = sr * 1.9;
+    for (let gy = Math.floor((sy - R) / CELL); gy <= (sy + R) / CELL; gy++) for (let gx = Math.floor((sx - R) / CELL); gx <= (sx + R) / CELL; gx++) {
+      if (gx < 0 || gy < 0 || gx >= w || gy >= h) continue;
+      const d = Math.hypot((gx + 0.5) * CELL - sx, (gy + 0.5) * CELL - sy);
+      const k = smooth(R, sr, d);
+      const i = gy * w + gx;
+      height[i] += (level - height[i]) * k;
     }
   }
 

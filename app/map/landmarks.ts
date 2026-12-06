@@ -96,6 +96,7 @@ export function addLandmarks(scene: THREE.Scene, placeRaw: Place): Landmarks {
   /* Demacia: white keep, round towers with blue roofs, crenellated walls, gatehouse, banners */
   {
     const g = new THREE.Group();
+    g.add(at(box(64, 10, 58, M("stone")), 0, -9.5, 0));
     g.add(box(24, 26, 20, white));
     const keepRoof = cone(17.5, 20, blueRoof, 4);
     keepRoof.rotation.y = Math.PI / 4;
@@ -125,6 +126,7 @@ export function addLandmarks(scene: THREE.Scene, placeRaw: Place): Landmarks {
   /* Noxus: a black fortress, crimson banners, iron spikes, a brazier on top */
   {
     const g = new THREE.Group();
+    g.add(at(box(40, 12, 40, dark), 0, -11.5, 0));
     g.add(box(34, 14, 34, dark));
     g.add(at(merlons(34, 14, 34, dark, 2.6), 0, 0, 0));
     g.add(at(box(18, 34, 18, dark), 0, 14, 0));
@@ -149,6 +151,8 @@ export function addLandmarks(scene: THREE.Scene, placeRaw: Place): Landmarks {
     const g = new THREE.Group();
     const crystal = new THREE.MeshPhysicalMaterial({ color: 0x7fe0ee, emissive: 0x1f6a78, roughness: 0.05, transmission: 0.4, thickness: 2, clearcoat: 1 });
     const glass = new THREE.MeshPhysicalMaterial({ color: 0xbfe9f0, roughness: 0.05, metalness: 0.1, transmission: 0.6, thickness: 1, transparent: true, opacity: 0.8 });
+    // a stepped stone plinth sunk into the ground
+    g.add(at(box(56, 16, 56, M("stone")), 0, -14, 0));
     g.add(box(48, 4, 48, white));
     const towers: [number, number, number, number][] = [[0, 0, 52, 6], [17, 9, 34, 4.5], [-15, 11, 30, 4.5], [7, -17, 26, 4], [-10, -13, 40, 5]];
     for (const [x, z, h, r] of towers) {
@@ -245,6 +249,7 @@ export function addLandmarks(scene: THREE.Scene, placeRaw: Place): Landmarks {
   /* Shurima: a great pyramid with obelisks */
   {
     const g = new THREE.Group();
+    g.add(at(box(80, 10, 80, sandstone), 0, -9.5, 0));
     for (let i = 0; i < 9; i++) g.add(at(box(78 - i * 8.6, 4.4, 78 - i * 8.6, sandstone), 0, i * 4.4, 0));
     g.add(at(box(6, 4, 6, gold), 0, 39.6, 0));
     for (const sx of [-1, 1]) {
@@ -258,6 +263,7 @@ export function addLandmarks(scene: THREE.Scene, placeRaw: Place): Landmarks {
   /* Ixtal: a stepped jungle temple with a stair */
   {
     const g = new THREE.Group();
+    g.add(at(box(40, 10, 40, jade), 0, -9.5, 0));
     for (let i = 0; i < 6; i++) g.add(at(box(38 - i * 6, 5, 38 - i * 6, jade), 0, i * 5, 0));
     g.add(at(box(8, 7, 8, jade), 0, 30, 0));
     g.add(at(cone(5.5, 5, M("roofSlate"), 4), 0, 37, 0));
