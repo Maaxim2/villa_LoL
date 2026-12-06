@@ -7,15 +7,15 @@ Référence visuelle : https://claude.ai/artifact/CDBbtt4b76Ui2SpPzaEMWi (tokens
 - Thème choisi dans Réglages › Apparence, stocké par appareil (`localStorage` `vl-theme`), posé avant le premier rendu par `app/theme-script.ts`.
 - Les couleurs translucides de `globals.css` passent par `--cyan-rgb`, `--gold-rgb`, `--zaun-rgb`, `--ink-rgb`, `--deep-rgb` (valeur bright en repli) : n'ajoute pas de `rgba()` cyan/or en dur, utilise `rgb(var(--cyan-rgb, 79 240 255) / a)`.
 - Pas de lueur, de verre ni de clignotement en dark ; l'humeur ne colore que le fond et le logo.
-- Lisibilité des cartes en dark : fond `#131619`, cartes `#232b31` (bord blanc 8,5 %, liseré clair en haut, ombre portée), éléments en creux `#171b1f`, éléments en relief `#2a3239`. Garde au moins cet écart si tu touches aux tons.
+- Lisibilité des cartes en dark : fond `#0e1113`, nettement plus sombre que les cartes `#1d2328` (Max aime ces cartes telles quelles : on joue sur le fond, pas sur les cartes). Garde au moins cet écart.
 
 ## Jetons par thème
 
 | Jeton | Dark (mat circuit) | Bright (hextech adouci) |
 | --- | --- | --- |
-| `--bg` fond | `#131619` | `#111920` |
-| `--glass` carte | `#232b31` plein | `#1c2832` à 78 % + voile cyan |
-| `--deep` relief | `#2a3239` | `#1c2832` |
+| `--bg` fond | `#0e1113` | `#111920` |
+| `--glass` carte | `#1d2328` plein | `#1c2832` à 78 % + voile cyan |
+| `--deep` relief | `#242b31` | `#1c2832` |
 | `--text` | `#e4e6e3` | `#e4e6e3` |
 | `--muted` | `#9aa1a5` | `#9aa3a8` |
 | `--gold` / `--gold-hi` titres | `#e4d4a8` / `#f0e5c3` | `#e4d4a8` / `#f0e5c3` |

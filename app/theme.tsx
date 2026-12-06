@@ -17,7 +17,7 @@ export function setTheme(t: Theme) {
   document.documentElement.dataset.theme = t;
   try { localStorage.setItem(KEY, t); } catch { /* private mode */ }
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", t === "dark" ? "#131619" : "#111920");
+  if (meta) meta.setAttribute("content", t === "dark" ? "#0e1113" : "#111920");
   listeners.forEach((l) => l());
 }
 
