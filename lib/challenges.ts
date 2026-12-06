@@ -1,3 +1,4 @@
+import { applyCollection, gameCounts, type CollectionInput } from "./collection";
 import type {
   BetCategory,
   BingoCell,
@@ -433,6 +434,7 @@ export function processMatch(
   m: MatchSummary,
   champInfo: (c: string) => ChampInfo | undefined,
   rnd = Math.random,
+  input: CollectionInput = {},
 ): void {
   if (state.processed.includes(m.id)) return;
   state.processed.push(m.id);
@@ -479,9 +481,18 @@ export function processMatch(
     notes,
   };
 
+  // Collection rule: a game played outside your collection gives neither points nor captures.
+  const countsMap = new Map(tracked.map((p) => [p.puuid, gameCounts(state, byPuuid.get(p.puuid)!, p.champion, m.start)]));
+  const counts = (puuid: string) => countsMap.get(puuid) !== false;
+
   for (const p of tracked) {
     const pl = byPuuid.get(p.puuid)!;
+    if (!counts(p.puuid)) {
+      notes.push(`🚫 ${pl.gameName} a joué ${p.champion}, hors de sa collection : partie non comptée`);
+      continue;
+    }
     if (p.win) add(p.puuid, POINTS.win, "Victoire");
+
     if (p.pentas > 0) {
       add(p.puuid, POINTS.penta * p.pentas, "PENTAKILL");
       notes.push(`🔥 PENTAKILL de ${pl.gameName} !`);
@@ -616,6 +627,14 @@ export function processMatch(
   // The pre-game draw was for this game: a new one can be drawn.
   if (state.activity && m.start >= state.activity.createdAt) state.activity = undefined;
 
-  state.ledger.push(...ledger);
+  applyCollection(state, m, tracked, counts, rec.mvp, notes, input, rnd);
+
+  // The MVP picks the boulet's champion and role for the next game.
+  if (rec.mvp && rec.boulet && rec.mvp !== rec.boulet && state.collectionOn) {
+    state.mvpOrder = { by: rec.mvp, target: rec.boulet, matchId: m.id };
+    notes.push(`🧭 ${nameOf(rec.mvp)} choisit le champion et le rôle de ${nameOf(rec.boulet)} pour la prochaine partie`);
+  }
+
+  state.ledger.push(...ledger.filter((e) => counts(e.puuid)));
   state.matches.unshift(rec);
 }

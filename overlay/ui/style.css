@@ -1,0 +1,12 @@
+/* Villa LoL design system, dark "mat circuit" tokens. */
+@import url("https://fonts.googleapis.com/css2?family=Orbitron:wght@600;700&family=Exo+2:wght@400;500;600&display=swap");
+:root {
+  --bg: #171b1f; --deep: #242b31; --card: #1d2328; --line: rgba(255,255,255,.07); --line-strong: rgba(255,255,255,.14);
+  --teal: #8dbcc1; --teal-dim: #5f8a8f; --gold: #e4d4a8; --gold-hi: #f0e5c3; --text: #e4e6e3; --muted: #9aa1a5;
+  --win: #86c3a2; --lose: #c98a84; --zaun: #9b86b8;
+  --f-title: "Orbitron", "Segoe UI", sans-serif; --f-text: "Exo 2", "Segoe UI", sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; font-family: var(--f-text); color: var(--text); }
+h1, h2, .t { font-family: var(--f-title); letter-spacing: .08em; text-transform: uppercase; color: var(--gold); }
+.muted { color: var(--muted); }

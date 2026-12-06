@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src https://ddragon.leagueoflegends.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com">
+<link rel="stylesheet" href="style.css">
+<style>
+  body { background: transparent; overflow: hidden; user-select: none; }
+  .panel { margin: 4px; background: rgba(23,27,31,.88); border: 1px solid var(--line-strong); border-radius: 12px; padding: 12px 14px; }
+  .head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+  .head .t { font-size: 12px; }
+  .clock { font-family: var(--f-title); font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 10px 0 8px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: 8px; padding: 5px 6px; text-align: center; }
+  .stat b { display: block; font-family: var(--f-title); font-size: 13px; color: var(--gold-hi); font-variant-numeric: tabular-nums; }
+  .stat small { font-size: 10px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; }
+  ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 5px; }
+  li { display: grid; grid-template-columns: 18px 1fr; gap: 8px; align-items: start; font-size: 13px; line-height: 1.25; padding: 6px 8px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); }
+  li .k { font-size: 10px; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); display: block; }
+  li .ico { width: 14px; height: 14px; margin-top: 2px; transform: rotate(45deg); border: 1.5px solid var(--teal-dim); border-radius: 2px; }
+  li.done { border-color: rgba(134,195,162,.45); }
+  li.done .ico { background: var(--win); border-color: var(--win); }
+  li.synchro .ico { border-style: dashed; border-color: var(--muted); }
+  li.done .lbl { color: var(--win); }
+  li .d { font-size: 11px; color: var(--muted); }
+  .foot { margin-top: 8px; font-size: 10.5px; color: var(--muted); }
+  .toast { position: fixed; left: 8px; right: 8px; bottom: 8px; padding: 10px 12px; border-radius: 10px; background: #1f2a27; border: 1px solid var(--win); color: var(--text); font-size: 13px; opacity: 0; transform: translateY(10px); transition: .3s; }
+  .toast.on { opacity: 1; transform: none; }
+  .toast b { display: block; font-family: var(--f-title); font-size: 11px; letter-spacing: .08em; color: var(--win); text-transform: uppercase; margin-bottom: 2px; }
+  .coll { margin: 0 0 8px; padding: 8px 10px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-size: 12px; display: grid; gap: 6px; }
+  .coll.off { border-color: var(--lose); color: var(--lose); }
+  .coll .row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .coll .items img { width: 22px; height: 22px; border-radius: 4px; border: 1px solid var(--line-strong); }
+  .coll .caps img { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--gold); }
+  .coll .goal { display: flex; justify-content: space-between; }
+  .coll .goal.ok { color: var(--win); }
+  .capture { position: fixed; left: 8px; right: 8px; bottom: 8px; display: flex; gap: 12px; align-items: center; padding: 12px; border-radius: 12px; background: #262219; border: 1px solid var(--gold); opacity: 0; transform: translateY(14px) scale(.96); transition: .35s; }
+  .capture.on { opacity: 1; transform: none; }
+  .capture img { width: 56px; height: 56px; border-radius: 50%; border: 2px solid var(--gold-hi); }
+  .capture b { display: block; font-family: var(--f-title); font-size: 12px; letter-spacing: .1em; color: var(--gold-hi); text-transform: uppercase; }
+  .capture span { display: block; font-size: 15px; }
+  .capture small { color: var(--muted); font-size: 11px; }
+</style>
+</head>
+<body>
+  <div class="panel" id="panel" hidden>
+    <div class="head"><span class="t" id="title">Défis en cours</span><span class="clock" id="clock"></span></div>
+    <div class="stats">
+      <div class="stat"><b id="kda">0/0/0</b><small>KDA</small></div>
+      <div class="stat"><b id="cs">0</b><small>CS/min</small></div>
+      <div class="stat"><b id="kp">0%</b><small>Part. kills</small></div>
+      <div class="stat"><b id="vis">0</b><small>Vision</small></div>
+    </div>
+    <div class="coll" id="coll" hidden></div>
+    <ul id="quests"></ul>
+    <div class="foot">◆ validé (provisoire) · ◇ en cours · pointillé : vérifié à la Synchro</div>
+  </div>
+  <div class="toast" id="toast"><b>Défi validé</b><span id="toast-txt"></span></div>
+  <div class="capture" id="capture"><img id="cap-img" alt=""><div><b>Capture !</b><span id="cap-txt"></span><small>Confirmée à la Synchro</small></div></div>
+<script src="overlay.js"></script>
+</body>
+</html>

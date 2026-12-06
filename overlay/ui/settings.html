@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com">
+<link rel="stylesheet" href="style.css">
+<title>Villa LoL Overlay</title>
+<style>
+  body { background: var(--bg); padding: 22px; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  p { margin: 0 0 16px; font-size: 13px; }
+  label { display: block; font-size: 12px; color: var(--muted); text-transform: uppercase; letter-spacing: .06em; margin: 14px 0 6px; }
+  input, select { width: 100%; padding: 10px 12px; border-radius: 10px; border: 1px solid var(--line-strong); background: var(--sunken, #161b1f); color: var(--text); font: inherit; }
+  .row { display: flex; gap: 8px; }
+  .row > * { flex: 1; }
+  button { padding: 10px 14px; border-radius: 10px; border: 1px solid var(--gold); background: var(--gold); color: #15191c; font-family: var(--f-title); font-size: 12px; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; }
+  button.ghost { background: transparent; color: var(--teal); border-color: var(--line-strong); }
+  .actions { display: flex; gap: 8px; margin-top: 20px; flex-wrap: wrap; }
+  .status { margin-top: 18px; padding: 10px 12px; border-radius: 10px; background: var(--card); border: 1px solid var(--line); font-size: 13px; }
+  .status.live { border-color: var(--win); color: var(--win); }
+  .status.error { border-color: var(--lose); color: var(--lose); }
+  .help { margin-top: 18px; font-size: 12px; line-height: 1.5; }
+</style>
+</head>
+<body>
+  <h1>Villa LoL Overlay</h1>
+  <p class="muted">Affiche tes défis par-dessus League pendant la partie. Rien n'est validé ici : c'est la Synchro de l'app qui compte.</p>
+
+  <label for="server">Adresse de l'app</label>
+  <div class="row"><input id="server" placeholder="https://villa-lol.vercel.app"><button class="ghost" id="load" style="flex:0">Charger</button></div>
+
+  <label for="me">Qui es-tu ?</label>
+  <select id="me"><option value="">Charge d'abord l'adresse</option></select>
+
+  <label for="side">Position de l'overlay</label>
+  <select id="side"><option value="left">À gauche</option><option value="right">À droite</option></select>
+
+  <div class="actions">
+    <button id="save">Enregistrer</button>
+    <button class="ghost" id="demo">Tester sans League</button>
+  </div>
+
+  <div class="status" id="status">En attente d'une partie</div>
+
+  <div class="help muted">
+    Mets League en mode d'affichage <b>Fenêtré sans bordure</b> (Options › Vidéo) pour voir l'overlay par-dessus le jeu.
+    Ctrl+Maj+O l'affiche ou le masque. L'appli reste dans la zone de notification à côté de l'horloge.
+  </div>
+<script src="settings.js"></script>
+</body>
+</html>

@@ -31,6 +31,8 @@ export interface PartSummary {
   steals: number;
   killParticipation: number;
   position: string;
+  /** Final inventory (item ids). */
+  items?: number[];
 }
 
 export interface MatchSummary {
@@ -76,6 +78,51 @@ export interface Player {
   contract?: Pending; // key = contract key
   /** Chest re-rolls earned in games (MVP, roulette won, contract done). */
   rerolls?: number;
+  /** Champion collection, XP and tokens. */
+  collection?: Collection;
+}
+
+export interface CardBuild {
+  id: string;
+  items: number[];
+}
+
+/** A champion card: owning it lets you play the champion and progress. */
+export interface Card {
+  champ: string;
+  /** 1 bronze, 2 silver, 3 gold: each new capture of an owned champion upgrades it. */
+  tier: number;
+  /** Builds unlocked on this champion, among its most played ones. */
+  builds: CardBuild[];
+  /** Builds still to draw (filled in after the game, once the stats are fetched). */
+  pendingBuilds?: number;
+  from: "starter" | "capture" | "gift" | "team";
+  at: number;
+}
+
+export interface Collection {
+  starter?: string;
+  cards: Card[];
+  /** Total XP of the weekend; the level is derived from it. */
+  xp: number;
+  /** Kills in a row without a capture. */
+  pity: number;
+  tokens: { build: number; impose: number; mode: number };
+  mvps: number;
+  /** Fixed-pool players (LePalouf) keep their captures here to offer them. */
+  gifts?: string[];
+}
+
+/** Champion and/or role and/or build imposed on a player for their next game. */
+export interface Imposition {
+  id: string;
+  target: string;
+  by: string;
+  champ?: string;
+  role?: string;
+  build?: CardBuild;
+  reason: "mvp" | "token";
+  at: number;
 }
 
 export type BetCategory = "kills" | "deaths" | "damage" | "vision" | "cs";
@@ -161,6 +208,16 @@ export interface State {
   /** Pre-game draw; a new one is allowed once a game has been played since. */
   activity?: Activity;
   /** trophy -> voter puuid -> chosen puuid */
+  /** Collection mode: on once the starters are drawn. */
+  collectionOn?: boolean;
+  /** Impositions waiting for the target's next game. */
+  imposed?: Imposition[];
+  /** The last MVP picks the boulet's champion and role for the next game. */
+  mvpOrder?: { by: string; target: string; matchId: string };
+  /** Game mode picked with a "Choix du mode" token. */
+  mode?: { by: string; mode: string; at: number };
+  /** Team collection milestones already reached. */
+  teamMilestones?: number[];
   trophies?: Partial<Record<TrophyKey, Record<string, string>>>;
   processed: string[];
   matches: MatchRecord[];

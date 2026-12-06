@@ -1,0 +1,42 @@
+name: Overlay Windows
+
+# Builds the portable Windows overlay (overlay/) and publishes it as the "overlay" release,
+# so everyone can download VillaLoL-Overlay.exe from the repository's Releases page.
+on:
+  push:
+    branches: [main]
+    paths: ["overlay/**", ".github/workflows/overlay.yml"]
+  pull_request:
+    paths: ["overlay/**", ".github/workflows/overlay.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: overlay
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - run: npx electron-builder --win portable --x64 --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: VillaLoL-Overlay
+          path: overlay/dist/VillaLoL-Overlay.exe
+      - name: Publish the "overlay" release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete overlay --yes --cleanup-tag || true
+          gh release create overlay dist/VillaLoL-Overlay.exe \
+            --title "Overlay Villa LoL" \
+            --notes "Télécharge VillaLoL-Overlay.exe, lance-le, puis renseigne l'adresse de l'app et ton invocateur. Windows peut afficher un avertissement SmartScreen : Informations complémentaires › Exécuter quand même." \
+            --target "${{ github.sha }}"

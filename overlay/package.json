@@ -1,0 +1,24 @@
+{
+  "name": "villa-overlay",
+  "productName": "Villa LoL Overlay",
+  "version": "1.0.0",
+  "description": "Overlay en jeu des défis Villa LoL (lit l'API Live Client Data de League of Legends)",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win portable --x64"
+  },
+  "devDependencies": {
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0"
+  },
+  "build": {
+    "appId": "fr.villalol.overlay",
+    "productName": "Villa LoL Overlay",
+    "artifactName": "VillaLoL-Overlay.exe",
+    "files": ["main.js", "preload.js", "live.js", "ui/**", "icon.png"],
+    "win": { "icon": "icon.png", "signAndEditExecutable": false },
+    "directories": { "output": "dist" }
+  }
+}

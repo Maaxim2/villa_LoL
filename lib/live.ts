@@ -1,0 +1,242 @@
+import { bingoDef, contractDef, ROLES, THEMES } from "./challenges";
+import { cardOf, CAPTURE, gameCounts, goalResults, isPoolPlayer, type Involvement } from "./collection";
+import type { CardBuild, MatchSummary, PartSummary, Player, State } from "./types";
+
+/**
+ * Live games, read on each PC from the official League "Live Client Data" API
+ * (https://127.0.0.1:2999/liveclientdata/allgamedata) by the Villa overlay.
+ * Everything here is provisional: points, chests and challenges are only granted by « Synchro ».
+ */
+
+export interface LivePlayer {
+  championName: string;
+  /** e.g. "game_character_displayname_MonkeyKing" */
+  rawChampionName?: string;
+  riotId?: string;
+  riotIdGameName?: string;
+  summonerName?: string;
+  team: "ORDER" | "CHAOS" | string;
+  position?: string;
+  level?: number;
+  isDead?: boolean;
+  scores: { kills: number; deaths: number; assists: number; creepScore: number; wardScore: number };
+}
+
+export interface LiveEvent {
+  EventName: string;
+  EventTime: number;
+  KillerName?: string;
+  VictimName?: string;
+  Assisters?: string[];
+  KillStreak?: number;
+  Recipient?: string;
+  Stolen?: string | boolean;
+}
+
+export interface LiveData {
+  activePlayer?: { riotId?: string; riotIdGameName?: string; summonerName?: string; level?: number; currentGold?: number };
+  allPlayers?: LivePlayer[];
+  events?: { Events?: LiveEvent[] };
+  gameData?: { gameMode?: string; gameTime?: number; mapName?: string };
+}
+
+export type QuestStatus = "done" | "open" | "synchro";
+export interface Quest {
+  kind: "roulette" | "contrat" | "bingo" | "theme" | "impose";
+  label: string;
+  status: QuestStatus;
+  detail?: string;
+}
+
+export interface LiveView {
+  at: number;
+  puuid: string;
+  name: string;
+  champion: string;
+  gameTime: number;
+  stats: { k: number; d: number; a: number; cs: number; csMin: number; kp: number; vision: number };
+  quests: Quest[];
+  /** Collection: does this game count, capture odds, the card being played. */
+  collection?: {
+    counts: boolean;
+    kill: number;
+    assist: number;
+    pityLeft: number;
+    card?: { tier: number; builds: CardBuild[] };
+    goals?: { label: string; value: number | string; ok: boolean | null }[];
+  };
+  captures?: { champ: string; kind: "kill" | "assist"; fresh?: boolean }[];
+  ddVersion?: string;
+}
+
+const norm = (s?: string) => (s ?? "").split("#")[0].trim().toLowerCase();
+const idsOf = (p: { riotId?: string; riotIdGameName?: string; summonerName?: string }) =>
+  new Set([norm(p.riotId), norm(p.riotIdGameName), norm(p.summonerName)].filter(Boolean));
+
+/** Fields the live API does not give: tests that depend on them wait for the Synchro. */
+const UNKNOWN_LOW: Partial<PartSummary> = { win: false, damage: 0, damageTaken: 0, heal: 0, ccTime: 0, gold: 0, pinks: 0, wardsKilled: 0 };
+const UNKNOWN_HIGH: Partial<PartSummary> = { win: true, damage: 1e6, damageTaken: 1e6, heal: 1e6, ccTime: 1e4, gold: 1e6, pinks: 99, wardsKilled: 99 };
+
+/** Builds a match summary from live data, as far as the live API allows. */
+export function liveMatch(data: LiveData, me: string): { p: PartSummary; m: MatchSummary } | undefined {
+  const players = data.allPlayers ?? [];
+  const mine = idsOf(data.activePlayer ?? {});
+  const self = players.find((x) => [...idsOf(x)].some((n) => mine.has(n)));
+  if (!self) return undefined;
+  const names = idsOf(self);
+  const isMe = (n?: string) => names.has(norm(n));
+  const events = data.events?.Events ?? [];
+  const mineEv = (name: string) => events.filter((e) => e.EventName === name && isMe(e.KillerName));
+  const multi = (n: number) => events.filter((e) => e.EventName === "Multikill" && isMe(e.KillerName) && e.KillStreak === n).length;
+  const teamOf = (t: string) => (t === "CHAOS" ? 200 : 100);
+  const teamKills = players.filter((x) => x.team === self.team).reduce((s, x) => s + x.scores.kills, 0);
+  const duration = Math.max(1, Math.round(data.gameData?.gameTime ?? 0));
+
+  const part = (x: LivePlayer, own: boolean): PartSummary => ({
+    puuid: own ? me : `live:${norm(x.riotId ?? x.summonerName)}`,
+    name: x.riotIdGameName ?? x.summonerName ?? "",
+    champion: x.championName,
+    teamId: teamOf(x.team),
+    win: false,
+    kills: x.scores.kills,
+    deaths: x.scores.deaths,
+    assists: x.scores.assists,
+    cs: x.scores.creepScore,
+    gold: 0,
+    damage: 0,
+    damageTaken: 0,
+    heal: 0,
+    vision: Math.round(x.scores.wardScore),
+    wardsKilled: 0,
+    pinks: 0,
+    firstBlood: own && events.some((e) => e.EventName === "FirstBlood" && isMe(e.Recipient)),
+    doubles: own ? multi(2) : 0,
+    triples: own ? multi(3) : 0,
+    quadras: own ? multi(4) : 0,
+    pentas: own ? multi(5) : 0,
+    turrets: own ? mineEv("TurretKilled").length : 0,
+    dragons: own ? mineEv("DragonKill").length : 0,
+    barons: own ? mineEv("BaronKill").length : 0,
+    ccTime: 0,
+    soloKills: own ? mineEv("ChampionKill").filter((e) => !e.Assisters?.length).length : 0,
+    steals: own ? events.filter((e) => /Kill$/.test(e.EventName) && e.EventName !== "ChampionKill" && isMe(e.KillerName) && String(e.Stolen) === "True").length : 0,
+    killParticipation: teamKills ? (x.scores.kills + x.scores.assists) / teamKills : 0,
+    position: x.position ?? "",
+  });
+  const p = part(self, true);
+  const m: MatchSummary = {
+    id: "live",
+    start: Date.now(),
+    duration,
+    queueId: 0,
+    mode: data.gameData?.gameMode ?? "CLASSIC",
+    participants: players.map((x) => (x === self ? p : part(x, false))),
+    teams: [100, 200].map((t) => ({ teamId: t, win: false, barons: 0, dragons: 0, kills: players.filter((x) => teamOf(x.team) === t).reduce((s, x) => s + x.scores.kills, 0) })),
+  };
+  return { p, m };
+}
+
+/** Runs a post-game test on live data: done, still open, or only knowable after the game. */
+export function liveStatus(test: (p: PartSummary, m: MatchSummary) => boolean, p: PartSummary, m: MatchSummary): QuestStatus {
+  const withFields = (f: Partial<PartSummary>) => {
+    const q = { ...p, ...f };
+    return test(q, { ...m, participants: m.participants.map((x) => (x.puuid === p.puuid ? q : x)) });
+  };
+  const low = withFields(UNKNOWN_LOW);
+  const high = withFields(UNKNOWN_HIGH);
+  if (low && high) return "done";
+  if (low !== high) return "synchro";
+  return "open";
+}
+
+/** The overlay's view: your running challenges checked against the live game. */
+export function liveView(state: State, pl: Player, data: LiveData): LiveView | undefined {
+  const lm = liveMatch(data, pl.puuid);
+  if (!lm) return undefined;
+  const { p, m } = lm;
+  const quests: Quest[] = [];
+
+  if (pl.roulette) {
+    const role = pl.roulette.role;
+    const champOk = p.champion.toLowerCase() === pl.roulette.key.toLowerCase();
+    const roleOk = !role || p.position === role;
+    quests.push({ kind: "roulette", label: `Jouer ${pl.roulette.key}${role ? ` ${ROLES[role] ?? role}` : ""}`, status: champOk && roleOk ? "done" : "open", detail: champOk ? "Victoire = bonus" : "Pas le bon champion" });
+  }
+  if (pl.contract) {
+    const c = contractDef(pl.contract.key);
+    if (c) quests.push({ kind: "contrat", label: c.label, status: liveStatus(c.test, p, m) });
+  }
+  const theme = state.theme && THEMES[state.theme.key];
+  if (theme) quests.push({ kind: "theme", label: `Thème : ${theme.label}`, status: "synchro" });
+  for (const x of state.imposed ?? []) {
+    if (x.target !== pl.puuid) continue;
+    const by = state.players.find((q) => q.puuid === x.by)?.gameName ?? "?";
+    const what = [x.champ, x.role && (ROLES[x.role] ?? x.role)].filter(Boolean).join(" ");
+    const ok = (!x.champ || p.champion.toLowerCase() === x.champ.toLowerCase()) && (!x.role || p.position === x.role);
+    quests.push({ kind: "impose", label: `${what} (imposé par ${by})`, status: x.build ? "synchro" : ok ? "done" : "open", detail: x.build ? "Stuff imposé : vérifié à la Synchro" : undefined });
+  }
+  for (const cell of pl.bingo) {
+    if (cell.doneMatch) continue;
+    const d = bingoDef(cell.key);
+    if (!d) continue;
+    const status = liveStatus(d.test, p, m);
+    // Only the bingo cells this game can still fill.
+    if (status !== "synchro") quests.push({ kind: "bingo", label: d.label, status });
+  }
+
+  const min = m.duration / 60;
+  let collection: LiveView["collection"];
+  if (state.collectionOn) {
+    const card = cardOf(pl, p.champion);
+    collection = {
+      counts: gameCounts(state, pl, p.champion, Date.now()),
+      kill: CAPTURE.kill,
+      assist: CAPTURE.assist,
+      pityLeft: Math.max(1, CAPTURE.pity - (pl.collection?.pity ?? 0)),
+      card: card && { tier: card.tier, builds: card.builds },
+      goals: isPoolPlayer(pl)
+        ? goalResults(p, m.duration).map((g) => (g.key === "dmg" ? { label: g.label, value: "fin de partie", ok: null } : { label: g.label, value: g.value, ok: g.ok }))
+        : undefined,
+    };
+  }
+  return {
+    at: Date.now(),
+    puuid: pl.puuid,
+    name: pl.gameName,
+    champion: p.champion,
+    gameTime: m.duration,
+    stats: { k: p.kills, d: p.deaths, a: p.assists, cs: p.cs, csMin: Math.round((p.cs / Math.max(1, min)) * 10) / 10, kp: Math.min(100, Math.round(p.killParticipation * 100)), vision: p.vision },
+    quests,
+    collection,
+  };
+}
+
+/** Champion id (Data Dragon) of a live player. */
+export function liveChampId(x: LivePlayer, ids: string[]) {
+  const raw = x.rawChampionName?.replace(/^game_character_displayname_/, "");
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
+  return ids.find((id) => raw && norm(id) === norm(raw)) ?? ids.find((id) => norm(id) === norm(x.championName)) ?? x.championName;
+}
+
+/** The active player's kills and assists on enemy champions so far, in order. */
+export function liveInvolvements(data: LiveData, ids: string[]): Involvement[] {
+  const players = data.allPlayers ?? [];
+  const mine = idsOf(data.activePlayer ?? {});
+  const self = players.find((x) => [...idsOf(x)].some((n) => mine.has(n)));
+  if (!self) return [];
+  const names = idsOf(self);
+  const isMe = (n?: string) => names.has(norm(n));
+  const byName = (n?: string) => players.find((x) => idsOf(x).has(norm(n)));
+  const out: Involvement[] = [];
+  let k = 0;
+  let a = 0;
+  for (const e of [...(data.events?.Events ?? [])].sort((x, y) => x.EventTime - y.EventTime)) {
+    if (e.EventName !== "ChampionKill") continue;
+    const victim = byName(e.VictimName);
+    if (!victim || victim.team === self.team) continue;
+    const champ = liveChampId(victim, ids);
+    if (isMe(e.KillerName)) out.push({ kind: "kill", n: ++k, victim: champ });
+    else if (e.Assisters?.some(isMe)) out.push({ kind: "assist", n: ++a, victim: champ });
+  }
+  return out;
+}
