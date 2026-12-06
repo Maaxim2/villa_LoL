@@ -236,7 +236,7 @@ export function runCircuit(baseCanvas: HTMLCanvasElement, canvas: HTMLCanvasElem
     raf = requestAnimationFrame(loop);
     if (last >= 0 && now - last < FRAME - 2) return;
     last = now;
-    draw((now - t0) / 1000);
+    draw(Math.max(0, now - t0) / 1000);
   };
   if (still) draw(6); else raf = requestAnimationFrame(loop);
 
@@ -258,6 +258,7 @@ export function runCircuit(baseCanvas: HTMLCanvasElement, canvas: HTMLCanvasElem
 
 function swayAt(sw: { pts: [number, number][]; dur: number }, t: number): [number, number] {
   const n = sw.pts.length - 1;
-  const f = ((t % sw.dur) / sw.dur) * n, i = Math.min(n - 1, Math.floor(f)), k = f - i;
+  // rAF timestamps can be slightly before t0: keep t positive.
+  const f = ((((t % sw.dur) + sw.dur) % sw.dur) / sw.dur) * n, i = Math.min(n - 1, Math.floor(f)), k = f - i;
   return [sw.pts[i][0] + (sw.pts[i + 1][0] - sw.pts[i][0]) * k, sw.pts[i][1] + (sw.pts[i + 1][1] - sw.pts[i][1]) * k];
 }

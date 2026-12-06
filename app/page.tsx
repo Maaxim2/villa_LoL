@@ -2,6 +2,7 @@
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import { createPortal } from "react-dom";
 import { Ceremony } from "./fx-scenes";
 import type { PublicState } from "@/lib/state";
 import { HexDateTime, HexSelect } from "./controls";
@@ -1130,28 +1131,109 @@ function ImposeForm({ state, send, busy, me, kind }: Ctx & { kind: "mvpOrder" | 
   );
 }
 
-function CardTile({ state, card, mine, send, busy, planOpen, onPlan }: { state: PublicState; card: CardT; mine: boolean; send: Send; busy: boolean; planOpen: boolean; onPlan: () => void }) {
-  const [build, setBuild] = useState("");
+function CardTile({ state, card, onOpen }: { state: PublicState; card: CardT; onOpen: () => void }) {
   const tier = state.rules.tiers[card.tier] ?? "";
   return (
-    <div className={`card-tile tier-${card.tier}`}>
+    <button className={`card-tile tier-${card.tier}`} onClick={onOpen} aria-label={`${champLabel(state, card.champ)} : ouvrir la fiche`}>
       <div className="card-art" style={{ backgroundImage: `url(${loading(card.champ)})` }}>
         <span className="card-tier">{tier}</span>
         {card.from === "starter" && <span className="card-from">Départ</span>}
+        <span className="card-lvl" aria-label={`Niveau ${card.level.level}`}><i>{card.level.level}</i></span>
       </div>
       <b>{champLabel(state, card.champ)}</b>
       <div className="card-builds">
         {card.builds.map((b) => <BuildRow key={b.id} state={state} build={b} />)}
         {!card.builds.length && <small className="muted">{card.pendingBuilds ? "Stuff tiré à la prochaine Synchro" : "Aucun stuff"}</small>}
       </div>
-      {mine && planOpen && (
-        <div className="stack">
-          <BuildChoice state={state} champ={card.champ} value={build} onChange={setBuild} exclude={card.builds.map((b) => b.id)} />
-          <button className="btn" disabled={busy || !build} onClick={() => send("useBuildPlan", { champ: card.champ, build })}>Débloquer ce stuff</button>
-        </div>
-      )}
-      {mine && !planOpen && <button className="btn ghost small" onClick={onPlan}>Utiliser un plan de stuff</button>}
+    </button>
+  );
+}
+
+/** Item names (Data Dragon, French), loaded once. */
+let itemNames: Promise<Record<string, string>> | undefined;
+function useItemNames(version: string) {
+  const [names, setNames] = useState<Record<string, string>>({});
+  useEffect(() => {
+    itemNames ??= fetch(`${DD}/${version}/data/fr_FR/item.json`).then((r) => r.json()).then((j) => Object.fromEntries(Object.entries(j.data as Record<string, { name: string }>).map(([id, it]) => [id, it.name]))).catch(() => ({}));
+    let live = true;
+    itemNames.then((n) => live && setNames(n));
+    return () => { live = false; };
+  }, [version]);
+  return names;
+}
+
+/** Champion sheet: art, champion level, stats, unlocked builds in detail, builds left to unlock. */
+function ChampSheet({ state, card, mine, plans, send, busy, onClose }: { state: PublicState; card: CardT; mine: boolean; plans: number; send: Send; busy: boolean; onClose: () => void }) {
+  const names = useItemNames(state.ddVersion);
+  const top = useBuilds(card.champ);
+  const lv = card.level;
+  const locked = (top?.builds ?? []).filter((b) => !card.builds.some((x) => x.id === b.id));
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+  const BuildDetail = ({ b, lockedRow }: { b: Build; lockedRow?: boolean }) => (
+    <div className={`build-detail ${lockedRow ? "locked" : ""}`}>
+      {b.items.map((id) => (
+        <span key={id} className="item">
+          <img src={itemIcon(state.ddVersion, id)} alt="" width={36} height={36} />
+          <small>{names[id] ?? `Objet ${id}`}</small>
+        </span>
+      ))}
     </div>
+  );
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div className="hx-backdrop champ-backdrop" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={`Fiche de ${champLabel(state, card.champ)}`} className={`champ-sheet tier-${card.tier}`} onClick={(e) => e.stopPropagation()}>
+        <div className="champ-hero" style={{ backgroundImage: `url(${splash(card.champ)})` }}>
+          <button className="champ-close" onClick={onClose} aria-label="Fermer">×</button>
+          <div className="champ-hero-txt">
+            <span className="card-tier">{state.rules.tiers[card.tier]}</span>
+            <h2>{champLabel(state, card.champ)}</h2>
+            <small>{card.from === "starter" ? "Champion de départ" : card.from === "gift" ? "Carte offerte" : card.from === "team" ? "Récompense d'équipe" : "Capturé"}</small>
+          </div>
+        </div>
+        <div className="champ-body">
+          <div className="champ-level">
+            <span className="champ-lvl-badge" aria-label={`Niveau ${lv.level}`}><i>{lv.level}</i></span>
+            <div style={{ flex: 1 }}>
+              <div className="row spread"><b>Niveau de champion {lv.level}{lv.max ? " (max)" : ""}</b><span className="muted">{lv.max ? `${card.xp ?? 0} XP` : `${lv.into} / ${lv.need} XP`}</span></div>
+              <div className="bar"><div style={{ width: lv.max ? "100%" : `${(lv.into / Math.max(1, lv.need)) * 100}%` }} /></div>
+            </div>
+          </div>
+          <div className="champ-stats">
+            <span><b>{card.games ?? 0}</b><small>Parties</small></span>
+            <span><b>{card.wins ?? 0}</b><small>Victoires</small></span>
+            <span><b>{card.kills ?? 0}</b><small>Kills</small></span>
+            <span><b>{card.builds.length}</b><small>Stuffs</small></span>
+          </div>
+
+          <h4>Stuffs débloqués</h4>
+          {card.builds.length ? card.builds.map((b) => <BuildDetail key={b.id} b={b} />)
+            : <p className="muted">{card.pendingBuilds ? "Ton stuff sera tiré à la prochaine Synchro." : "Aucun stuff pour l'instant."}</p>}
+          <p className="muted small-note">Finir la partie avec les 3 objets d'un de ces stuffs (2 si elle dure moins de 25 min) rapporte +{state.rules.xp.build} XP.</p>
+
+          {locked.length > 0 && (
+            <>
+              <h4>À débloquer</h4>
+              {locked.map((b) => (
+                <div key={b.id} className="locked-row">
+                  <BuildDetail b={b} lockedRow />
+                  {mine && plans > 0 && (
+                    <button className="btn small" disabled={busy} onClick={() => send("useBuildPlan", { champ: card.champ, build: b.id })}>Débloquer (1 plan)</button>
+                  )}
+                </div>
+              ))}
+              {mine && !plans && <p className="muted small-note">Monte de niveau pour gagner des plans de stuff, ou recapture ce champion.</p>}
+            </>
+          )}
+          {!top && <p className="muted">Chargement des stuffs les plus joués…</p>}
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 type CardT = NonNullable<PublicState["players"][number]["collection"]>["cards"][number];
@@ -1160,7 +1242,7 @@ function CollectionTab(ctx: Ctx) {
   const { state, me, send, busy } = ctx;
   const mine = state.players.find((p) => p.puuid === me);
   const col = mine?.collection;
-  const [plan, setPlan] = useState<string>();
+  const [sheet, setSheet] = useState<{ puuid: string; champ: string }>();
   const [gift, setGift] = useState({ champ: "", target: "" });
   const R = state.rules;
   const pct = (x: number) => `${Math.round(x * 100)} %`;
@@ -1308,8 +1390,7 @@ function CollectionTab(ctx: Ctx) {
           ) : (
             <div className="card-grid">
               {col!.cards.map((c) => (
-                <CardTile key={c.champ} state={state} card={c} mine send={send} busy={busy}
-                  planOpen={plan === c.champ && !!col!.tokens.build} onPlan={() => setPlan(col!.tokens.build ? c.champ : undefined)} />
+                <CardTile key={c.champ} state={state} card={c} onOpen={() => setSheet({ puuid: mine.puuid, champ: c.champ })} />
               ))}
             </div>
           )}
@@ -1318,6 +1399,12 @@ function CollectionTab(ctx: Ctx) {
           )}
         </section>
       )}
+
+      {sheet && (() => {
+        const owner = state.players.find((p) => p.puuid === sheet.puuid);
+        const card = owner?.collection?.cards.find((c) => c.champ === sheet.champ);
+        return card ? <ChampSheet state={state} card={card} mine={owner!.puuid === me} plans={owner!.puuid === me ? col?.tokens.build ?? 0 : 0} send={send} busy={busy} onClose={() => setSheet(undefined)} /> : null;
+      })()}
 
       <section className="blk wide">
         <Title icon="users">Collection de la villa ({state.teamDex.length})</Title>
@@ -1339,7 +1426,11 @@ function CollectionTab(ctx: Ctx) {
                 <span><b>{p.gameName}</b> <span className="muted">niveau {p.collection?.level ?? 1}</span></span>
                 <span className="mini-dex">
                   {p.pool.length ? <span className="muted">Pool : {p.pool.join(", ")}</span>
-                    : (p.collection?.cards ?? []).map((c) => <img key={c.champ} src={icon(state.ddVersion, c.champ)} alt={c.champ} title={`${champLabel(state, c.champ)} (${R.tiers[c.tier]})`} width={26} height={26} className={`tier-${c.tier}`} />)}
+                    : (p.collection?.cards ?? []).map((c) => (
+                      <button key={c.champ} className="mini-card" onClick={() => setSheet({ puuid: p.puuid, champ: c.champ })} aria-label={`Fiche de ${champLabel(state, c.champ)}`}>
+                        <img src={icon(state.ddVersion, c.champ)} alt="" title={`${champLabel(state, c.champ)} (${R.tiers[c.tier]}, niveau ${c.level.level})`} width={26} height={26} className={`tier-${c.tier}`} />
+                      </button>
+                    ))}
                 </span>
               </div>
             ))}

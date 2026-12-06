@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addCapture, addXp, CAPTURE, gameCounts, goalResults, involvements, levelOf, rollCaptures, xpToNext } from "../lib/collection";
+import { addCapture, addXp, champLevel, CAPTURE, gameCounts, goalResults, involvements, levelOf, rollCaptures, xpToNext } from "../lib/collection";
 import { processMatch, totals } from "../lib/challenges";
 import { defaultState } from "../lib/state";
 import type { MatchSummary, PartSummary, Player, State } from "../lib/types";
@@ -46,6 +46,14 @@ describe("levels", () => {
   });
 });
 
+describe("champion level", () => {
+  it("goes from 1 to 7", () => {
+    expect(champLevel(0)).toEqual({ level: 1, into: 0, need: 200, max: false });
+    expect(champLevel(650)).toMatchObject({ level: 3, into: 150, need: 400 });
+    expect(champLevel(99999)).toMatchObject({ level: 7, max: true });
+  });
+});
+
 describe("captures", () => {
   it("guarantees a capture after the pity streak and reuses live rolls", () => {
     const inv = [{ kind: "kill" as const, n: 1, victim: "Zed" }, { kind: "kill" as const, n: 2, victim: "Ahri" }];
@@ -79,6 +87,10 @@ describe("processMatch with the collection", () => {
     expect(s.players[0].collection!.cards.map((c) => c.champ)).toEqual(["Garen", "Zed", "Ahri"]);
     expect(s.matches[0].notes.some((n) => n.includes("hors de sa collection"))).toBe(true);
     expect(s.matches[0].notes.some((n) => n.includes("stuff de sa carte"))).toBe(true);
+    // The champion played gets the game's XP.
+    const garen = s.players[0].collection!.cards[0];
+    expect(garen).toMatchObject({ games: 1, wins: 1, kills: 2 });
+    expect(garen.xp).toBe(s.players[0].collection!.xp);
   });
   it("lets the roulette champion count, and gives the MVP the boulet's next game", () => {
     const s = setup();

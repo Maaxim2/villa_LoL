@@ -1,5 +1,5 @@
 import { bingoScore, totals, contractDef, bingoDef, THEMES, BET_LABELS, POINTS, ROLES, TROPHIES, ACTIVITIES, REROLL_MAX } from "./challenges";
-import { allowedChamps, CAPTURE, goalsFor, IMPOSE_EVERY, levelOf, MODE_EVERY, MODES, ROLE_GOALS, TEAM_MILESTONES, teamDex, TIERS, XP } from "./collection";
+import { allowedChamps, CAPTURE, CHAMP_LEVELS, champLevel, goalsFor, IMPOSE_EVERY, levelOf, MODE_EVERY, MODES, ROLE_GOALS, TEAM_MILESTONES, teamDex, TIERS, XP } from "./collection";
 import { kvGet, kvSet, hasPersistentStore } from "./store";
 import { lookup } from "./ddragon";
 import type { ChampInfo, State, TrophyKey } from "./types";
@@ -66,7 +66,7 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
       rerolls: p.rerolls ?? 0,
       collection: p.collection && {
         starter: p.collection.starter,
-        cards: p.collection.cards,
+        cards: p.collection.cards.map((c) => ({ ...c, level: champLevel(c.xp) })),
         xp: p.collection.xp,
         ...levelOf(p.collection.xp),
         tokens: p.collection.tokens,
@@ -94,7 +94,7 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
     mode: s.mode,
     teamDex: teamDex(s),
     teamMilestones: TEAM_MILESTONES.map((m) => ({ ...m, done: (s.teamMilestones ?? []).includes(m.n) })),
-    rules: { capture: CAPTURE, xp: XP, imposeEvery: IMPOSE_EVERY, modeEvery: MODE_EVERY, modes: MODES, tiers: TIERS, roleGoals: ROLE_GOALS, defaultGoals: goalsFor("") },
+    rules: { champLevels: CHAMP_LEVELS, capture: CAPTURE, xp: XP, imposeEvery: IMPOSE_EVERY, modeEvery: MODE_EVERY, modes: MODES, tiers: TIERS, roleGoals: ROLE_GOALS, defaultGoals: goalsFor("") },
     trophies: trophyView(s, me),
     matches: s.matches.slice(0, 50),
     ledger: s.ledger.slice(-100).reverse(),

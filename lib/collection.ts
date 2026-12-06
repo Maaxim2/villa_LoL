@@ -12,6 +12,16 @@ export const XP = { game: 100, win: 50, kill: 10, assist: 4, capture: 40, build:
 
 /** XP needed to go from `level` to the next one. */
 export const xpToNext = (level: number) => 300 + 100 * (level - 1);
+
+/** Champion level (1 to 7) from the XP earned while playing it. */
+export const CHAMP_LEVELS = [0, 200, 500, 900, 1400, 2000, 2800];
+export function champLevel(xp = 0) {
+  let level = 1;
+  while (level < CHAMP_LEVELS.length && xp >= CHAMP_LEVELS[level]) level++;
+  const from = CHAMP_LEVELS[level - 1];
+  const to = CHAMP_LEVELS[level];
+  return { level, into: xp - from, need: to != null ? to - from : 0, max: to == null };
+}
 /** Every level gives a build plan; every IMPOSE_EVERY levels, an imposition token. */
 export const IMPOSE_EVERY = 3;
 /** MVPs needed for a "Choix du mode" token. */
@@ -258,6 +268,18 @@ export function applyCollection(
         c.tokens.mode++;
         notes.push(`🎮 ${pl.gameName} a ${c.mvps} MVP : jeton « Choix du mode » gagné`);
       }
+    }
+
+    // Champion level: what this game brought on the champion played.
+    const played = cardOf(pl, p.champion);
+    if (played) {
+      const before = champLevel(played.xp).level;
+      played.games = (played.games ?? 0) + 1;
+      played.wins = (played.wins ?? 0) + (p.win ? 1 : 0);
+      played.kills = (played.kills ?? 0) + p.kills;
+      played.xp = (played.xp ?? 0) + xp;
+      const after = champLevel(played.xp).level;
+      if (after > before) notes.push(`🌟 ${played.champ} passe niveau ${after} pour ${pl.gameName}`);
     }
 
     const up = addXp(pl, xp);
