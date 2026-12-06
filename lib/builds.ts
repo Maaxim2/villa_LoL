@@ -107,29 +107,82 @@ export function parseBuilds(raw: unknown, legendary: Set<number>, max = 5): Buil
 
 const norm = (s: string) => s.toUpperCase().replace(/[^A-Z]/g, "");
 
+/** OP.GG champion keys are UPPER_SNAKE_CASE names: "Lee Sin" -> LEE_SIN, "Kai'Sa" -> KAISA. */
+export function opggChampion(name: string) {
+  return name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/['.]/g, "").split("&")[0].trim().replace(/[^A-Za-z0-9]+/g, "_").toUpperCase();
+}
+
+const POSITIONS = ["top", "jungle", "mid", "adc", "support"];
+const FIELDS = ["data.core_items.{ids[],pick_rate,play}", "data.fourth_items[].{ids[],pick_rate,play}", "data.fifth_items[].{ids[],pick_rate,play}"];
+
+/** Text of an MCP tool result, parsed as JSON when it is JSON. */
+function resultData(res: any): unknown {
+  const text = (res?.content ?? []).map((c: any) => c.text ?? "").join("\n");
+  try {
+    return JSON.parse(text);
+  } catch {
+    return text;
+  }
+}
+
+/** Item id lists of a field (core_items, fourth_items...), in the order the server gives them. */
+export function idLists(data: unknown, field: string): { ids: number[]; play: number }[] {
+  if (data && typeof data === "object") {
+    const d = (data as any).data ?? data;
+    const v = d?.[field];
+    const arr = Array.isArray(v) ? v : v ? [v] : [];
+    return arr.map((x: any) => ({ ids: (x.ids ?? []).map(Number), play: Number(x.play ?? 0) })).filter((x) => x.ids.length);
+  }
+  // Compact text answers: take the section after the field name, up to the next *_items field.
+  const text = String(data);
+  const at = text.indexOf(field);
+  if (at < 0) return [];
+  const rest = text.slice(at + field.length);
+  const end = rest.search(/[a-z]+_items/);
+  const part = end >= 0 ? rest.slice(0, end) : rest;
+  return [...part.matchAll(/\[([\d,\s]+)\]/g)].map((m) => ({ ids: m[1].split(",").map((x) => Number(x.trim())).filter(Boolean), play: 0 })).filter((x) => x.ids.length);
+}
+
 async function fromOpgg(champ: string, champName: string, legendary: Set<number>): Promise<Build[]> {
   const call = await mcpSession();
-  const tools = await call("tools/list", {});
-  const tool = tools.tools?.find((t: any) => t.name === TOOL);
-  const props: Record<string, any> = tool?.inputSchema?.properties ?? {};
-  const required: string[] = tool?.inputSchema?.required ?? [];
-  const args: Record<string, unknown> = {};
-  for (const [k, def] of Object.entries(props)) {
-    const options: string[] | undefined = def.enum ?? def.items?.enum;
-    if (/champion/i.test(k)) {
-      args[k] = options?.find((o) => norm(o) === norm(champ) || norm(o) === norm(champName)) ?? norm(champ);
-    } else if (/position|lane|role/i.test(k)) {
-      const any = options?.find((o) => /^(none|all|any)$/i.test(o));
-      if (any) args[k] = any;
-      else if (required.includes(k)) args[k] = options?.[0] ?? "mid";
-    } else if (/desired_output_fields/i.test(k)) {
-      if (required.includes(k)) args[k] = ["data"];
-    } else if (required.includes(k) && options?.length) {
-      args[k] = options[0];
+  const ask = async (position: string, champion: string) =>
+    resultData(await call("tools/call", { name: TOOL, arguments: { game_mode: "ranked", champion, position, desired_output_fields: FIELDS, client_app: "VillaLoL/1.0" } }));
+  // The champion key: from its French display name first, then from its Data Dragon id.
+  const keys = [...new Set([opggChampion(champName), opggChampion(champ.replace(/([a-z])([A-Z])/g, "$1 $2")), champ.toUpperCase()])];
+  const perPos: { pos: string; core?: { ids: number[]; play: number }; next: { ids: number[]; play: number }[] }[] = [];
+  for (const key of keys) {
+    for (const pos of POSITIONS) {
+      const data = await ask(pos, key).catch(() => undefined);
+      if (data == null) continue;
+      const core = idLists(data, "core_items")[0];
+      if (core) perPos.push({ pos, core, next: [...idLists(data, "fourth_items"), ...idLists(data, "fifth_items")] });
     }
+    if (perPos.length) break;
   }
-  const res = await call("tools/call", { name: TOOL, arguments: args });
-  return parseBuilds(res, legendary);
+  if (!perPos.length) return [];
+  perPos.sort((a, b) => (b.core!.play ?? 0) - (a.core!.play ?? 0));
+  const top = perPos[0].core!.play || 1;
+  const legend = (ids: number[]) => ids.filter((x) => legendary.has(x));
+  const out: Build[] = [];
+  const seen = new Set<string>();
+  const push = (ids: number[]) => {
+    const core = legend(ids).slice(0, 3);
+    const key = [...core].sort().join("-");
+    if (core.length === 3 && !seen.has(key)) {
+      seen.add(key);
+      out.push(buildOf(core));
+    }
+  };
+  // 1. The core build of each position the champion is really played in.
+  for (const p of perPos) if ((p.core!.play || top) >= top * 0.1) push(p.core!.ids);
+  // 2. Variants of the main core: its first two items plus a popular next item.
+  const main = legend(perPos[0].core!.ids);
+  for (const n of perPos[0].next) {
+    if (out.length >= 5) break;
+    const extra = legend(n.ids).find((x) => !main.slice(0, 2).includes(x));
+    if (extra && main.length >= 2) push([main[0], main[1], extra]);
+  }
+  return out.slice(0, 5);
 }
 
 /** Five typical builds from Data Dragon when the stats server does not answer, by champion class. */
