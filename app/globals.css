@@ -878,3 +878,10 @@ html[data-theme="dark"] .card-tile:hover, html[data-theme="dark"] .card-tile:foc
 .mode-choice { display: grid; gap: 10px; }
 .mode-row { display: grid; grid-template-columns: 1fr auto; gap: 8px 12px; align-items: center; padding: 10px 12px; border-radius: 10px; background: var(--glass); border: 1px solid var(--line); }
 .mode-row > :nth-child(2):not(:last-child) { grid-column: 1 / -1; grid-row: 2; }
+.theme-loans { display: grid; gap: 8px; margin: 10px 0; }
+.theme-loans .small-note { margin: 0; }
+.loan-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; padding: 8px 10px; border-radius: 10px; background: var(--glass); border: 1px solid var(--line); }
+.loan-who { display: inline-flex; align-items: center; gap: 8px; }
+.loan-av { width: 34px; height: 34px; border-radius: 8px; border: 1px solid var(--line-strong); background: var(--sunken, #111); object-fit: cover; }
+.loan-arrow { color: var(--muted); }
+.loan-initial { display: grid; place-items: center; font-family: var(--f-title); color: var(--gold-hi); }
