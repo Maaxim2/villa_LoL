@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ACTIVITIES, CONTRACTS, REROLL_MAX, THEMES, TROPHIES, drawDraft, newBingo, pick, poolContracts, rouletteDraw } from "@/lib/challenges";
-import { lootOf, MALUSES, openChest } from "@/lib/loot";
 import { getChampions, ddArgs } from "@/lib/ddragon";
+import { getBuilds } from "@/lib/builds";
+import { cardOf, collectionOf, isPoolPlayer, MODES, newCard } from "@/lib/collection";
+import { drawStarters, fillCards } from "@/lib/collection-server";
 import { getAccount, RiotError } from "@/lib/riot";
 import { loadState, publicView, riotKey, saveState } from "@/lib/state";
 import { syncAll } from "@/lib/sync";
@@ -10,7 +12,7 @@ import type { ActivityKey, BetCategory, Player, Regional, State, TrophyKey } fro
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const ADMIN = new Set(["setKey", "addPlayer", "removePlayer", "addAccount", "removeAccount", "setSpecial", "setConfig", "newBingo", "resetTrophies", "cancelActivity"]);
+const ADMIN = new Set(["startCollection", "setKey", "addPlayer", "removePlayer", "addAccount", "removeAccount", "setSpecial", "setConfig", "newBingo", "resetTrophies", "cancelActivity"]);
 const BET_CATS: BetCategory[] = ["kills", "deaths", "damage", "vision", "cs"];
 
 function fail(message: string, status = 400) {
@@ -222,29 +224,96 @@ export async function POST(req: NextRequest) {
         state.trophies = { ...state.trophies, [key]: { ...state.trophies?.[key], [p.puuid]: body.target } };
         break;
       }
-      case "openChest": {
-        openChest(state, needMe(), String(body.id ?? ""), REROLL_MAX);
+      case "startCollection": {
+        await drawStarters(state);
         break;
       }
-      case "setTitle": {
-        const loot = lootOf(needMe());
-        const t = body.title ? String(body.title) : undefined;
-        if (t && !loot.titles?.includes(t)) return fail("Tu n'as pas ce titre");
-        loot.title = t;
-        break;
-      }
-      case "giveMalus": {
+      case "drawStarter": {
         const p = needMe();
-        const loot = lootOf(p);
-        if (!loot.maluses) return fail("Tu n'as pas de malus à donner");
-        const target = state.players.find((x) => x.puuid === body.target);
-        if (!target || target.puuid === p.puuid) return fail("Choisis un autre joueur");
-        loot.maluses--;
-        state.maluses = [...(state.maluses ?? []), { id: crypto.randomUUID(), from: p.puuid, to: target.puuid, text: pick(MALUSES), at: Date.now() }];
+        if (!state.collectionOn) return fail("La collection n'a pas encore commencé");
+        if (p.collection?.starter || (isPoolPlayer(p) && p.collection?.cards.length)) return fail("Tu as déjà ton champion de départ");
+        await drawStarters(state, Math.random, p.puuid);
         break;
       }
-      case "clearMalus": {
-        state.maluses = state.maluses?.filter((x) => x.id !== body.id);
+      case "useBuildPlan": {
+        // Level reward: unlock a build of your choice on one of your champions.
+        const p = needMe();
+        const c = collectionOf(p);
+        if (!c.tokens.build) return fail("Tu n'as pas de plan de stuff : monte de niveau pour en gagner");
+        const card = cardOf(p, String(body.champ ?? ""));
+        if (!card) return fail("Ce champion n'est pas dans ta collection");
+        const { builds } = await getBuilds(card.champ);
+        const b = builds.find((x) => x.id === body.build);
+        if (!b) return fail("Stuff inconnu");
+        if (card.builds.some((x) => x.id === b.id)) return fail("Tu as déjà ce stuff");
+        card.builds.push({ id: b.id, items: b.items });
+        c.tokens.build--;
+        break;
+      }
+      case "impose":
+      case "mvpOrder": {
+        const p = needMe();
+        let target: string;
+        if (type === "mvpOrder") {
+          if (state.mvpOrder?.by !== p.puuid) return fail("Seul le MVP de la dernière partie peut choisir");
+          target = state.mvpOrder.target;
+        } else {
+          const c = collectionOf(p);
+          if (!c.tokens.impose) return fail("Tu n'as pas de jeton d'imposition");
+          target = String(body.target ?? "");
+          if (!state.players.some((x) => x.puuid === target) || target === p.puuid) return fail("Choisis un autre joueur");
+          c.tokens.impose--;
+        }
+        const champ = body.champ ? await champion(body.champ) : undefined;
+        const role = body.role && ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"].includes(body.role) ? String(body.role) : undefined;
+        let build;
+        if (body.build) {
+          if (!champ) return fail("Choisis un champion pour imposer un stuff");
+          build = (await getBuilds(champ)).builds.find((x) => x.id === body.build);
+          if (!build) return fail("Stuff inconnu");
+          build = { id: build.id, items: build.items };
+        }
+        if (!champ && !role) return fail("Impose au moins un champion ou un rôle");
+        state.imposed = [...(state.imposed ?? []).filter((x) => !(x.target === target && x.reason === (type === "mvpOrder" ? "mvp" : "token"))),
+          { id: crypto.randomUUID(), target, by: p.puuid, champ, role, build, reason: type === "mvpOrder" ? "mvp" : "token", at: Date.now() }];
+        if (type === "mvpOrder") state.mvpOrder = undefined;
+        break;
+      }
+      case "cancelImpose": {
+        state.imposed = state.imposed?.filter((x) => x.id !== body.id);
+        break;
+      }
+      case "useMode": {
+        const p = needMe();
+        const c = collectionOf(p);
+        if (!c.tokens.mode) return fail("Tu n'as pas de jeton « Choix du mode »");
+        const mode = String(body.mode ?? "");
+        if (!MODES.includes(mode)) return fail("Mode inconnu");
+        c.tokens.mode--;
+        state.mode = { by: p.puuid, mode, at: Date.now() };
+        break;
+      }
+      case "clearMode": {
+        state.mode = undefined;
+        break;
+      }
+      case "giftCard": {
+        const p = needMe();
+        const c = collectionOf(p);
+        const champ = String(body.champ ?? "");
+        const i = (c.gifts ?? []).findIndex((g) => g.toLowerCase() === champ.toLowerCase());
+        if (i < 0) return fail("Tu n'as pas cette carte à offrir");
+        const target = state.players.find((x) => x.puuid === body.target);
+        if (!target || target.puuid === p.puuid || isPoolPlayer(target)) return fail("Choisis un coéquipier qui collectionne");
+        c.gifts!.splice(i, 1);
+        const card = cardOf(target, champ);
+        if (card) {
+          if (card.tier < 3) {
+            card.tier++;
+            card.pendingBuilds = (card.pendingBuilds ?? 0) + 1;
+          }
+        } else collectionOf(target).cards.push(newCard(champ, "gift", Date.now()));
+        await fillCards(state);
         break;
       }
       default:

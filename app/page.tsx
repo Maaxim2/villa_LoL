@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import dynamic from "next/dynamic";
 import { Ceremony } from "./fx-scenes";
 import type { PublicState } from "@/lib/state";
@@ -8,7 +8,7 @@ import { HexDateTime, HexSelect } from "./controls";
 import { CircuitBackground, useTheme } from "./theme";
 import { ClientBackground, Dial, Halo, HexCore, HexLoader, Icon, MiniCore, reduceMotion, type CoreMood, type IconName } from "./hextech";
 
-type Tab = "lb" | "defis" | "bingo" | "games" | "admin";
+type Tab = "lb" | "defis" | "cartes" | "bingo" | "games" | "admin";
 type Send = (type: string, extra?: Record<string, unknown>) => Promise<PublicState | undefined>;
 type Match = PublicState["matches"][number];
 
@@ -89,11 +89,12 @@ function Holo({ className = "", children, style, tilt = false }: { className?: s
   );
 }
 
-const ICONS: Record<Tab, IconName> = { lb: "rank", defis: "challenge", bingo: "bingo", games: "games", admin: "settings" };
+const ICONS: Record<Tab, IconName> = { lb: "rank", defis: "challenge", cartes: "scroll", bingo: "bingo", games: "games", admin: "settings" };
 
 const TABS: { id: Tab; label: string; long: string; hint: string }[] = [
   { id: "lb", label: "Rang", long: "Classement", hint: "Podium et points" },
   { id: "defis", label: "Défis", long: "Défis", hint: "Coffre, contrats, paris" },
+  { id: "cartes", label: "Cartes", long: "Collection", hint: "Champions capturés et niveaux" },
   { id: "bingo", label: "Bingo", long: "Bingo", hint: "Grilles auto-cochées" },
   { id: "games", label: "Games", long: "Games", hint: "Historique du week-end" },
   { id: "admin", label: "Réglages", long: "Réglages", hint: "Clé Riot et joueurs" },
@@ -270,6 +271,7 @@ export default function Home() {
             )}
             {tab === "lb" && <Leaderboard {...ctx} />}
             {tab === "defis" && <Defis {...ctx} />}
+            {tab === "cartes" && <CollectionTab {...ctx} />}
             {tab === "bingo" && <Bingo {...ctx} />}
             {tab === "games" && <Games {...ctx} />}
             {tab === "admin" && <Admin {...ctx} />}
@@ -476,7 +478,6 @@ function Leaderboard({ state, send, busy, me }: Ctx) {
                     <span className="orb-rank">{rank}</span>
                   </div>
                   <b>{p.name}{p.birthday && <span className="cake" title="Anniversaire"> 🎂</span>}</b>
-                  {state.players.find((x) => x.puuid === p.puuid)?.title && <span className="title-tag">{state.players.find((x) => x.puuid === p.puuid)!.title}</span>}
                   <div className="score">{p.points}</div>
                   <div className="sub">{p.wins}V · {p.mvps} MVP</div>
                 </Holo>
@@ -657,106 +658,6 @@ function Chest({ state, me, send, busy }: Ctx) {
         <div className="chips" style={{ justifyContent: "center" }}>
           {state.players.filter((p) => p.roulette && p.puuid !== me).map((p) => (
             <span className="chip" key={p.puuid}>{p.gameName} : {p.roulette!.key}{p.roulette!.role ? ` ${roleName(p.roulette!.role)}` : ""}</span>
-          ))}
-        </div>
-      )}
-    </Holo>
-  );
-}
-
-/** Chests won on kills: pity gauge, opening animation, inventory (jokers, maluses, titles). */
-function LootPanel({ state, me, send, busy }: Ctx) {
-  const mine = state.players.find((p) => p.puuid === me);
-  const [phase, setPhase] = useState<"idle" | "charge" | "burst">("idle");
-  const [halo, setHalo] = useState(0);
-  const [result, setResult] = useState<{ tier: string; label: string }>();
-  const [target, setTarget] = useState("");
-  const R = state.lootRules;
-  const loot = mine?.loot;
-  const next = loot?.chests[0];
-  const pct = (x: number) => `${Math.round(x * 100)} %`;
-
-  const open = async () => {
-    if (!mine || !next || phase !== "idle" || busy) return;
-    setResult(undefined);
-    setPhase("charge");
-    setHalo(Date.now());
-    const [res] = await Promise.all([send("openChest", { id: next.id }), new Promise((r) => setTimeout(r, reduceMotion() ? 0 : 1600))]);
-    const last = res?.players.find((p) => p.puuid === me)?.loot.last;
-    setPhase(last ? "burst" : "idle");
-    setHalo(Date.now() + 1);
-    if (last) setResult({ tier: last.tier, label: last.reward.label });
-    setTimeout(() => setPhase("idle"), reduceMotion() ? 0 : 650);
-  };
-
-  const others = state.players.filter((p) => p.puuid !== me);
-  const pending = state.maluses;
-  return (
-    <Holo className="loot">
-      <p className="muted" style={{ marginTop: 0 }}>
-        Chaque kill tente sa chance : {pct(R.rates.petit)} petit coffre, {pct(R.rates.grand)} grand, {pct(R.rates.legendaire)} légendaire.
-        Les multikills relancent avec plus de chance, un penta donne un légendaire. Tirage à la Synchro.
-      </p>
-      {!mine ? (
-        <p className="muted">Choisis qui tu es en haut pour voir ton butin.</p>
-      ) : (
-        <>
-          <div className="loot-main">
-            <button className={`chest loot-chest ${phase} ${next ? `tier-${next.tier}` : "locked"}`} onClick={open} disabled={!next || busy}
-              aria-label={next ? `Ouvrir : ${R.labels[next.tier]}` : "Aucun coffre à ouvrir"}>
-              <Dial size={150} />
-              <HexCore size={110} mode={phase} />
-              <Halo fire={halo} gold={phase === "burst"} />
-            </button>
-            <div className="loot-side">
-              {result && phase === "idle" ? (
-                <div className={`loot-result tier-${result.tier}`} role="status">
-                  <small>{R.labels[result.tier as keyof typeof R.labels]}</small>
-                  <b>{result.label}</b>
-                </div>
-              ) : (
-                <div className="loot-count">
-                  <b>{loot!.chests.length}</b>
-                  <span className="muted">{loot!.chests.length > 1 ? "coffres à ouvrir" : "coffre à ouvrir"}</span>
-                  {next && <span className="chip">{R.labels[next.tier]}</span>}
-                </div>
-              )}
-              <div className="pity" aria-label={`Pitié : ${loot!.pity} kills sur ${R.pity}`}>
-                <div className="row spread"><span className="muted">Coffre garanti dans</span><span>{R.pity - loot!.pity} kill{R.pity - loot!.pity > 1 ? "s" : ""}</span></div>
-                <div className="bar"><div style={{ width: `${(loot!.pity / R.pity) * 100}%` }} /></div>
-              </div>
-            </div>
-          </div>
-
-          <div className="loot-inv">
-            <div><Icon name="eye" size={16} /> Jokers de contrat : <b>{loot!.shields}</b> <span className="muted">(sauve ton prochain contrat raté)</span></div>
-            {loot!.maluses > 0 && (
-              <div className="row wrap">
-                <span>Malus à donner : <b>{loot!.maluses}</b></span>
-                <HexSelect label="Cible" placeholder="À qui ?" value={target} onChange={setTarget}
-                  options={others.map((p) => ({ value: p.puuid, label: p.gameName }))} />
-                <button className="btn" disabled={!target || busy} onClick={async () => { if (await send("giveMalus", { target })) setTarget(""); }}>Donner</button>
-              </div>
-            )}
-            {loot!.titles.length > 0 && (
-              <div className="row wrap">
-                <span>Titre :</span>
-                {loot!.titles.map((t) => (
-                  <button key={t} className={`chip-btn ${mine.title === t ? "on" : ""}`} disabled={busy} onClick={() => send("setTitle", { title: mine.title === t ? "" : t })}>{t}</button>
-                ))}
-              </div>
-            )}
-          </div>
-        </>
-      )}
-      {pending.length > 0 && (
-        <div className="stack" style={{ marginTop: 12 }}>
-          <b>Malus pour la prochaine game</b>
-          {pending.map((x) => (
-            <div key={x.id} className="ledger-row">
-              <span><b>{name(state, x.to)}</b> <span className="muted">{x.text} (de {name(state, x.from)})</span></span>
-              <button className="btn ghost" disabled={busy} onClick={() => send("clearMalus", { id: x.id })}>Retirer</button>
-            </div>
           ))}
         </div>
       )}
@@ -1052,11 +953,6 @@ function Defis(ctx: Ctx) {
       <Chest {...ctx} />
       </section>
 
-      <section className="blk loot-blk">
-      <Title icon="coin">Butin des kills</Title>
-      <LootPanel {...ctx} />
-      </section>
-
       <section className="blk contract-blk">
       <Title icon="eye">Contrat secret</Title>
       <Holo>
@@ -1155,6 +1051,300 @@ function Defis(ctx: Ctx) {
           reçoit un gage à faire à la villa. Victoire = +{P.win}, quadra = +{P.quadra}, penta = +{P.penta}.
         </p>
       </Holo>
+      </section>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- */
+/* Collection                                                        */
+/* ---------------------------------------------------------------- */
+
+type Build = { id: string; items: number[] };
+const itemIcon = (v: string, id: number) => `${DD}/${v}/img/item/${id}.png`;
+const ROLE_IDS = ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"];
+
+/** Top builds of a champion, from /api/builds (cached per patch on the server). */
+function useBuilds(champ?: string) {
+  const [data, setData] = useState<{ champ: string; builds: Build[]; source?: string }>();
+  useEffect(() => {
+    if (!champ) return setData(undefined);
+    let live = true;
+    fetch(`/api/builds?champ=${encodeURIComponent(champ)}`).then((r) => r.json()).then((j) => live && setData({ champ, builds: j.builds ?? [], source: j.source })).catch(() => live && setData({ champ, builds: [] }));
+    return () => { live = false; };
+  }, [champ]);
+  return data?.champ === champ ? data : undefined;
+}
+
+function BuildRow({ state, build, label }: { state: PublicState; build: Build; label?: string }) {
+  return (
+    <span className="build-row" title={label}>
+      {build.items.map((id) => <img key={id} src={itemIcon(state.ddVersion, id)} alt="" width={26} height={26} />)}
+    </span>
+  );
+}
+
+/** Pick one of a champion's top builds. */
+function BuildChoice({ state, champ, value, onChange, exclude = [] }: { state: PublicState; champ?: string; value: string; onChange: (v: string) => void; exclude?: string[] }) {
+  const b = useBuilds(champ);
+  if (!champ) return null;
+  if (!b) return <p className="muted">Chargement des stuffs…</p>;
+  const list = b.builds.filter((x) => !exclude.includes(x.id));
+  if (!list.length) return <p className="muted">Aucun autre stuff à débloquer sur ce champion.</p>;
+  return (
+    <div className="build-choice" role="radiogroup" aria-label="Stuff">
+      {list.map((x, i) => (
+        <button key={x.id} role="radio" aria-checked={value === x.id} className={`chip-btn ${value === x.id ? "on" : ""}`} onClick={() => onChange(value === x.id ? "" : x.id)}>
+          <small className="muted">#{i + 1}</small><BuildRow state={state} build={x} />
+        </button>
+      ))}
+      {b.source === "ddragon" && <small className="muted">Stuffs types (site de stats injoignable pour l'instant).</small>}
+    </div>
+  );
+}
+
+/** Impose a champion and/or role and/or build: MVP order on the boulet, or an imposition token. */
+function ImposeForm({ state, send, busy, me, kind }: Ctx & { kind: "mvpOrder" | "impose" }) {
+  const [target, setTarget] = useState("");
+  const [champ, setChamp] = useState("");
+  const [role, setRole] = useState("");
+  const [build, setBuild] = useState("");
+  const fixed = kind === "mvpOrder" ? state.mvpOrder?.target : undefined;
+  const who = fixed ?? target;
+  const pool = state.players.find((p) => p.puuid === who)?.pool;
+  const submit = async () => {
+    if (await send(kind, { target: who, champ, role, build })) { setChamp(""); setRole(""); setBuild(""); setTarget(""); }
+  };
+  return (
+    <div className="stack">
+      {!fixed && (
+        <HexSelect label="Qui ?" placeholder="Choisis un joueur" value={target} onChange={setTarget}
+          options={state.players.filter((p) => p.puuid !== me).map((p) => ({ value: p.puuid, label: p.gameName }))} />
+      )}
+      <ChampPick state={state} pool={pool} value={champ} onChange={(v) => { setChamp(v); setBuild(""); }} label="Champion (facultatif)" />
+      <HexSelect label="Rôle (facultatif)" placeholder="Rôle" value={role} onChange={setRole}
+        options={[{ value: "", label: "Libre" }, ...ROLE_IDS.map((r) => ({ value: r, label: state.roles[r] ?? r }))]} />
+      {champ && <BuildChoice state={state} champ={champ} value={build} onChange={setBuild} />}
+      <button className="btn gold" disabled={busy || !who || (!champ && !role)} onClick={submit}>Imposer</button>
+    </div>
+  );
+}
+
+function CardTile({ state, card, mine, send, busy, planOpen, onPlan }: { state: PublicState; card: CardT; mine: boolean; send: Send; busy: boolean; planOpen: boolean; onPlan: () => void }) {
+  const [build, setBuild] = useState("");
+  const tier = state.rules.tiers[card.tier] ?? "";
+  return (
+    <div className={`card-tile tier-${card.tier}`}>
+      <div className="card-art" style={{ backgroundImage: `url(${loading(card.champ)})` }}>
+        <span className="card-tier">{tier}</span>
+        {card.from === "starter" && <span className="card-from">Départ</span>}
+      </div>
+      <b>{champLabel(state, card.champ)}</b>
+      <div className="card-builds">
+        {card.builds.map((b) => <BuildRow key={b.id} state={state} build={b} />)}
+        {!card.builds.length && <small className="muted">{card.pendingBuilds ? "Stuff tiré à la prochaine Synchro" : "Aucun stuff"}</small>}
+      </div>
+      {mine && planOpen && (
+        <div className="stack">
+          <BuildChoice state={state} champ={card.champ} value={build} onChange={setBuild} exclude={card.builds.map((b) => b.id)} />
+          <button className="btn" disabled={busy || !build} onClick={() => send("useBuildPlan", { champ: card.champ, build })}>Débloquer ce stuff</button>
+        </div>
+      )}
+      {mine && !planOpen && <button className="btn ghost small" onClick={onPlan}>Utiliser un plan de stuff</button>}
+    </div>
+  );
+}
+type CardT = NonNullable<PublicState["players"][number]["collection"]>["cards"][number];
+
+function CollectionTab(ctx: Ctx) {
+  const { state, me, send, busy } = ctx;
+  const mine = state.players.find((p) => p.puuid === me);
+  const col = mine?.collection;
+  const [plan, setPlan] = useState<string>();
+  const [gift, setGift] = useState({ champ: "", target: "" });
+  const R = state.rules;
+  const pct = (x: number) => `${Math.round(x * 100)} %`;
+  const isPool = !!mine?.pool.length;
+  const nameOf = (puuid?: string) => name(state, puuid);
+
+  if (!state.collectionOn) {
+    return (
+      <div className="layout">
+        <Holo className="gold">
+          <h3>Collection de champions</h3>
+          <p className="muted">
+            Chacun reçoit un champion au hasard. Tu ne progresses (points, XP, captures) qu'en jouant un champion de ta collection,
+            ou celui qu'on t'impose. Chaque kill a {pct(R.capture.kill)} de chances de capturer le champion tué ({pct(R.capture.assist)} sur une assist),
+            avec une capture garantie après {R.capture.pity} kills sans rien.
+          </p>
+          <button className="btn gold" disabled={busy} onClick={() => send("startCollection")}>Lancer la collection (tirer les champions de départ)</button>
+        </Holo>
+      </div>
+    );
+  }
+
+  return (
+    <div className="layout coll-layout">
+      {state.mode && (
+        <Holo className="gold wide">
+          <div className="row spread">
+            <span><b>{nameOf(state.mode.by)}</b> impose le mode : <b>{state.mode.mode}</b></span>
+            <button className="btn ghost small" disabled={busy} onClick={() => send("clearMode")}>Terminé</button>
+          </div>
+        </Holo>
+      )}
+
+      {!mine ? <div className="err wide">Choisis qui tu es (menu « Qui es-tu ? ») pour voir ta collection.</div> : (
+        <section className="blk">
+          <Title icon="star">Mon niveau</Title>
+          <Holo>
+            <div className="row spread">
+              <span className="lvl">Niveau <b>{col?.level ?? 1}</b></span>
+              <span className="muted">{col?.into ?? 0} / {col?.need ?? 300} XP</span>
+            </div>
+            <div className="bar"><div style={{ width: `${((col?.into ?? 0) / (col?.need ?? 300)) * 100}%` }} /></div>
+            <div className="chips" style={{ marginTop: 10 }}>
+              <span className="chip">Plans de stuff : {col?.tokens.build ?? 0}</span>
+              <span className="chip">Impositions : {col?.tokens.impose ?? 0}</span>
+              <span className="chip">Choix du mode : {col?.tokens.mode ?? 0}</span>
+              <span className="chip">MVP : {col?.mvps ?? 0}</span>
+            </div>
+            <p className="muted" style={{ marginBottom: 0 }}>
+              Chaque niveau donne un plan de stuff (débloque un stuff sur le champion de ton choix), tous les {R.imposeEvery} niveaux un jeton d'imposition,
+              tous les {R.modeEvery} MVP un choix du mode. XP : partie {R.xp.game}, victoire {R.xp.win}, kill {R.xp.kill}, assist {R.xp.assist},
+              capture {R.xp.capture}, stuff de la carte respecté {R.xp.build}, MVP {R.xp.mvp}.
+            </p>
+            {!isPool && (
+              <p className="muted" style={{ marginBottom: 0 }}>Prochaine capture garantie dans {Math.max(1, R.capture.pity - (col?.pity ?? 0))} kill(s).</p>
+            )}
+          </Holo>
+        </section>
+      )}
+
+      {state.mvpOrder?.by === me && (
+        <section className="blk">
+          <Title icon="rank">Ordre du MVP</Title>
+          <Holo className="gold">
+            <p className="muted" style={{ marginTop: 0 }}>Tu as été MVP : choisis le champion, le rôle et éventuellement le stuff de {nameOf(state.mvpOrder!.target)} pour sa prochaine partie.</p>
+            <ImposeForm {...ctx} kind="mvpOrder" />
+          </Holo>
+        </section>
+      )}
+      {!!col?.tokens.impose && (
+        <section className="blk">
+          <Title icon="chain">Imposer</Title>
+          <Holo><ImposeForm {...ctx} kind="impose" /></Holo>
+        </section>
+      )}
+      {!!col?.tokens.mode && (
+        <section className="blk">
+          <Title icon="games">Choix du mode</Title>
+          <Holo>
+            <div className="row wrap">
+              {R.modes.map((m) => <button key={m} className="chip-btn" disabled={busy} onClick={() => send("useMode", { mode: m })}>{m}</button>)}
+            </div>
+          </Holo>
+        </section>
+      )}
+
+      {state.imposed.length > 0 && (
+        <section className="blk">
+          <Title icon="scroll">Impositions pour la prochaine partie</Title>
+          <Holo>
+            {state.imposed.map((x) => (
+              <div key={x.id} className="ledger-row">
+                <span>
+                  <b>{nameOf(x.target)}</b>{" "}
+                  <span className="muted">
+                    {[x.champ && champLabel(state, x.champ), x.role && (state.roles[x.role] ?? x.role)].filter(Boolean).join(", ")} (par {nameOf(x.by)}{x.reason === "mvp" ? ", MVP" : ""})
+                  </span>
+                  {x.build && <> <BuildRow state={state} build={x.build} /></>}
+                </span>
+                <button className="btn ghost small" disabled={busy} onClick={() => send("cancelImpose", { id: x.id })}>Retirer</button>
+              </div>
+            ))}
+            <p className="muted" style={{ marginBottom: 0 }}>Un champion imposé compte même s'il n'est pas dans ta collection.</p>
+          </Holo>
+        </section>
+      )}
+
+      {mine && isPool && (
+        <section className="blk">
+          <Title icon="bolt">Objectifs par rôle</Title>
+          <Holo>
+            <p className="muted" style={{ marginTop: 0 }}>Avec {mine.pool.join(" et ")}, tu progresses en atteignant ces objectifs selon le rôle joué : +{R.xp.goal} XP chacun.</p>
+            <div className="goal-table">
+              <span /><b>Dégâts/min</b><b>CS/min</b><b>Morts max</b><b>Vision/min</b>
+              {Object.entries(R.roleGoals).map(([r, g]) => (
+                <Fragment key={r}><b>{state.roles[r] ?? r}</b><span>{g.dmg}</span><span>{g.cs}</span><span>{g.deaths}</span><span>{g.vision}</span></Fragment>
+              ))}
+            </div>
+            {!!col?.gifts.length && (
+              <div className="stack" style={{ marginTop: 12 }}>
+                <b>Cartes à offrir</b>
+                <div className="row wrap">
+                  {col.gifts.map((g, i) => (
+                    <button key={g + i} className={`chip-btn ${gift.champ === g ? "on" : ""}`} onClick={() => setGift({ ...gift, champ: g })}>
+                      <img src={icon(state.ddVersion, g)} alt="" width={22} height={22} style={{ borderRadius: "50%" }} /> {champLabel(state, g)}
+                    </button>
+                  ))}
+                </div>
+                <div className="row">
+                  <HexSelect label="À qui ?" placeholder="Coéquipier" value={gift.target} onChange={(v) => setGift({ ...gift, target: v })}
+                    options={state.players.filter((p) => p.puuid !== me && !p.pool.length).map((p) => ({ value: p.puuid, label: p.gameName }))} />
+                  <button className="btn" disabled={busy || !gift.champ || !gift.target} onClick={async () => { if (await send("giftCard", gift)) setGift({ champ: "", target: "" }); }}>Offrir</button>
+                </div>
+              </div>
+            )}
+          </Holo>
+        </section>
+      )}
+
+      {mine && (
+        <section className="blk wide">
+          <Title icon="scroll">Ma collection ({col?.cards.length ?? 0})</Title>
+          {!col?.cards.length ? (
+            <Holo><button className="btn gold" disabled={busy} onClick={() => send("drawStarter")}>{isPool ? "Créer mes cartes" : "Tirer mon champion de départ"}</button></Holo>
+          ) : (
+            <div className="card-grid">
+              {col!.cards.map((c) => (
+                <CardTile key={c.champ} state={state} card={c} mine send={send} busy={busy}
+                  planOpen={plan === c.champ && !!col!.tokens.build} onPlan={() => setPlan(col!.tokens.build ? c.champ : undefined)} />
+              ))}
+            </div>
+          )}
+          {mine.allowed && mine.allowed.length > (col?.cards.length ?? 0) && (
+            <p className="muted">Pour la prochaine partie, tu peux aussi jouer : {mine.allowed.filter((a) => !col?.cards.some((c) => c.champ === a)).map((a) => champLabel(state, a)).join(", ")}.</p>
+          )}
+        </section>
+      )}
+
+      <section className="blk wide">
+        <Title icon="users">Collection de la villa ({state.teamDex.length})</Title>
+        <Holo>
+          <div className="stack">
+            {state.teamMilestones.map((m) => (
+              <div key={m.n}>
+                <div className="row spread"><span>{m.n} champions : {m.label}</span><span className="muted">{m.done ? "✓" : `${Math.min(state.teamDex.length, m.n)} / ${m.n}`}</span></div>
+                <div className="bar"><div style={{ width: `${Math.min(100, (state.teamDex.length / m.n) * 100)}%` }} /></div>
+              </div>
+            ))}
+          </div>
+          <div className="dex">
+            {state.teamDex.map((c) => <img key={c} src={icon(state.ddVersion, c)} alt={champLabel(state, c)} title={champLabel(state, c)} width={36} height={36} />)}
+          </div>
+          <div className="stack" style={{ marginTop: 12 }}>
+            {state.players.filter((p) => p.puuid !== me).map((p) => (
+              <div key={p.puuid} className="ledger-row">
+                <span><b>{p.gameName}</b> <span className="muted">niveau {p.collection?.level ?? 1}</span></span>
+                <span className="mini-dex">
+                  {p.pool.length ? <span className="muted">Pool : {p.pool.join(", ")}</span>
+                    : (p.collection?.cards ?? []).map((c) => <img key={c.champ} src={icon(state.ddVersion, c.champ)} alt={c.champ} title={`${champLabel(state, c.champ)} (${R.tiers[c.tier]})`} width={26} height={26} className={`tier-${c.tier}`} />)}
+                </span>
+              </div>
+            ))}
+          </div>
+        </Holo>
       </section>
     </div>
   );

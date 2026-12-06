@@ -1,5 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { liveView, type LiveData, type LiveView } from "@/lib/live";
+import { liveInvolvements, liveView, type LiveData, type LiveView } from "@/lib/live";
+import { rollCaptures } from "@/lib/collection";
+import { liveCapKey, type LiveCaptures } from "@/lib/collection-server";
+import { getChampions } from "@/lib/ddragon";
 import { loadState } from "@/lib/state";
 import { kvGet, kvSet } from "@/lib/store";
 
@@ -30,6 +33,24 @@ export async function POST(req: NextRequest) {
   if (!pl) return cors(NextResponse.json({ error: "Joueur inconnu : choisis-le dans les réglages de l'overlay" }, { status: 404 }));
   const view = body.data ? liveView(state, pl, body.data) : undefined;
   if (!view) return cors(NextResponse.json({ error: "Invocateur introuvable dans la partie" }, { status: 409 }));
+
+  // Captures drawn live, so the overlay can show them right away; the Synchro reuses these rolls.
+  const { version, champs } = await getChampions();
+  view.ddVersion = version;
+  if (view.collection?.counts) {
+    const start = Date.now() - view.gameTime * 1000;
+    let lc = await kvGet<LiveCaptures>(liveCapKey(pl.puuid));
+    if (!lc || lc.champion !== view.champion || Math.abs(lc.start - start) > 5 * 60_000 || view.gameTime + 5 < lc.gameTime) {
+      lc = { start, champion: view.champion, gameTime: view.gameTime, rolls: [] };
+    }
+    const inv = liveInvolvements(body.data!, champs.map((c) => c.id));
+    const { rolls } = rollCaptures(inv, pl.collection?.pity ?? 0, Math.random, lc.rolls);
+    const known = new Set(lc.rolls.map((r) => `${r.kind}${r.n}`));
+    lc.rolls = rolls.map((r) => ({ ...r, t: lc!.rolls.find((x) => x.kind === r.kind && x.n === r.n)?.t ?? Date.now() }));
+    lc.gameTime = view.gameTime;
+    await kvSet(liveCapKey(pl.puuid), lc);
+    view.captures = rolls.filter((r) => r.captured).map((r) => ({ champ: r.victim, kind: r.kind, fresh: !known.has(`${r.kind}${r.n}`) }));
+  }
   await kvSet(key(pl.puuid), view);
   return cors(NextResponse.json(view));
 }

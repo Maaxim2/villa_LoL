@@ -1,6 +1,8 @@
 import { processMatch } from "./challenges";
 import { getChampions, lookup } from "./ddragon";
-import { getMatch, getMatchIds, getProfileIcon, RiotError } from "./riot";
+import { getKills, getMatch, getMatchIds, getProfileIcon, RiotError, type KillEvent } from "./riot";
+import { fillCards, presetFor, teamRewards } from "./collection-server";
+import type { CaptureRoll } from "./collection";
 import { loadState, riotKey, saveState } from "./state";
 import { kvLock, kvUnlock } from "./store";
 
@@ -26,10 +28,33 @@ export async function syncAll(force = false) {
     for (const id of fresh.slice(0, MAX_NEW_MATCHES)) matches.push(await getMatch(regional, id, key));
     matches.sort((a, b) => a.start - b.start);
 
+    // Collection: who killed whom (timeline), and the captures already drawn live by the overlays.
+    const extra = new Map<string, { kills?: KillEvent[]; presets: Record<string, CaptureRoll[]> }>();
+    if (state.collectionOn) {
+      const ours = new Set(state.players.flatMap((p) => [p.puuid, ...(p.alts ?? []).map((a) => a.puuid)]));
+      for (const m of matches) {
+        const kills = await getKills(regional, m.id, key).catch(() => undefined);
+        const presets: Record<string, CaptureRoll[]> = {};
+        for (const p of m.participants.filter((x) => ours.has(x.puuid))) {
+          const main = state.players.find((pl) => pl.puuid === p.puuid || pl.alts?.some((a) => a.puuid === p.puuid))!;
+          const pre = await presetFor(main.puuid, p.champion, m.start);
+          if (pre) presets[main.puuid] = pre;
+        }
+        // Timeline puuids of linked accounts count for the main player.
+        const alias = (x?: string) => state.players.find((pl) => pl.alts?.some((a) => a.puuid === x))?.puuid ?? x;
+        extra.set(m.id, { kills: kills?.map((e) => ({ ...e, killer: alias(e.killer), victim: alias(e.victim)!, assisters: e.assisters.map((a) => alias(a)!) })), presets });
+      }
+    }
+
     // Reload just before writing to keep actions made during the Riot calls.
     state = await loadState();
     const info = lookup((await getChampions()).champs);
-    for (const m of matches) processMatch(state, m, info);
+    for (const m of matches) processMatch(state, m, info, Math.random, extra.get(m.id));
+    if (state.collectionOn) {
+      await fillCards(state);
+      const notes = await teamRewards(state);
+      if (notes.length && state.matches[0]) state.matches[0].notes.push(...notes);
+    }
     // Fill in summoner icons for players who have no game yet.
     const platform = [...ids, ...state.processed][0]?.split("_")[0];
     for (const p of state.players) {

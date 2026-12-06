@@ -1,5 +1,6 @@
 import { bingoDef, contractDef, ROLES, THEMES } from "./challenges";
-import type { MatchSummary, PartSummary, Player, State } from "./types";
+import { cardOf, CAPTURE, gameCounts, goalResults, isPoolPlayer, type Involvement } from "./collection";
+import type { CardBuild, MatchSummary, PartSummary, Player, State } from "./types";
 
 /**
  * Live games, read on each PC from the official League "Live Client Data" API
@@ -9,6 +10,8 @@ import type { MatchSummary, PartSummary, Player, State } from "./types";
 
 export interface LivePlayer {
   championName: string;
+  /** e.g. "game_character_displayname_MonkeyKing" */
+  rawChampionName?: string;
   riotId?: string;
   riotIdGameName?: string;
   summonerName?: string;
@@ -39,7 +42,7 @@ export interface LiveData {
 
 export type QuestStatus = "done" | "open" | "synchro";
 export interface Quest {
-  kind: "roulette" | "contrat" | "bingo" | "theme" | "malus";
+  kind: "roulette" | "contrat" | "bingo" | "theme" | "impose";
   label: string;
   status: QuestStatus;
   detail?: string;
@@ -53,6 +56,17 @@ export interface LiveView {
   gameTime: number;
   stats: { k: number; d: number; a: number; cs: number; csMin: number; kp: number; vision: number };
   quests: Quest[];
+  /** Collection: does this game count, capture odds, the card being played. */
+  collection?: {
+    counts: boolean;
+    kill: number;
+    assist: number;
+    pityLeft: number;
+    card?: { tier: number; builds: CardBuild[] };
+    goals?: { label: string; value: number | string; ok: boolean | null }[];
+  };
+  captures?: { champ: string; kind: "kill" | "assist"; fresh?: boolean }[];
+  ddVersion?: string;
 }
 
 const norm = (s?: string) => (s ?? "").split("#")[0].trim().toLowerCase();
@@ -154,7 +168,13 @@ export function liveView(state: State, pl: Player, data: LiveData): LiveView | u
   }
   const theme = state.theme && THEMES[state.theme.key];
   if (theme) quests.push({ kind: "theme", label: `Thème : ${theme.label}`, status: "synchro" });
-  for (const x of state.maluses ?? []) if (x.to === pl.puuid) quests.push({ kind: "malus", label: x.text, status: "open", detail: "Sur l'honneur" });
+  for (const x of state.imposed ?? []) {
+    if (x.target !== pl.puuid) continue;
+    const by = state.players.find((q) => q.puuid === x.by)?.gameName ?? "?";
+    const what = [x.champ, x.role && (ROLES[x.role] ?? x.role)].filter(Boolean).join(" ");
+    const ok = (!x.champ || p.champion.toLowerCase() === x.champ.toLowerCase()) && (!x.role || p.position === x.role);
+    quests.push({ kind: "impose", label: `${what} (imposé par ${by})`, status: x.build ? "synchro" : ok ? "done" : "open", detail: x.build ? "Stuff imposé : vérifié à la Synchro" : undefined });
+  }
   for (const cell of pl.bingo) {
     if (cell.doneMatch) continue;
     const d = bingoDef(cell.key);
@@ -165,6 +185,20 @@ export function liveView(state: State, pl: Player, data: LiveData): LiveView | u
   }
 
   const min = m.duration / 60;
+  let collection: LiveView["collection"];
+  if (state.collectionOn) {
+    const card = cardOf(pl, p.champion);
+    collection = {
+      counts: gameCounts(state, pl, p.champion, Date.now()),
+      kill: CAPTURE.kill,
+      assist: CAPTURE.assist,
+      pityLeft: Math.max(1, CAPTURE.pity - (pl.collection?.pity ?? 0)),
+      card: card && { tier: card.tier, builds: card.builds },
+      goals: isPoolPlayer(pl)
+        ? goalResults(p, m.duration).map((g) => (g.key === "dmg" ? { label: g.label, value: "fin de partie", ok: null } : { label: g.label, value: g.value, ok: g.ok }))
+        : undefined,
+    };
+  }
   return {
     at: Date.now(),
     puuid: pl.puuid,
@@ -173,5 +207,36 @@ export function liveView(state: State, pl: Player, data: LiveData): LiveView | u
     gameTime: m.duration,
     stats: { k: p.kills, d: p.deaths, a: p.assists, cs: p.cs, csMin: Math.round((p.cs / Math.max(1, min)) * 10) / 10, kp: Math.min(100, Math.round(p.killParticipation * 100)), vision: p.vision },
     quests,
+    collection,
   };
+}
+
+/** Champion id (Data Dragon) of a live player. */
+export function liveChampId(x: LivePlayer, ids: string[]) {
+  const raw = x.rawChampionName?.replace(/^game_character_displayname_/, "");
+  const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
+  return ids.find((id) => raw && norm(id) === norm(raw)) ?? ids.find((id) => norm(id) === norm(x.championName)) ?? x.championName;
+}
+
+/** The active player's kills and assists on enemy champions so far, in order. */
+export function liveInvolvements(data: LiveData, ids: string[]): Involvement[] {
+  const players = data.allPlayers ?? [];
+  const mine = idsOf(data.activePlayer ?? {});
+  const self = players.find((x) => [...idsOf(x)].some((n) => mine.has(n)));
+  if (!self) return [];
+  const names = idsOf(self);
+  const isMe = (n?: string) => names.has(norm(n));
+  const byName = (n?: string) => players.find((x) => idsOf(x).has(norm(n)));
+  const out: Involvement[] = [];
+  let k = 0;
+  let a = 0;
+  for (const e of [...(data.events?.Events ?? [])].sort((x, y) => x.EventTime - y.EventTime)) {
+    if (e.EventName !== "ChampionKill") continue;
+    const victim = byName(e.VictimName);
+    if (!victim || victim.team === self.team) continue;
+    const champ = liveChampId(victim, ids);
+    if (isMe(e.KillerName)) out.push({ kind: "kill", n: ++k, victim: champ });
+    else if (e.Assisters?.some(isMe)) out.push({ kind: "assist", n: ++a, victim: champ });
+  }
+  return out;
 }

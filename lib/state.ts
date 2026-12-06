@@ -1,5 +1,5 @@
 import { bingoScore, totals, contractDef, bingoDef, THEMES, BET_LABELS, POINTS, ROLES, TROPHIES, ACTIVITIES, REROLL_MAX } from "./challenges";
-import { LOOT_PITY, LOOT_RATES, TIER_LABEL } from "./loot";
+import { allowedChamps, CAPTURE, goalsFor, IMPOSE_EVERY, levelOf, MODE_EVERY, MODES, ROLE_GOALS, TEAM_MILESTONES, teamDex, TIERS, XP } from "./collection";
 import { kvGet, kvSet, hasPersistentStore } from "./store";
 import { lookup } from "./ddragon";
 import type { ChampInfo, State, TrophyKey } from "./types";
@@ -64,16 +64,17 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
       bingoScore: bingoScore(p.bingo),
       roulette: p.roulette,
       rerolls: p.rerolls ?? 0,
-      title: p.loot?.title,
-      loot: {
-        pity: p.loot?.pity ?? 0,
-        chests: p.loot?.chests ?? [],
-        shields: p.loot?.shields ?? 0,
-        maluses: p.loot?.maluses ?? 0,
-        titles: p.loot?.titles ?? [],
-        opened: p.loot?.opened ?? 0,
-        last: p.puuid === me ? p.loot?.last : undefined,
+      collection: p.collection && {
+        starter: p.collection.starter,
+        cards: p.collection.cards,
+        xp: p.collection.xp,
+        ...levelOf(p.collection.xp),
+        tokens: p.collection.tokens,
+        mvps: p.collection.mvps,
+        pity: p.collection.pity,
+        gifts: p.collection.gifts ?? [],
       },
+      allowed: s.collectionOn && !p.pool?.length ? allowedChamps(s, p, Date.now()) : undefined,
       hasContract: !!p.contract,
       contract:
         p.contract && p.puuid === me
@@ -87,8 +88,13 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
     activity: s.activity && { ...s.activity, label: ACTIVITIES[s.activity.key]?.label ?? s.activity.key },
     activities: Object.entries(ACTIVITIES).map(([key, a]) => ({ key, ...a })),
     rerollMax: REROLL_MAX,
-    lootRules: { pity: LOOT_PITY, rates: LOOT_RATES, labels: TIER_LABEL },
-    maluses: s.maluses ?? [],
+    collectionOn: !!s.collectionOn,
+    imposed: s.imposed ?? [],
+    mvpOrder: s.mvpOrder,
+    mode: s.mode,
+    teamDex: teamDex(s),
+    teamMilestones: TEAM_MILESTONES.map((m) => ({ ...m, done: (s.teamMilestones ?? []).includes(m.n) })),
+    rules: { capture: CAPTURE, xp: XP, imposeEvery: IMPOSE_EVERY, modeEvery: MODE_EVERY, modes: MODES, tiers: TIERS, roleGoals: ROLE_GOALS, defaultGoals: goalsFor("") },
     trophies: trophyView(s, me),
     matches: s.matches.slice(0, 50),
     ledger: s.ledger.slice(-100).reverse(),

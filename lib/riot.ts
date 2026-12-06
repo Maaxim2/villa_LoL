@@ -79,6 +79,7 @@ export function summarize(raw: any): MatchSummary {
       steals: p.challenges?.epicMonsterSteals ?? 0,
       killParticipation: p.challenges?.killParticipation ?? 0,
       position: p.teamPosition ?? "",
+      items: [p.item0, p.item1, p.item2, p.item3, p.item4, p.item5, p.item6].filter((x: unknown) => typeof x === "number" && x > 0),
     })),
     teams: info.teams.map((t: any) => ({
       teamId: t.teamId,
@@ -92,6 +93,34 @@ export function summarize(raw: any): MatchSummary {
 
 export async function getMatch(regional: Regional, id: string, key: string) {
   return summarize(await riot<any>(regional, `/lol/match/v5/matches/${id}`, key));
+}
+
+/** A champion kill, from the match timeline. */
+export interface KillEvent {
+  t: number;
+  killer?: string;
+  victim: string;
+  assisters: string[];
+}
+
+/** Champion kills of a game in order, with puuids (used for captures). */
+export function summarizeKills(raw: any): KillEvent[] {
+  const puuids: string[] = raw.metadata?.participants ?? [];
+  const who = (pid?: number) => (pid && pid > 0 ? puuids[pid - 1] : undefined);
+  const out: KillEvent[] = [];
+  for (const f of raw.info?.frames ?? []) {
+    for (const e of f.events ?? []) {
+      if (e.type !== "CHAMPION_KILL") continue;
+      const victim = who(e.victimId);
+      if (!victim) continue;
+      out.push({ t: e.timestamp ?? 0, killer: who(e.killerId), victim, assisters: (e.assistingParticipantIds ?? []).map(who).filter(Boolean) });
+    }
+  }
+  return out;
+}
+
+export async function getKills(regional: Regional, id: string, key: string) {
+  return summarizeKills(await riot<any>(regional, `/lol/match/v5/matches/${id}/timeline`, key));
 }
 
 const PLATFORM: Record<Regional, string> = { europe: "euw1", americas: "na1", asia: "kr", sea: "oc1" };

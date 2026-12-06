@@ -182,7 +182,7 @@ nav.tabs {
   left: max(10px, env(safe-area-inset-left)); right: max(10px, env(safe-area-inset-right));
   bottom: calc(10px + env(safe-area-inset-bottom));
   max-width: 540px; margin: 0 auto;
-  display: grid; grid-template-columns: repeat(5, 1fr);
+  display: grid; grid-template-columns: repeat(6, 1fr);
   background: rgb(var(--ink-rgb, 6 16 24) / 0.82); backdrop-filter: blur(14px);
   border: 1px solid var(--line); border-radius: 20px;
   box-shadow: 0 10px 30px -10px #000, 0 0 24px -12px var(--cyan);
@@ -505,10 +505,9 @@ input.field, select.field, select.me { border-radius: 4px; }
   .pod b { font-size: 18px; }
   .pod .score { font-size: 38px; }
 
-  .defis-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "chest boss" "chest contract" "loot loot" "bet theme" "draft king" "mvp mvp"; }
+  .defis-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "chest boss" "chest contract" "bet theme" "draft king" "mvp mvp"; }
   .draft-blk { grid-area: draft; } .king-blk { grid-area: king; }
   .chest-blk { grid-area: chest; } .boss-blk { grid-area: boss; } .contract-blk { grid-area: contract; }
-  .loot-blk { grid-area: loot; }
   .bet-blk { grid-area: bet; } .theme-blk { grid-area: theme; } .mvp-blk { grid-area: mvp; }
   .chest-blk .crafting { min-height: 520px; align-content: center; }
   .chest-blk .chest { transform: scale(1.35); margin: 50px 0; }
@@ -811,20 +810,30 @@ body { background: radial-gradient(90% 70% at 65% 35%, #0e2a40 0%, #071521 45%, 
 .wheel-result b { font-family: var(--f-title); color: var(--gold-hi); font-size: 18px; }
 @media (prefers-reduced-motion: reduce) { .wheel { transition: none !important; } }
 
-/* kill loot */
-.loot-main { display: flex; align-items: center; justify-content: center; gap: 18px; flex-wrap: wrap; margin: 6px 0 12px; }
-.loot-chest { width: 150px; height: 150px; }
-.loot-chest.locked { opacity: 0.55; }
-.loot-side { display: grid; gap: 12px; min-width: 200px; flex: 1; max-width: 320px; }
-.loot-count { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; }
-.loot-count b { font-family: var(--f-title); font-size: 34px; color: var(--gold-hi); font-variant-numeric: tabular-nums; }
-.loot-result { display: grid; gap: 2px; padding: 10px 12px; border: 1px solid var(--line-strong); border-radius: 10px; animation: loot-in 0.4s ease-out; }
-.loot-result small { color: var(--muted); text-transform: uppercase; letter-spacing: 0.08em; font-size: 11px; }
-.loot-result b { font-size: 18px; }
-.loot-result.tier-grand { border-color: var(--cyan); }
-.loot-result.tier-legendaire { border-color: var(--gold); }
-.loot-result.tier-legendaire b { color: var(--gold-hi); }
-.loot-inv { display: grid; gap: 10px; border-top: 1px solid var(--line); padding-top: 12px; }
-.title-tag { display: block; font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; color: var(--gold); opacity: 0.85; }
-@keyframes loot-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .loot-result { animation: none; } }
+
+/* champion collection */
+.coll-layout .wide { grid-column: 1 / -1; }
+.lvl b { font-family: var(--f-title); font-size: 26px; color: var(--gold-hi); margin-left: 6px; }
+.card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 12px; }
+.card-tile { display: grid; gap: 8px; align-content: start; padding: 10px; border-radius: 14px; background: var(--glass); border: 1px solid var(--line-strong); }
+.card-tile.tier-2 { border-color: #b9c2c9; }
+.card-tile.tier-3 { border-color: var(--gold); }
+.card-art { position: relative; aspect-ratio: 308 / 400; border-radius: 10px; background: var(--sunken, #111) center/cover; overflow: hidden; }
+.card-tier, .card-from { position: absolute; top: 6px; padding: 2px 8px; border-radius: 999px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; background: rgb(0 0 0 / .6); color: var(--gold-hi); }
+.card-tier { left: 6px; }
+.card-from { right: 6px; color: var(--cyan); }
+.card-tile > b { font-family: var(--f-title); font-size: 13px; letter-spacing: .06em; }
+.card-builds { display: grid; gap: 4px; }
+.build-row { display: inline-flex; gap: 3px; vertical-align: middle; }
+.build-row img { border-radius: 5px; border: 1px solid var(--line-strong); }
+.build-choice { display: grid; gap: 6px; }
+.build-choice .chip-btn { display: flex; align-items: center; gap: 8px; justify-content: flex-start; }
+.btn.small { padding: 6px 10px; font-size: 11px; min-height: 0; }
+.goal-table { display: grid; grid-template-columns: 1.2fr repeat(4, 1fr); gap: 6px 8px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.goal-table b { font-size: 12px; color: var(--muted); font-weight: 600; }
+.dex { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+.dex img { border-radius: 50%; border: 1px solid var(--line-strong); }
+.mini-dex { display: inline-flex; flex-wrap: wrap; gap: 4px; justify-content: flex-end; }
+.mini-dex img { border-radius: 50%; border: 1.5px solid var(--line-strong); }
+.mini-dex img.tier-2 { border-color: #b9c2c9; } .mini-dex img.tier-3 { border-color: var(--gold); }
+@media (min-width: 900px) { .coll-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
