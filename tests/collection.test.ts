@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addCapture, addXp, champLevel, CAPTURE, gameCounts, goalResults, involvements, levelOf, rollCaptures, xpToNext } from "../lib/collection";
+import { addCapture, addXp, allowedChamps, themeLoans, champLevel, CAPTURE, gameCounts, goalResults, involvements, levelOf, rollCaptures, xpToNext } from "../lib/collection";
 import { processMatch, totals } from "../lib/challenges";
 import { defaultState } from "../lib/state";
 import type { MatchSummary, PartSummary, Player, State } from "../lib/types";
@@ -103,5 +103,33 @@ describe("processMatch with the collection", () => {
   it("scores LePalouf's role goals", () => {
     const r = goalResults(part({ position: "MIDDLE", damage: 30 * 800, cs: 30 * 7.2, deaths: 2, vision: 10 }), 30 * 60);
     expect(r.map((x) => x.ok)).toEqual([true, true, true, false]);
+  });
+});
+
+describe("theme loans and chest", () => {
+  it("lends a fitting champion only to collectors with no fitting card", () => {
+    const s = setup();
+    const loans = themeLoans(s, ["Chogath", "Garen"], () => 0);
+    expect(loans).toEqual({ b: "Chogath" }); // A owns Garen, Palouf is exempt
+    s.theme = { key: "big", createdAt: 4000, loans };
+    expect(allowedChamps(s, s.players[1], 5000)).toContain("Chogath");
+    expect(allowedChamps(s, s.players[1], 3000)).not.toContain("Chogath");
+    const m = match([part({ puuid: "b", champion: "Chogath" })]);
+    expect(gameCounts(s, s.players[1], "Chogath", m.start)).toBe(true);
+  });
+
+  it("no loan without collection", () => {
+    const s = setup();
+    s.collectionOn = false;
+    expect(themeLoans(s, ["Chogath"], () => 0)).toEqual({});
+  });
+
+  it("winning with the chest champion captures or upgrades its card", () => {
+    const s = setup();
+    s.players[0].roulette = { key: "Teemo", createdAt: 4000 };
+    s.players[1].roulette = { key: "Lux", createdAt: 4000 };
+    processMatch(s, match([part({ puuid: "a", champion: "Teemo" }), part({ puuid: "b", champion: "Lux" })]), () => undefined, never, { kills: [] });
+    expect(s.players[0].collection!.cards.some((c) => c.champ === "Teemo")).toBe(true);
+    expect(s.players[1].collection!.cards.find((c) => c.champ === "Lux")!.tier).toBe(2);
   });
 });

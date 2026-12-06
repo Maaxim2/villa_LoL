@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { ACTIVITIES, CONTRACTS, REROLL_MAX, THEMES, TROPHIES, drawDraft, newBingo, pick, poolContracts, rouletteDraw } from "@/lib/challenges";
 import { getChampions, ddArgs } from "@/lib/ddragon";
 import { getBuilds } from "@/lib/builds";
-import { cardOf, collectionOf, isPoolPlayer, MODES, newCard } from "@/lib/collection";
+import { cardOf, collectionOf, isPoolPlayer, newCard, themeLoans } from "@/lib/collection";
 import { drawStarters, fillCards } from "@/lib/collection-server";
 import { getAccount, RiotError } from "@/lib/riot";
 import { loadState, publicView, riotKey, saveState } from "@/lib/state";
@@ -174,8 +174,7 @@ export async function POST(req: NextRequest) {
         break;
       }
       case "theme": {
-        const key = THEMES[body.key] ? body.key : pick(Object.keys(THEMES));
-        state.theme = { key, createdAt: Date.now() };
+        await setTheme(state, THEMES[body.key] ? body.key : pick(Object.keys(THEMES)), Date.now());
         break;
       }
       case "cancelTheme": {
@@ -287,10 +286,14 @@ export async function POST(req: NextRequest) {
         const p = needMe();
         const c = collectionOf(p);
         if (!c.tokens.mode) return fail("Tu n'as pas de jeton « Choix du mode »");
-        const mode = String(body.mode ?? "");
-        if (!MODES.includes(mode)) return fail("Mode inconnu");
+        const mode = String(body.mode ?? "") as ActivityKey;
+        if (!ACTIVITIES[mode]) return fail("Mode inconnu");
+        if (mode === "draft" && state.draft) return fail("Une draft inversée est déjà en cours");
+        if (mode === "bet" && state.bet) return fail("Un pari est déjà en cours");
+        const theme = mode === "theme" && THEMES[body.theme] ? String(body.theme) : undefined;
+        const detail = await startActivity(state, mode, Date.now(), theme);
         c.tokens.mode--;
-        state.mode = { by: p.puuid, mode, at: Date.now() };
+        state.mode = { by: p.puuid, mode: ACTIVITIES[mode].label + (detail ? ` : ${detail}` : ""), at: Date.now() };
         break;
       }
       case "clearMode": {
@@ -344,10 +347,16 @@ async function drawActivity(state: State) {
   );
   const key = pick(free.length ? free : (["theme"] as ActivityKey[]));
   const now = Date.now();
+  const detail = await startActivity(state, key, now);
+  state.activity = { key, detail, createdAt: now };
+}
+
+/** Sets up one activity (drawn, or chosen with a "Choix du mode" token). Returns what was drawn. */
+async function startActivity(state: State, key: ActivityKey, now: number, themeKey?: string): Promise<string | undefined> {
   let detail: string | undefined;
   if (key === "theme") {
-    const t = pick(Object.keys(THEMES));
-    state.theme = { key: t, createdAt: now };
+    const t = themeKey ?? pick(Object.keys(THEMES));
+    await setTheme(state, t, now);
     detail = THEMES[t].label;
   } else if (key === "draft") {
     const picks = drawDraft(state.players);
@@ -361,7 +370,20 @@ async function drawActivity(state: State) {
   } else {
     for (const p of state.players) if (!p.contract) drawContract(p);
   }
-  state.activity = { key, detail, createdAt: now };
+  return detail;
+}
+
+/** Sets the theme, and lends a fitting champion to collectors who own none. */
+async function setTheme(state: State, key: string, now: number) {
+  state.theme = { key, createdAt: now };
+  const t = THEMES[key];
+  if (!state.collectionOn || t.perChamp === false) return;
+  const { champs } = await getChampions();
+  const byId = new Map(champs.map((c) => [c.id.toLowerCase(), c]));
+  const info = (c: string) => byId.get(c.toLowerCase());
+  const fits = champs.filter((c) => t.test([c.id], info)).map((c) => c.id);
+  const loans = themeLoans(state, fits);
+  if (Object.keys(loans).length) state.theme.loans = loans;
 }
 
 const BET_LABELS_SHORT: Record<BetCategory, string> = { kills: "le plus de kills", deaths: "le plus de morts", damage: "le plus de dégâts", vision: "la meilleure vision", cs: "le plus de CS" };

@@ -631,6 +631,7 @@ function Chest({ state, me, send, busy }: Ctx) {
           ? `Un de tes champions (${mine.pool.join(" ou ")}) et un poste au hasard pour ta prochaine game.`
           : "Un champion au hasard pour ta prochaine game."}{" "}
         Joué = +{state.points.roulettePlayed}, gagné avec = +{state.points.rouletteWin} en plus.
+        {state.collectionOn && !mine?.pool.length && " Il compte pour ta collection, et une victoire avec lui capture sa carte (ou l'améliore si tu l'as déjà)."}
       </p>
       <button className={`chest ${phase} ${locked ? "locked" : ""}`} onClick={open} disabled={!mine || locked} aria-label={locked ? `Coffre fermé jusqu'à ta prochaine game (actuel : ${current})` : current ? `Relancer le coffre avec une relance (actuel : ${current})` : "Ouvrir le coffre"}>
         <Dial size={190} />
@@ -643,6 +644,11 @@ function Chest({ state, me, send, busy }: Ctx) {
       </button>
       <div className={`champ-name ${showPortrait ? "lock" : ""}`}>{current ?? "???"}</div>
       {showPortrait && role && <div className="role-tag"><Icon name="globe" size={14} />Poste : {roleName(role)}</div>}
+      {showPortrait && state.collectionOn && !mine?.pool.length && (
+        <div className="role-tag"><Icon name="scroll" size={14} />
+          {mine?.collection?.cards.some((c) => c.champ.toLowerCase() === current!.toLowerCase()) ? "Déjà dans ta collection : gagne pour améliorer sa carte" : "Pas encore dans ta collection : gagne pour le capturer"}
+        </div>
+      )}
       <div className="muted">
         {!mine ? "Choisis qui tu es en haut pour ouvrir ton coffre."
           : !current ? "Touche le cristal pour ouvrir le coffre."
@@ -1018,6 +1024,12 @@ function Defis(ctx: Ctx) {
           <>
             <h3>{state.theme.label}</h3>
             <p className="muted" style={{ marginTop: 0 }}>Tous les joueurs de la villa dans la game doivent respecter le thème. Réussi = +{P.theme} chacun.</p>
+            {state.theme.loans && Object.keys(state.theme.loans).length > 0 && (
+              <p className="small-note">
+                Champion prêté pour ce thème (aucune carte qui colle dans la collection, il compte pour la collection) :{" "}
+                {Object.entries(state.theme.loans).map(([pu, ch], i) => <span key={pu}>{i > 0 && ", "}<b>{name(state, pu)}</b> → {ch}</span>)}
+              </p>
+            )}
             <ThemeChamps state={state} themeKey={state.theme.key} open />
             <button className="btn ghost" disabled={busy} onClick={() => send("cancelTheme")}>Annuler le thème</button>
           </>
@@ -1238,6 +1250,27 @@ function ChampSheet({ state, card, mine, plans, send, busy, onClose }: { state: 
 }
 type CardT = NonNullable<PublicState["players"][number]["collection"]>["cards"][number];
 
+/** "Choix du mode" token: launch one of the app's game modes for the next game. */
+function ModeChoice({ state, send, busy }: Ctx) {
+  const [theme, setTheme] = useState("");
+  return (
+    <div className="mode-choice">
+      <p className="muted" style={{ marginTop: 0 }}>Choisis le mode de la prochaine game : il est lancé tout de suite pour toute la villa.</p>
+      {state.rules.modes.map((m) => (
+        <div key={m.key} className="mode-row">
+          <div><b>{m.label}</b><div className="muted small-note">{m.hint}</div></div>
+          {m.key === "theme" && (
+            <HexSelect label="Thème" value={theme} onChange={setTheme}
+              options={[{ value: "", label: "Au hasard" }, ...state.themes.map((t) => ({ value: t.key, label: t.label }))]} />
+          )}
+          <button className="btn small" disabled={busy || (m.key === "draft" && !!state.draft) || (m.key === "bet" && !!state.bet)}
+            onClick={() => send("useMode", { mode: m.key, theme: m.key === "theme" ? theme : undefined })}>Lancer</button>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 function CollectionTab(ctx: Ctx) {
   const { state, me, send, busy } = ctx;
   const mine = state.players.find((p) => p.puuid === me);
@@ -1322,9 +1355,7 @@ function CollectionTab(ctx: Ctx) {
         <section className="blk">
           <Title icon="games">Choix du mode</Title>
           <Holo>
-            <div className="row wrap">
-              {R.modes.map((m) => <button key={m} className="chip-btn" disabled={busy} onClick={() => send("useMode", { mode: m })}>{m}</button>)}
-            </div>
+            <ModeChoice {...ctx} />
           </Holo>
         </section>
       )}
