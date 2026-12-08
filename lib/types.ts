@@ -124,6 +124,10 @@ export interface Collection {
   gifts?: string[];
   /** Secrets found on the villa map. */
   eggs?: string[];
+  /** Map events running for the next games (`left` games to go). */
+  events?: { id: string; left: number }[];
+  /** Map events already triggered (each once). */
+  eventsSeen?: string[];
 }
 
 /** Champion and/or role and/or build imposed on a player for their next game. */

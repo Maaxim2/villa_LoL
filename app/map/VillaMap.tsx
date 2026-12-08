@@ -20,7 +20,15 @@ export interface MapPlayer {
   bestChamp?: { id: string; name: string; level: number };
   mvps: number;
   me?: boolean;
+  /** Region id where the player stands, and the map events running for their next games. */
+  region?: string;
+  events?: { id: string; name: string; text: string; left: number }[];
 }
+
+/** A map event, triggered for a player when they reach its level. */
+export interface MapEventInfo { id: string; level: number; name: string; text: string; games: number }
+/** A region's capture rule: champions native to it, levels where the road crosses it. */
+export interface RegionInfo { name: string; bonus: number; from?: number; to?: number; champs: string[] }
 
 /** XP to reach level L (level 1 = 0). */
 export const xpForLevel = (L: number) => {
@@ -43,7 +51,7 @@ const SEEN_KEY = "villa:mapSeen";
 const WALK_MS = 3200;
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
 
-export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eggRewards, onEgg }: {
+export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eggRewards, onEgg, events = [], regions = {} }: {
   players: MapPlayer[];
   dex: number;
   milestones: { n: number; label: string; done: boolean }[];
@@ -53,6 +61,8 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
   eggRewards?: { xp: number; buildAt: number; modeAt: number };
   /** Claims a secret's reward for the current player. */
   onEgg?: (id: string) => Promise<unknown>;
+  events?: readonly MapEventInfo[];
+  regions?: Record<string, RegionInfo>;
 }) {
   // Day or night: follows the theme, unless the player picks one on the map.
   const [light, setLight] = useState<"auto" | "day" | "night">("auto");
@@ -71,6 +81,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<string>();
+  const [info, setInfo] = useState<{ kind: "event" | "region"; id: string }>();
   const [egg, setEgg] = useState<{ id: string; reward?: string }>();
   const [localFound, setLocalFound] = useState<string[]>([]);
   useEffect(() => { try { setLocalFound(JSON.parse(localStorage.getItem(EGG_KEY) || "[]")); } catch { /* private mode */ } }, []);
@@ -82,6 +93,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
     const id = sceneRef.current?.pick(cx - r.left, cy - r.top);
     if (!id) return;
     setOpen(undefined);
+    setInfo(undefined);
     if (found.includes(id)) { setEgg({ id, reward: "Déjà trouvé." }); return; }
     const n = found.length + 1;
     let reward: string;
@@ -133,6 +145,10 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
       L.push({ key: s.name, x: at.x, y: at.y, up: 0, text: s.name, kind: "place" });
     }
     for (const r of REGIONS) L.push({ key: r.id, x: r.label?.[0] ?? r.x, y: r.label?.[1] ?? r.y, up: 60, text: r.name, kind: "region" });
+    for (const ev of events) {
+      const r = routeAt(xpToT(xpForLevel(ev.level)));
+      L.push({ key: `ev:${ev.id}`, x: r.x, y: r.y, up: 0, text: ev.name, sub: `Événement, niveau ${ev.level}`, kind: "event" });
+    }
     for (let l = 2; l <= SUMMIT; l++) {
       const r = routeAt(xpToT(xpForLevel(l)));
       L.push({ key: `lv${l}`, x: r.x, y: r.y, up: 0, text: String(l), kind: "level" });
@@ -141,7 +157,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
       L.push({ key: `b${i}`, x: BEACONS[i][0], y: BEACONS[i][1], up: 30, text: `Phare des ${m.n}`, sub: m.label, kind: "beacon", lit: m.done });
     });
     return L;
-  }, [milestones]);
+  }, [milestones, events]);
 
   useEffect(() => {
     let raf = 0, alive = true, visible = true;
@@ -269,7 +285,21 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
         <div className={`vmap-layer ${ready ? "on" : ""}`}>
           {labels.map((l, i) => (
             <div key={l.key} ref={(n) => { marks.current[i] = n; }} className={`vmap-mark ${l.kind} ${l.lit ? "lit" : ""}`}>
-              {l.kind === "level" ? <span className="lv">{l.text}</span> : (
+              {l.kind === "level" ? <span className="lv">{l.text}</span>
+              : l.kind === "event" || (l.kind === "region" && regions[l.key]) ? (
+                <button
+                  className="tag"
+                  onPointerUp={(e) => e.stopPropagation()}
+                  onClick={() => {
+                    const id = l.kind === "event" ? l.key.slice(3) : l.key;
+                    setOpen(undefined);
+                    setEgg(undefined);
+                    setInfo(info?.id === id ? undefined : { kind: l.kind as "event" | "region", id });
+                  }}
+                >
+                  {l.kind === "event" && <i className="flag" />}<b>{l.text}</b>{l.sub && <small>{l.sub}</small>}
+                </button>
+              ) : (
                 <span className="tag"><b>{l.text}</b>{l.sub && <small>{l.sub}</small>}</span>
               )}
             </div>
@@ -280,6 +310,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
               ref={(n) => { pins.current[i] = n; }}
               className={`vmap-pin ${o.p.me ? "me" : ""} ${leader?.puuid === o.p.puuid && o.p.xp > 0 ? "lead" : ""}`}
               onClick={() => {
+                setInfo(undefined);
                 setOpen(open === o.p.puuid ? undefined : o.p.puuid);
                 if (open !== o.p.puuid) sceneRef.current?.focus(o.x, o.y);
               }}
@@ -341,8 +372,50 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
             {openP.level >= SUMMIT ? "Au sommet !" : `Encore ${xpForLevel(openP.level + 1) - openP.xp} XP avant le niveau ${openP.level + 1}, ${Math.max(0, XP_MAX - openP.xp)} XP avant le sommet.`}
             {openP.bestChamp && <> Meilleur champion : <b>{openP.bestChamp.name}</b> (niveau {openP.bestChamp.level}).</>}
           </p>
+          {openP.region && regions[openP.region] && <p className="reward">En {regions[openP.region].name} : chances de capture ×{regions[openP.region].bonus} sur ses champions.</p>}
+          {openP.events?.map((e) => (
+            <p key={e.id} className="ev"><b>{e.name}</b> ({e.left} game{e.left > 1 ? "s" : ""}) : {e.text}</p>
+          ))}
         </div>
       )}
+      {info?.kind === "event" && (() => {
+        const ev = events.find((x) => x.id === info.id);
+        if (!ev) return null;
+        const on = players.filter((p) => p.events?.some((e) => e.id === ev.id));
+        const past = players.filter((p) => p.level >= ev.level && !on.includes(p));
+        return (
+          <div className="vmap-card event">
+            <div className="row spread">
+              <b>{ev.name}</b>
+              <button className="btn ghost small" onClick={() => setInfo(undefined)}>Fermer</button>
+            </div>
+            <p className="muted">Se déclenche quand tu atteins le niveau {ev.level}, pour tes {ev.games} games suivantes.</p>
+            <p className="reward">{ev.text}</p>
+            {on.length > 0 && <p className="ev">En cours pour {on.map((p) => p.name).join(", ")}.</p>}
+            {past.length > 0 && <p className="muted">Déjà passé : {past.map((p) => p.name).join(", ")}.</p>}
+          </div>
+        );
+      })()}
+      {info?.kind === "region" && (() => {
+        const r = regions[info.id];
+        if (!r) return null;
+        const here = players.filter((p) => p.region === info.id);
+        return (
+          <div className="vmap-card event">
+            <div className="row spread">
+              <b>{r.name}</b>
+              <button className="btn ghost small" onClick={() => setInfo(undefined)}>Fermer</button>
+            </div>
+            <p className="muted">
+              {r.from != null
+                ? `La route la traverse ${r.to != null && r.to !== r.from ? `du niveau ${r.from} au ${r.to}` : `à partir du niveau ${r.from}`}. Tant que tu y es, chaque kill ou assist sur un de ses champions a ${r.bonus} fois plus de chances de le capturer.`
+                : "La route ne passe pas par ici : ses champions se capturent aux chances normales."}
+            </p>
+            {here.length > 0 && <p className="ev">Ici en ce moment : {here.map((p) => p.name).join(", ")}.</p>}
+            <p className="champs">{r.champs.join(" · ")}</p>
+          </div>
+        );
+      })()}
     </div>
   );
 }

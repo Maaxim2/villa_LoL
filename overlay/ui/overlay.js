@@ -18,6 +18,7 @@ function renderCollection(v) {
   const icon = (champ) => `${DD}/${v.ddVersion}/img/champion/${champ}.png`;
   const item = (id) => `<img src="${DD}/${v.ddVersion}/img/item/${id}.png" alt="">`;
   const parts = [`<div class="row">Capture : kill ${pct(c.kill)} · assist ${pct(c.assist)} · garantie dans ${c.pityLeft} kill${c.pityLeft > 1 ? "s" : ""}</div>`];
+  if (c.bonus?.length) parts.push(...c.bonus.map((b) => `<div class="row bonus">${esc(b)}</div>`));
   if (c.card?.builds?.length) parts.push(`<div class="row items">Stuff de ta carte : ${c.card.builds.map((b) => b.items.map(item).join("")).join(" ou ")}</div>`);
   if (c.goals) parts.push(...c.goals.map((g) => `<div class="goal ${g.ok ? "ok" : ""}"><span>${esc(g.label)}</span><span>${esc(g.value)}</span></div>`));
   if (v.captures?.length) parts.push(`<div class="row caps">Captures : ${v.captures.map((x) => `<img src="${icon(x.champ)}" alt="${esc(x.champ)}" title="${esc(x.champ)}">`).join("")}</div>`);

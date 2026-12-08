@@ -94,8 +94,8 @@ function Holo({ className = "", children, style, tilt = false }: { className?: s
 const ICONS: Record<Tab, IconName> = { lb: "rank", monde: "map", defis: "challenge", cartes: "scroll", bingo: "bingo", games: "games", admin: "settings" };
 
 const TABS: { id: Tab; label: string; long: string; hint: string }[] = [
-  { id: "lb", label: "Rang", long: "Classement", hint: "Podium et points" },
   { id: "monde", label: "Monde", long: "La carte", hint: "La progression de toute la villa" },
+  { id: "lb", label: "Rang", long: "Classement", hint: "Podium et points" },
   { id: "defis", label: "Défis", long: "Défis", hint: "Coffre, contrats, paris" },
   { id: "cartes", label: "Cartes", long: "Collection", hint: "Champions capturés et niveaux" },
   { id: "bingo", label: "Bingo", long: "Bingo", hint: "Grilles auto-cochées" },
@@ -109,7 +109,8 @@ const TABS: { id: Tab; label: string; long: string; hint: string }[] = [
 
 export default function Home() {
   const [state, setState] = useState<PublicState>();
-  const [tab, setTab] = useState<Tab>("lb");
+  // The map is the heart of the app: it is always the screen you land on.
+  const [tab, setTab] = useState<Tab>("monde");
   const [me, setMeState] = useState<string>();
   const [msg, setMsg] = useState<{ ok: boolean; text: string }>();
   const [busy, setBusy] = useState(false);
@@ -145,8 +146,6 @@ export default function Home() {
   useEffect(() => {
     setMeState(ls.get("villa:me"));
     setReady(true);
-    const t = ls.get("villa:tab") as Tab | undefined;
-    if (t && TABS.some((x) => x.id === t)) setTab(t);
   }, []);
 
   const setMe = (v: string) => {
@@ -155,7 +154,6 @@ export default function Home() {
   };
   const go = (t: Tab) => {
     setTab(t);
-    ls.set("villa:tab", t);
     window.scrollTo({ top: 0 });
   };
 
@@ -1395,8 +1393,14 @@ function WorldTab({ state, me, send }: Ctx) {
       mvps: col?.mvps ?? 0,
       bestChamp: best && (best.xp ?? 0) > 0 ? { id: best.champ, name: champLabel(state, best.champ), level: best.level.level } : undefined,
       me: p.puuid === me,
+      region: col?.region,
+      events: col?.events,
     };
   }), [state, me]);
+  const regions = useMemo(
+    () => Object.fromEntries(Object.entries(state.regions).map(([id, r]) => [id, { ...r, champs: r.champs.map((c) => champLabel(state, c)) }])),
+    [state],
+  );
   return (
     <div className="layout">
       <section className="blk wide">
@@ -1409,12 +1413,16 @@ function WorldTab({ state, me, send }: Ctx) {
             eggs={me ? state.players.find((p) => p.puuid === me)?.collection?.eggs ?? [] : undefined}
             eggRewards={state.eggRewards}
             onEgg={(id) => send("findEgg", { egg: id })}
+            events={state.mapEvents}
+            regions={regions}
           />
         ) : (
           <div className="err">Ton appareil ne peut pas afficher la carte en 3D.</div>
         )}
         <p className="muted" style={{ marginTop: 10 }}>
-          Chacun monte de la villa jusqu'au sommet du Mont Targon (niveau 13, environ 40 games) en gagnant de l'XP ; les pions avancent quand vous progressez. Les phares s'allument quand la collection de la villa
+          Chacun monte de la villa jusqu'au sommet du Mont Targon (niveau 13, environ 40 games) en gagnant de l'XP ; les pions avancent quand vous progressez.
+          La région où se trouve ton pion double tes chances de capturer ses champions (clique sur son nom pour la liste), et les bannières de la route
+          déclenchent des événements pour tes games suivantes. Les phares s'allument quand la collection de la villa
           atteint {state.teamMilestones.map((m) => m.n).join(", ")} champions. Des secrets sont cachés sur la carte : clique dessus pour gagner de l'XP. Fais glisser pour tourner, pince ou molette pour zoomer, deux doigts pour te déplacer.
         </p>
       </section>
@@ -1483,6 +1491,14 @@ function CollectionTab(ctx: Ctx) {
             {!isPool && (
               <p className="muted" style={{ marginBottom: 0 }}>Prochaine capture garantie dans {Math.max(1, R.capture.pity - (col?.pity ?? 0))} kill(s).</p>
             )}
+            <p className="muted" style={{ marginBottom: 0 }}>
+              Bonus de capture : ×{R.regionBonus} sur les champions de la région où tu es sur la carte
+              {col?.region && state.regions[col.region] ? <> (en ce moment <b>{state.regions[col.region].name}</b>)</> : null}, et sur tes séries de kills sans mourir
+              {" "}({R.streaks.map((x) => `${x.at} kills ×${String(x.mult).replace(".", ",")}`).join(", ")}).
+            </p>
+            {col?.events?.map((e) => (
+              <p key={e.id} className="muted" style={{ marginBottom: 0 }}>📯 <b>{e.name}</b> ({e.left} game{e.left > 1 ? "s" : ""}) : {e.text}</p>
+            ))}
           </Holo>
         </section>
       )}

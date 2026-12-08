@@ -1,5 +1,6 @@
 import { bingoDef, contractDef, ROLES, THEMES } from "./challenges";
-import { cardOf, CAPTURE, gameCounts, goalResults, isPoolPlayer, type Involvement } from "./collection";
+import { CAPTURE, cardOf, captureMods, captureOdds, gameCounts, goalResults, isPoolPlayer, MAP_EVENTS, REGION_BONUS, streakOf, type Involvement } from "./collection";
+import { REGION_NAMES } from "./regions";
 import type { CardBuild, MatchSummary, PartSummary, Player, State } from "./types";
 
 /**
@@ -62,6 +63,8 @@ export interface LiveView {
     kill: number;
     assist: number;
     pityLeft: number;
+    /** What changes the odds right now: region, kill streak, map events. */
+    bonus?: string[];
     card?: { tier: number; builds: CardBuild[] };
     goals?: { label: string; value: number | string; ok: boolean | null }[];
   };
@@ -189,10 +192,22 @@ export function liveView(state: State, pl: Player, data: LiveData): LiveView | u
   let collection: LiveView["collection"];
   if (state.collectionOn) {
     const card = cardOf(pl, p.champion);
+    const mods = captureMods(pl);
+    // Current kill streak: the next kill extends it.
+    const streak = liveStreak(data);
+    const st = streakOf(streak, mods);
+    const bonus: string[] = [];
+    if (mods.region) bonus.push(`Champions de ${REGION_NAMES[mods.region]} : chances ×${REGION_BONUS}`);
+    if (st) bonus.push(`${st.label} (${streak} kills) : kills ×${String(st.mult).replace(".", ",")}`);
+    for (const id of mods.events ?? []) {
+      const ev = MAP_EVENTS.find((x) => x.id === id);
+      if (ev) bonus.push(`${ev.name} : ${ev.text}`);
+    }
     collection = {
       counts: gameCounts(state, pl, p.champion, Date.now()),
-      kill: CAPTURE.kill,
-      assist: CAPTURE.assist,
+      kill: captureOdds({ kind: "kill", victim: "", streak: streak + 1 }, { ...mods, region: undefined }),
+      assist: captureOdds({ kind: "assist", victim: "" }, { ...mods, region: undefined }),
+      bonus,
       pityLeft: Math.max(1, CAPTURE.pity - (pl.collection?.pity ?? 0)),
       card: card && { tier: card.tier, builds: card.builds },
       goals: isPoolPlayer(pl)
@@ -219,8 +234,14 @@ export function liveChampId(x: LivePlayer, ids: string[]) {
   return ids.find((id) => raw && norm(id) === norm(raw)) ?? ids.find((id) => norm(id) === norm(x.championName)) ?? x.championName;
 }
 
+/** The active player's current kill streak (kills since their last death). */
+export function liveStreak(data: LiveData) {
+  const inv = liveInvolvements(data, [], true);
+  return (inv as Involvement[] & { streakNow?: number }).streakNow ?? 0;
+}
+
 /** The active player's kills and assists on enemy champions so far, in order. */
-export function liveInvolvements(data: LiveData, ids: string[]): Involvement[] {
+export function liveInvolvements(data: LiveData, ids: string[], withStreak = false): Involvement[] {
   const players = data.allPlayers ?? [];
   const mine = idsOf(data.activePlayer ?? {});
   const self = players.find((x) => [...idsOf(x)].some((n) => mine.has(n)));
@@ -231,13 +252,15 @@ export function liveInvolvements(data: LiveData, ids: string[]): Involvement[] {
   const out: Involvement[] = [];
   let k = 0;
   let a = 0;
+  let streak = 0;
   for (const e of [...(data.events?.Events ?? [])].sort((x, y) => x.EventTime - y.EventTime)) {
     if (e.EventName !== "ChampionKill") continue;
+    if (isMe(e.VictimName)) streak = 0;
     const victim = byName(e.VictimName);
     if (!victim || victim.team === self.team) continue;
     const champ = liveChampId(victim, ids);
-    if (isMe(e.KillerName)) out.push({ kind: "kill", n: ++k, victim: champ });
+    if (isMe(e.KillerName)) out.push({ kind: "kill", n: ++k, victim: champ, streak: ++streak });
     else if (e.Assisters?.some(isMe)) out.push({ kind: "assist", n: ++a, victim: champ });
   }
-  return out;
+  return withStreak ? Object.assign(out, { streakNow: streak }) : out;
 }
