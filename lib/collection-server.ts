@@ -60,7 +60,7 @@ export async function teamRewards(state: State, rnd = Math.random): Promise<stri
   for (const ms of TEAM_MILESTONES) {
     if (n < ms.n || reached.has(ms.n)) continue;
     reached.add(ms.n);
-    notes.push(`🏆 Collection de la villa : ${ms.n} champions ! ${ms.label}`);
+    notes.push(`[villa] Collection de la villa : ${ms.n} champions ! ${ms.label}`);
     for (const p of state.players) {
       if (ms.n === 15 && !isPoolPlayer(p)) {
         const free = champs.filter((c) => !p.collection?.cards.some((x) => x.champ.toLowerCase() === c.id.toLowerCase()));
@@ -113,7 +113,7 @@ export async function resolveSpots(state: State, now = Date.now()): Promise<stri
         const { builds } = await getBuilds(champ).catch(() => ({ builds: [] as Awaited<ReturnType<typeof getBuilds>>["builds"] }));
         const best = [...builds].sort((a, b) => (b.play ?? 0) - (a.play ?? 0))[0];
         if (!best) {
-          notes.push(`🗺️ ${pl.gameName} rencontre ${champ} (${spot.name}), mais ses stuffs sont introuvables : pas d'imposition cette fois`);
+          notes.push(`[map] ${pl.gameName} rencontre ${champ} (${spot.name}), mais ses stuffs sont introuvables : pas d'imposition cette fois`);
           continue;
         }
         (state.imposed ??= []).push({
@@ -125,17 +125,17 @@ export async function resolveSpots(state: State, now = Date.now()): Promise<stri
           reason: "map",
           at: now,
         });
-        notes.push(`🗺️ ${pl.gameName} rencontre ${champ} (${spot.name}) : prochaine game, stuff le plus joué de ${champ} obligatoire, quel que soit son champion`);
+        notes.push(`[map] ${pl.gameName} rencontre ${champ} (${spot.name}) : prochaine game, stuff le plus joué de ${champ} obligatoire, quel que soit son champion`);
       } else {
         const busy = spot.mode === "draft" && state.draft;
         if (busy) {
-          notes.push(`🗺️ ${pl.gameName} atteint ${spot.name}, mais une ${ACTIVITIES[spot.mode].label.toLowerCase()} est déjà en cours`);
+          notes.push(`[map] ${pl.gameName} atteint ${spot.name}, mais une ${ACTIVITIES[spot.mode].label.toLowerCase()} est déjà en cours`);
           continue;
         }
         const detail = await startActivity(state, spot.mode, now);
         const label = ACTIVITIES[spot.mode].label + (detail ? ` : ${detail}` : "");
         state.mode = { by: pl.puuid, mode: `${label} (${spot.name})`, at: now };
-        notes.push(`🗺️ ${pl.gameName} atteint ${spot.name} : prochaine game en ${label}`);
+        notes.push(`[map] ${pl.gameName} atteint ${spot.name} : prochaine game en ${label}`);
       }
     }
     c.pendingSpots = undefined;

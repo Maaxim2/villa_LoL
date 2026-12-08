@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { bingoDef, bingoScore, contractDef, newBingo, poolContracts, processMatch, rouletteDraw, totals, POINTS } from "../lib/challenges";
+import { contractDef, poolContracts, processMatch, rouletteDraw, POINTS } from "../lib/challenges";
 import { defaultState } from "../lib/state";
 import type { ChampInfo, MatchSummary, PartSummary, State } from "../lib/types";
 
@@ -21,7 +21,7 @@ const info = (c: string) => champs.find((x) => x.id.toLowerCase() === c.toLowerC
 function setup(): State {
   const s = defaultState();
   s.config.startTime = 1000;
-  s.players = ["a", "b", "c"].map((p) => ({ puuid: p, gameName: p.toUpperCase(), tagLine: "EUW", bingo: [] }));
+  s.players = ["a", "b", "c"].map((p) => ({ puuid: p, gameName: p.toUpperCase(), tagLine: "EUW" }));
   return s;
 }
 
@@ -35,7 +35,8 @@ function match(id: string, parts: PartSummary[], start = 5000): MatchSummary {
   };
 }
 
-const pts = (s: State, p: string) => totals(s).find((t) => t.puuid === p)!.points;
+/** Challenge points earned (they turn into Elo when the collection is on). */
+const pts = (s: State, p: string) => s.ledger.filter((e) => e.puuid === p).reduce((n, e) => n + e.points, 0);
 
 describe("processMatch", () => {
   it("counts games on a linked account for the main player", () => {
@@ -63,8 +64,6 @@ describe("processMatch", () => {
     expect(s.matches[0].gage).toBeTruthy();
     expect(pts(s, "a")).toBe(POINTS.win + POINTS.mvp);
     expect(pts(s, "b")).toBe(POINTS.win);
-    expect(s.boss.wins).toBe(1);
-    expect(s.boss.barons).toBe(1);
   });
 
   it("ignores games before start, remakes and duplicates", () => {
@@ -106,21 +105,17 @@ describe("processMatch", () => {
     expect(s.players[0].roulette).toBeDefined();
   });
 
-  it("resolves bets and themes for group games only", () => {
+  it("resolves themes for group games only", () => {
     const s = setup();
-    s.bet = { id: "1", category: "kills", createdAt: 0, predictions: { a: "b", b: "a", c: "b" } };
     s.theme = { key: "yordles", createdAt: 0 };
     // Solo game: nothing resolved
     processMatch(s, match("solo", [part({ puuid: "a" })]), info);
-    expect(s.bet).toBeDefined();
+    expect(s.theme).toBeDefined();
     processMatch(s, match("m2", [
       part({ puuid: "a", champion: "Teemo", kills: 2 }),
       part({ puuid: "b", champion: "Veigar", kills: 8 }),
     ]), info);
-    expect(s.bet).toBeUndefined();
     expect(s.theme).toBeUndefined();
-    const betWinners = s.ledger.filter((e) => e.label.startsWith("Pari")).map((e) => e.puuid).sort();
-    expect(betWinners).toEqual(["a", "c"]);
     expect(s.ledger.filter((e) => e.label.startsWith("Thème")).map((e) => e.puuid).sort()).toEqual(["a", "b"]);
   });
 
@@ -132,30 +127,18 @@ describe("processMatch", () => {
     expect(s.matches[0].notes.some((n) => n.includes("pas respecté"))).toBe(true);
   });
 
-  it("ticks bingo cells and scores lines", () => {
-    const s = setup();
-    s.players[0].bingo = ["deathless", "kills10", "win", "firstBlood", ...Array(12).fill("baron")].map((key) => ({ key }));
-    processMatch(s, match("m", [part({ puuid: "a", deaths: 0, kills: 11, firstBlood: true })]), info);
-    const b = bingoScore(s.players[0].bingo);
-    expect(b.count).toBe(4);
-    expect(b.lines).toBe(1);
-    expect(b.points).toBe(4 * POINTS.bingoCell + POINTS.bingoLine);
-  });
 });
 
 describe("fixed champion pool", () => {
   const pool = ["Veigar", "Urgot"];
 
-  it("draws roulette, contracts and bingo only from the pool", () => {
+  it("draws roulette and contracts only from the pool", () => {
     for (let i = 0; i < 20; i++) {
       const r = rouletteDraw(["Teemo", "Garen"], pool);
       expect(pool).toContain(r.key);
       expect(r.role).toBeTruthy();
     }
     expect(poolContracts(pool).every((c) => /^(Veigar|Urgot) : /.test(c.label))).toBe(true);
-    const grid = newBingo(Math.random, pool);
-    expect(grid).toHaveLength(16);
-    expect(grid.every((c) => /^(Veigar|Urgot) : /.test(bingoDef(c.key)!.label))).toBe(true);
   });
 
   it("checks champion and role for the pool roulette, and champion for contracts", () => {
@@ -181,7 +164,7 @@ describe("fixed champion pool", () => {
       part({ puuid: "a", champion: "Urgot" }),
       part({ puuid: "b", champion: "Veigar" }),
     ]), info, () => 0);
-    expect(s.matches[0].notes.some((n) => n.includes("✅"))).toBe(true);
+    expect(s.matches[0].notes.some((n) => n.startsWith("[theme]") && n.endsWith("respecté") && !n.includes("pas respecté"))).toBe(true);
   });
 });
 
@@ -243,16 +226,6 @@ describe("weekend extras", () => {
     expect(s.draft?.picks.b).toBeDefined(); // b had no champion picked yet
   });
 
-  it("crowns the best KDA, then scores the imposed champion next game", () => {
-    const s = setup();
-    processMatch(s, match("k1", [part({ puuid: "a", kills: 10, deaths: 1 }), part({ puuid: "b", kills: 1, deaths: 8 })]), info, () => 0);
-    expect(s.king?.puuid).toBe("a");
-    s.king = { ...s.king!, target: "b", champ: "Teemo", at: 6000 };
-    processMatch(s, match("k2", [part({ puuid: "a", kills: 1, deaths: 5 }), part({ puuid: "b", champion: "Teemo", kills: 9, deaths: 0 })], 7000), info, () => 0);
-    expect(s.ledger.some((e) => e.puuid === "b" && e.points === POINTS.king)).toBe(true);
-    expect(s.king?.puuid).toBe("b"); // new king crowned
-    expect(s.king?.target).toBeUndefined();
-  });
 });
 
 describe("chest re-rolls and pre-game draw", () => {

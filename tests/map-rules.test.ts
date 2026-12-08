@@ -1,24 +1,25 @@
 import { describe, expect, it, vi } from "vitest";
 vi.mock("../lib/builds", () => ({ getBuilds: async (champ: string) => ({ champ, builds: [{ id: "a", items: [1, 2, 3], play: 50 }, { id: "b", items: [4, 5, 6], play: 900 }] }) }));
-import { addXp, CAPTURE, captureMods, captureOdds, involvements, levelOf, MAP_SPOTS, REGION_BONUS, spotChampion, streakOf, xpToNext } from "../lib/collection";
+import { addXp, CAPTURE, captureMods, captureOdds, involvements, MAP_SPOTS, REGION_BONUS, spotChampion, streakOf } from "../lib/collection";
 import { resolveSpots } from "../lib/collection-server";
 import { championsOf } from "../lib/regions";
 import { defaultState } from "../lib/state";
-import { champRegion, regionAtLevel } from "../lib/regions";
+import { champRegion, regionAtElo } from "../lib/regions";
+import { ELO_SUMMIT, eloOf, xpForElo } from "../lib/elo";
 import type { MatchSummary, PartSummary, Player } from "../lib/types";
 
-const xpFor = (L: number) => { let s = 0; for (let l = 1; l < L; l++) s += xpToNext(l); return s; };
-const player = (xp = 0): Player => ({ puuid: "a", gameName: "A", tagLine: "", bingo: [], collection: { cards: [], xp, pity: 0, tokens: { build: 0, impose: 0, mode: 0 }, mvps: 0 } });
+
+const player = (xp = 0): Player => ({ puuid: "a", gameName: "A", tagLine: "", collection: { cards: [], xp, pity: 0, tokens: { build: 0, impose: 0, mode: 0 }, mvps: 0 } });
 
 describe("regions", () => {
   it("follows the road by level", () => {
-    expect([1, 3, 4, 6, 8, 10, 12, 13].map(regionAtLevel)).toEqual(["bilgewater", "bilgewater", "ionia", "demacia", "noxus", "piltover", "targon", "targon"]);
+    expect([800, 1049, 1050, 1300, 1650, 2050, 2500, 2800].map(regionAtElo)).toEqual(["bilgewater", "bilgewater", "ionia", "demacia", "noxus", "piltover", "targon", "targon"]);
     expect(champRegion("MonkeyKing")).toBe("ionia");
     expect(champRegion("jinx")).toBe("piltover");
     expect(champRegion("Veigar")).toBeUndefined();
   });
   it("doubles the odds on the region's champions", () => {
-    const mods = captureMods(player(xpFor(4)));
+    const mods = captureMods(player(xpForElo(1100)));
     expect(mods.region).toBe("ionia");
     expect(captureOdds({ kind: "kill", victim: "Ahri" }, mods)).toBeCloseTo(CAPTURE.kill * REGION_BONUS);
     expect(captureOdds({ kind: "kill", victim: "Garen" }, mods)).toBeCloseTo(CAPTURE.kill);
@@ -46,14 +47,14 @@ describe("kill streaks", () => {
 });
 
 describe("map places", () => {
-  it("trigger once when their level is reached", () => {
+  it("trigger once when their Elo is reached", () => {
     const pl = player();
-    addXp(pl, xpFor(3));
+    addXp(pl, xpForElo(1000));
     expect(pl.collection!.pendingSpots).toEqual(["taverne", "quais"]);
     addXp(pl, 1);
     expect(pl.collection!.eventsSeen).toEqual(["taverne", "quais"]);
-    expect(levelOf(pl.collection!.xp).level).toBe(3);
-    expect(MAP_SPOTS.every((e) => e.level <= 13)).toBe(true);
+    expect(eloOf(pl.collection!.xp)).toBe(1000);
+    expect(MAP_SPOTS.every((e) => e.elo <= ELO_SUMMIT)).toBe(true);
   });
   it("meet a champion of the region, the same for everyone all weekend", () => {
     const s = defaultState();
@@ -66,7 +67,7 @@ describe("map places", () => {
     const s = defaultState();
     const pl = player();
     s.players = [pl];
-    addXp(pl, xpFor(3));
+    addXp(pl, xpForElo(1000));
     const notes = await resolveSpots(s, 1000);
     const quais = MAP_SPOTS.find((x) => x.id === "quais")!;
     expect(s.imposed).toHaveLength(1);

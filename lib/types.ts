@@ -47,11 +47,6 @@ export interface MatchSummary {
   teams: { teamId: number; win: boolean; barons: number; dragons: number; kills: number }[];
 }
 
-export interface BingoCell {
-  key: string;
-  doneMatch?: string;
-}
-
 export interface Pending {
   key: string;
   createdAt: number;
@@ -74,10 +69,9 @@ export interface Player {
   /** Extra Riot accounts (smurfs) whose games count for this player. */
   alts?: Account[];
   profileIcon?: number;
-  /** Fixed champion pool (ddragon ids): roulette, contracts and bingo only use these. */
+  /** Fixed champion pool (ddragon ids): roulette and contracts only use these. */
   pool?: string[];
   birthday?: boolean;
-  bingo: BingoCell[];
   roulette?: Pending; // key = champion id
   contract?: Pending; // key = contract key
   /** Chest re-rolls earned in games (MVP, roulette won, contract done). */
@@ -144,15 +138,6 @@ export interface Imposition {
   at: number;
 }
 
-export type BetCategory = "kills" | "deaths" | "damage" | "vision" | "cs";
-
-export interface Bet {
-  id: string;
-  category: BetCategory;
-  createdAt: number;
-  predictions: Record<string, string>; // voter puuid -> target puuid
-}
-
 export interface LedgerEntry {
   puuid: string;
   points: number;
@@ -173,20 +158,11 @@ export interface MatchRecord {
   gage?: string;
 }
 
-export interface BossTargets {
-  wins: number;
-  barons: number;
-  dragons: number;
-  pentas: number;
-  kills: number;
-}
-
 export interface Config {
   regional: Regional;
   startTime: number; // ms
   riotKey?: string;
   keyUpdatedAt?: number;
-  boss: BossTargets;
 }
 
 /** Reverse draft: someone else picks your champion. Keyed by the player who must play it. */
@@ -196,18 +172,8 @@ export interface DraftPick {
   at?: number; // when the champion was picked
 }
 
-/** King of the game (best KDA) imposes a champion on a teammate for the next game. */
-export interface King {
-  puuid: string;
-  matchId: string;
-  kda: number;
-  target?: string;
-  champ?: string;
-  at?: number;
-}
-
 /** What the pre-game draw picked to spice up the next game. */
-export type ActivityKey = "theme" | "draft" | "bet" | "roulette" | "contracts";
+export type ActivityKey = "theme" | "draft" | "roulette" | "contracts";
 export interface Activity {
   key: ActivityKey;
   /** What exactly was drawn, e.g. the theme's name. */
@@ -215,18 +181,13 @@ export interface Activity {
   createdAt: number;
 }
 
-export type TrophyKey = "mvp" | "feeder" | "penta" | "play" | "tilt" | "vocal";
-
 export interface State {
   config: Config;
   players: Player[];
-  bet?: Bet;
   theme?: Pending;
   draft?: { createdAt: number; picks: Record<string, DraftPick> };
-  king?: King;
   /** Pre-game draw; a new one is allowed once a game has been played since. */
   activity?: Activity;
-  /** trophy -> voter puuid -> chosen puuid */
   /** Collection mode: on once the starters are drawn. */
   collectionOn?: boolean;
   /** Impositions waiting for the target's next game. */
@@ -237,11 +198,9 @@ export interface State {
   mode?: { by: string; mode: string; at: number };
   /** Team collection milestones already reached. */
   teamMilestones?: number[];
-  trophies?: Partial<Record<TrophyKey, Record<string, string>>>;
   processed: string[];
   matches: MatchRecord[];
   ledger: LedgerEntry[];
-  boss: { wins: number; barons: number; dragons: number; pentas: number; kills: number };
   lastSync?: number;
   lastSyncError?: string;
 }

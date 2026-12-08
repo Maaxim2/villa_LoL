@@ -1,4 +1,4 @@
-import { bingoDef, contractDef, ROLES, THEMES } from "./challenges";
+import { contractDef, ROLES, THEMES } from "./challenges";
 import { CAPTURE, cardOf, captureMods, captureOdds, gameCounts, goalResults, isPoolPlayer, REGION_BONUS, streakOf, type Involvement } from "./collection";
 import { REGION_NAMES } from "./regions";
 import type { CardBuild, MatchSummary, PartSummary, Player, State } from "./types";
@@ -43,7 +43,7 @@ export interface LiveData {
 
 export type QuestStatus = "done" | "open" | "synchro";
 export interface Quest {
-  kind: "roulette" | "contrat" | "bingo" | "theme" | "impose";
+  kind: "roulette" | "contrat" | "theme" | "impose";
   label: string;
   status: QuestStatus;
   detail?: string;
@@ -179,15 +179,6 @@ export function liveView(state: State, pl: Player, data: LiveData): LiveView | u
     const ok = (!x.champ || p.champion.toLowerCase() === x.champ.toLowerCase()) && (!x.role || p.position === x.role);
     quests.push({ kind: "impose", label: x.reason === "map" ? `Stuff de ${x.from ?? "la rencontre"} (carte)` : `${what} (imposé par ${by})`, status: x.build ? "synchro" : ok ? "done" : "open", detail: x.build ? "Stuff imposé : vérifié à la Synchro" : undefined });
   }
-  for (const cell of pl.bingo) {
-    if (cell.doneMatch) continue;
-    const d = bingoDef(cell.key);
-    if (!d) continue;
-    const status = liveStatus(d.test, p, m);
-    // Only the bingo cells this game can still fill.
-    if (status !== "synchro") quests.push({ kind: "bingo", label: d.label, status });
-  }
-
   const min = m.duration / 60;
   let collection: LiveView["collection"];
   if (state.collectionOn) {

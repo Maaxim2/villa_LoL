@@ -1,23 +1,34 @@
-# Villa LoL 🏰
+# Villa LoL
 
 Petite web app (pensée pour téléphone) pour pimenter un week-end League of Legends entre 5 potes :
-défis, bingo, paris, gages et classement, le tout calculé automatiquement à partir de l'historique Riot.
+collection de champions, carte de la villa, défis, gages, classement en Elo et trophées, le tout calculé
+automatiquement à partir de l'historique Riot.
+
+## L'Elo de la villa
+
+Tout le monde part à 800 Elo (Fer). Tout ce qui fait progresser fait monter l'Elo, qui ne redescend jamais :
+game jouée +20, victoire +10, kill +2, assist +1, capture +8, stuff de la carte respecté +24, MVP +12,
+chaque point de défi +5, secret trouvé +6. Rangs tous les 200 Elo (Fer, Bronze, Argent, Or, Platine,
+Émeraude, Diamant, Maître, Grand Maître, Challenger). Le classement suit l'Elo, et les pions avancent sur la
+carte jusqu'au sommet à 2800 Elo. Code : `lib/elo.ts`.
 
 ## Les défis
 
-| Défi | Principe | Points |
+| Défi | Principe | Points (1 point = +5 Elo) |
 | --- | --- | --- |
-| 🎰 Roulette | Champion tiré au hasard pour ta prochaine game | +2 si joué, +3 en plus si victoire |
-| 🕵️ Contrat secret | Objectif caché (visible que sur ton téléphone), révélé après la game | +4 si réussi |
-| 🎲 Pari | « Qui fera le plus de kills / morts / dégâts / vision / CS ? » | +2 par bon pronostic |
-| 🎭 Thème | Yordles, mages, même lettre, 5 ADC… vérifié sur la compo | +3 chacun si respecté |
-| 🔢 Bingo | Grille 4x4 perso qui se coche toute seule | +1 case, +3 ligne, +10 carton plein |
-| ⭐ MVP / 🐌 Boulet | Calculés à chaque game à 2+ (KDA, dégâts, vision, victoire) | MVP +2, le Boulet reçoit un gage |
-| 👹 Boss | Objectifs collectifs du week-end (victoires, barons, dragons, kills, penta) | barre de progression |
+| Roulette | Champion tiré au hasard pour ta prochaine game | +2 si joué, +3 en plus si victoire |
+| Contrat secret | Objectif caché (visible que sur ton téléphone), révélé après la game | +4 si réussi |
+| Thème | Yordles, mages, même lettre, 5 ADC… vérifié sur la compo | +3 chacun si respecté |
+| Draft inversée | Chacun choisit le champion d'un autre | +3 si joué |
+| MVP / Boulet | Calculés à chaque game à 2+ (KDA, dégâts, vision, victoire) | le MVP choisit le champion du Boulet, qui reçoit un gage |
 
-Bonus : victoire +1, quadra +5, penta +10. Les games de moins de 5 min (remakes) et celles jouées avant
-le début du week-end sont ignorées. Paris, thèmes, MVP et Boulet ne se déclenchent que sur une game
-où au moins 2 joueurs de la villa sont présents.
+Quadra +5, penta +10. Les games de moins de 5 min (remakes) et celles jouées avant le début du week-end sont
+ignorées. Thèmes, MVP et Boulet ne se déclenchent que sur une game où au moins 2 joueurs de la villa sont présents.
+
+## Trophées
+
+Pas de vote : chaque trophée revient au meilleur chiffre du week-end (kills, assists, MVP, série de victoires,
+pentakills, cartes, champions différents, secrets, morts, boulets), à égalité au meilleur Elo. Code : `lib/trophies.ts`.
 
 ## Déployer sur Vercel (gratuit, ~10 min)
 
@@ -48,5 +59,5 @@ npm run dev     # http://localhost:3000 (données stockées dans .data/ en local
 npm test        # tests du moteur de défis
 ```
 
-Le code des défis est dans `lib/challenges.ts` : ajouter une case de bingo, un contrat, un thème ou un gage,
+Le code des défis est dans `lib/challenges.ts` : ajouter un contrat, un thème ou un gage,
 c'est une ligne.

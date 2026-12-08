@@ -1,21 +1,21 @@
 "use client";
 /**
  * "La carte de la villa": every player's journey on one 2.5D relief map.
- * Each player walks the road from the villa to the summit as they earn XP;
+ * Each player walks the road from the villa to the summit as their Elo climbs;
  * the three beacons light up with the team's collection milestones.
  */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BEACONS, bridge, REGIONS, routeAt, VILLA } from "./terrain";
 import { EGGS } from "./landmarks";
 import type { MapScene } from "./scene";
+import { ELO_BASE, ELO_SUMMIT, eloGain, eloToT, RANKS, rankOf } from "@/lib/elo";
 import "./map.css";
 
 export interface MapPlayer {
   puuid: string;
   name: string;
   avatar?: string;
-  xp: number;
-  level: number;
+  elo: number;
   cards: number;
   bestChamp?: { id: string; name: string; level: number };
   mvps: number;
@@ -27,11 +27,11 @@ export interface MapPlayer {
 }
 
 /** A place on the road: a champion met, or a place that sets the next game's mode. */
-export interface MapSpotInfo { id: string; level: number; kind: "champion" | "mode"; name: string; text: string; champ?: string; mode?: string; modeLabel?: string }
+export interface MapSpotInfo { id: string; elo: number; kind: "champion" | "mode"; name: string; text: string; champ?: string; mode?: string; modeLabel?: string }
 
-/** Where a place stands: beside the road at its level, alternating sides. */
-function spotXY(level: number, i: number) {
-  const r = routeAt(xpToT(xpForLevel(level)));
+/** Where a place stands: beside the road at its Elo, alternating sides. */
+function spotXY(elo: number, i: number) {
+  const r = routeAt(eloToT(elo));
   const side = i % 2 ? -1 : 1;
   return { x: r.x + r.nx * 34 * side, y: r.y + r.ny * 34 * side };
 }
@@ -48,24 +48,10 @@ function SpotGlyph({ s }: { s: MapSpotInfo }) {
   };
   return <svg className={`glyph ${k}`} viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden>{paths[k] ?? paths.roulette}</svg>;
 }
-/** A region's capture rule: champions native to it, levels where the road crosses it. */
+/** A region's capture rule: champions native to it, Elo range where the road crosses it (`to` excluded). */
 export interface RegionInfo { name: string; bonus: number; from?: number; to?: number; champs: string[] }
 
-/** XP to reach level L (level 1 = 0). */
-export const xpForLevel = (L: number) => {
-  let s = 0;
-  for (let l = 1; l < L; l++) s += 300 + 100 * (l - 1);
-  return s;
-};
-/** The summit is this level: about 40 games at ~260 XP per game. */
-export const SUMMIT = 13;
-const XP_MAX = xpForLevel(SUMMIT);
-export const xpToT = (xp: number) => Math.min(1, xp / XP_MAX);
 
-const STAGES: { level: number; name: string }[] = [
-  { level: 1, name: "La Villa" },
-  { level: 5, name: "Le Pont" },
-];
 const EGG_KEY = "villa:eggs";
 const LIGHT_KEY = "villa:mapLight";
 const SEEN_KEY = "villa:mapSeen";
@@ -121,7 +107,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
     let reward: string;
     if (eggs && onEgg) {
       const bonus = n === R.modeAt ? " et un jeton « Choix du mode »" : n === R.buildAt ? " et un plan de stuff" : "";
-      reward = `+${R.xp} XP${bonus} !`;
+      reward = `+${eloGain(R.xp)} Elo${bonus} !`;
       onEgg(id).catch(() => setEgg({ id, reward: "La récompense n'a pas pu être enregistrée." }));
     } else {
       reward = "Choisis qui tu es pour gagner la récompense.";
@@ -134,7 +120,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
 
   // Where each player stands, fanned out when several share a spot.
   const placed = useMemo(() => {
-    const sorted = [...players].sort((a, b) => a.xp - b.xp);
+    const sorted = [...players].sort((a, b) => a.elo - b.elo);
     const out: { p: MapPlayer; x: number; y: number; t: number; side: number }[] = [];
     let group: number[] = [];
     const flush = () => {
@@ -149,7 +135,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
       group = [];
     };
     sorted.forEach((p, i) => {
-      const t = xpToT(p.xp);
+      const t = eloToT(p.elo);
       const r = routeAt(t);
       out.push({ p, x: r.x, y: r.y, t, side: 0 });
       if (group.length && Math.abs(out[group[group.length - 1]].t - t) > 0.045) flush();
@@ -162,18 +148,18 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
   // Fixed things to label on the map
   const labels = useMemo(() => {
     const L: { key: string; x: number; y: number; up: number; text: string; sub?: string; kind: string; lit?: boolean }[] = [];
-    for (const s of STAGES) {
-      const at = s.level === 1 ? { x: VILLA[0], y: VILLA[1] } : s.name === "Le Pont" ? routeAt(bridge.t) : routeAt(xpToT(xpForLevel(s.level)));
-      L.push({ key: s.name, x: at.x, y: at.y, up: 0, text: s.name, kind: "place" });
-    }
+    L.push({ key: "La Villa", x: VILLA[0], y: VILLA[1], up: 0, text: "La Villa", kind: "place" });
+    const pont = routeAt(bridge.t);
+    L.push({ key: "Le Pont", x: pont.x, y: pont.y, up: 0, text: "Le Pont", kind: "place" });
     for (const r of REGIONS) L.push({ key: r.id, x: r.label?.[0] ?? r.x, y: r.label?.[1] ?? r.y, up: 60, text: r.name, kind: "region" });
     spots.forEach((sp, i) => {
-      const p = spotXY(sp.level, i);
+      const p = spotXY(sp.elo, i);
       L.push({ key: `ev:${sp.id}`, x: p.x, y: p.y, up: sp.kind === "champion" ? 76 : 22, text: sp.kind === "champion" ? sp.champ ?? sp.name : sp.modeLabel ?? sp.name, sub: sp.name, kind: "event" });
     });
-    for (let l = 2; l <= SUMMIT; l++) {
-      const r = routeAt(xpToT(xpForLevel(l)));
-      L.push({ key: `lv${l}`, x: r.x, y: r.y, up: 0, text: String(l), kind: "level" });
+    // Rank milestones along the road (Bronze at 1000 Elo, Argent at 1200...).
+    for (const rk of RANKS.slice(1)) {
+      const r = routeAt(eloToT(rk.from));
+      L.push({ key: `rk:${rk.id}`, x: r.x, y: r.y, up: 0, text: rk.name, sub: String(rk.from), kind: `rank rk-${rk.id}` });
     }
     milestones.slice(0, BEACONS.length).forEach((m, i) => {
       L.push({ key: `b${i}`, x: BEACONS[i][0], y: BEACONS[i][1], up: 30, text: `Phare des ${m.n}`, sub: m.label, kind: "beacon", lit: m.done });
@@ -265,15 +251,16 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
     const g: Record<string, number> = {};
     placed.forEach((o, i) => {
       const id = o.p.puuid;
-      const prevXp = shownT.current.has(id) ? undefined : seen[id];
-      const from = shownT.current.get(id) ?? (prevXp != null ? xpToT(prevXp) : o.t);
+      // Older visits stored XP: anything below the base Elo is read as XP.
+      const prev = shownT.current.has(id) ? undefined : seen[id] != null && seen[id] < ELO_BASE ? ELO_BASE + eloGain(seen[id]) : seen[id];
+      const from = shownT.current.get(id) ?? (prev != null ? eloToT(prev) : o.t);
       if (o.t > from + 0.0005) {
         walk.current.set(id, { from, to: o.t, start: now + 1600 + i * 400 });
-        const before = prevXp ?? Math.round(from * XP_MAX);
-        if (o.p.xp > before) g[id] = o.p.xp - before;
+        const before = prev ?? Math.round(ELO_BASE + from * (ELO_SUMMIT - ELO_BASE));
+        if (o.p.elo > before) g[id] = o.p.elo - before;
       }
       shownT.current.set(id, o.t);
-      seen[id] = o.p.xp;
+      seen[id] = o.p.elo;
     });
     try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch { /* private mode */ }
     if (Object.keys(g).length) {
@@ -288,12 +275,12 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
   const spotKey = spots.map((s) => `${s.id}:${s.champ ?? s.mode}`).join("|");
   useEffect(() => {
     if (!ready) return;
-    sceneRef.current?.setSpots(spots.map((s, i) => ({ id: s.id, ...spotXY(s.level, i), kind: s.kind, mode: s.mode, champ: s.champ })));
+    sceneRef.current?.setSpots(spots.map((s, i) => ({ id: s.id, ...spotXY(s.elo, i), kind: s.kind, mode: s.mode, champ: s.champ })));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spotKey, ready]);
 
   const openP = placed.find((o) => o.p.puuid === open)?.p;
-  const leader = [...players].sort((a, b) => b.xp - a.xp)[0];
+  const leader = [...players].sort((a, b) => b.elo - a.elo)[0];
 
   return (
     <div className={`vmap ${night ? "night" : "day"}`}>
@@ -313,7 +300,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
         <div className={`vmap-layer ${ready ? "on" : ""}`}>
           {labels.map((l, i) => (
             <div key={l.key} ref={(n) => { marks.current[i] = n; }} className={`vmap-mark ${l.kind} ${l.lit ? "lit" : ""}`}>
-              {l.kind === "level" ? <span className="lv">{l.text}</span>
+              {l.kind.startsWith("rank") ? <span className="lv"><b>{l.text}</b><small>{l.sub}</small></span>
               : l.kind === "event" || (l.kind === "region" && regions[l.key]) ? (
                 <button
                   className="tag"
@@ -337,18 +324,18 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
             <button
               key={o.p.puuid}
               ref={(n) => { pins.current[i] = n; }}
-              className={`vmap-pin ${o.p.me ? "me" : ""} ${leader?.puuid === o.p.puuid && o.p.xp > 0 ? "lead" : ""}`}
+              className={`vmap-pin ${o.p.me ? "me" : ""} ${leader?.puuid === o.p.puuid && o.p.elo > ELO_BASE ? "lead" : ""}`}
               onClick={() => {
                 setInfo(undefined);
                 setOpen(open === o.p.puuid ? undefined : o.p.puuid);
                 if (open !== o.p.puuid) sceneRef.current?.focus(o.x, o.y);
               }}
-              aria-label={`${o.p.name}, niveau ${o.p.level}`}
+              aria-label={`${o.p.name}, ${o.p.elo} Elo, ${rankOf(o.p.elo).label}`}
             >
               <span className="stem" />
               <span className="head">{o.p.avatar ? <img src={o.p.avatar} alt="" draggable={false} /> : <i>{o.p.name.slice(0, 1)}</i>}</span>
-              <span className="name">{o.p.name}<em>Niv. {o.p.level}</em></span>
-              {gains[o.p.puuid] ? <span className="gain">+{gains[o.p.puuid]} XP</span> : null}
+              <span className="name">{o.p.name}<em>{o.p.elo} Elo</em></span>
+              {gains[o.p.puuid] ? <span className="gain">+{gains[o.p.puuid]} Elo</span> : null}
             </button>
           ))}
         </div>
@@ -365,7 +352,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
           <b>Collection de la villa</b>
           <span>{dex} champions</span>
           <span className="eggs">Secrets trouvés : {found.length} / {EGGS.length}</span>
-          <span className="eggs-hint">+{R.xp} XP par secret, un plan de stuff à {R.buildAt}, un choix du mode à {R.modeAt}</span>
+          <span className="eggs-hint">+{eloGain(R.xp)} Elo par secret, un plan de stuff à {R.buildAt}, un choix du mode à {R.modeAt}</span>
           <div className="vmap-beacons">
             {milestones.map((m) => <i key={m.n} className={m.done ? "lit" : ""} title={m.label}>{m.n}</i>)}
           </div>
@@ -392,33 +379,37 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
             <button className="btn ghost small" onClick={() => setOpen(undefined)}>Fermer</button>
           </div>
           <div className="vmap-stats">
-            <span><b>{openP.level}</b> niveau</span>
-            <span><b>{openP.xp}</b> XP</span>
+            <span><b>{openP.elo}</b> Elo</span>
+            <span><b>{rankOf(openP.elo).label}</b> rang</span>
             <span><b>{openP.cards}</b> cartes</span>
             <span><b>{openP.mvps}</b> MVP</span>
           </div>
           <p className="muted">
-            {openP.level >= SUMMIT ? "Au sommet !" : `Encore ${xpForLevel(openP.level + 1) - openP.xp} XP avant le niveau ${openP.level + 1}, ${Math.max(0, XP_MAX - openP.xp)} XP avant le sommet.`}
-            {openP.bestChamp && <> Meilleur champion : <b>{openP.bestChamp.name}</b> (niveau {openP.bestChamp.level}).</>}
+            {(() => {
+              if (openP.elo >= ELO_SUMMIT) return "Au sommet !";
+              const nx = rankOf(openP.elo).next;
+              return `${nx ? `Encore ${nx.at - openP.elo} Elo avant ${nx.name}, ` : ""}${ELO_SUMMIT - openP.elo} Elo avant le sommet.`;
+            })()}
+            {openP.bestChamp && <> Meilleur champion : <b>{openP.bestChamp.name}</b> (maîtrise {openP.bestChamp.level}).</>}
           </p>
           {openP.region && regions[openP.region] && <p className="reward">En {regions[openP.region].name} : chances de capture ×{regions[openP.region].bonus} sur ses champions.</p>}
           {(() => {
-            const next = spots.find((sp) => sp.level > openP.level && !openP.seen?.includes(sp.id));
-            return next ? <p className="ev">Prochain lieu : <b>{next.kind === "champion" ? `${next.champ} (${next.name})` : next.name}</b> au niveau {next.level}.</p> : null;
+            const next = spots.find((sp) => sp.elo > openP.elo && !openP.seen?.includes(sp.id));
+            return next ? <p className="ev">Prochain lieu : <b>{next.kind === "champion" ? `${next.champ} (${next.name})` : next.name}</b> à {next.elo} Elo.</p> : null;
           })()}
         </div>
       )}
       {info?.kind === "spot" && (() => {
         const sp = spots.find((x) => x.id === info.id);
         if (!sp) return null;
-        const past = players.filter((p) => p.seen?.includes(sp.id) || p.level >= sp.level);
+        const past = players.filter((p) => p.seen?.includes(sp.id) || p.elo >= sp.elo);
         return (
           <div className={`vmap-card event ${sp.kind === "champion" ? "champion" : sp.mode}`}>
             <div className="row spread">
               <b><SpotGlyph s={sp} /> {sp.kind === "champion" ? sp.champ : sp.name}</b>
               <button className="btn ghost small" onClick={() => setInfo(undefined)}>Fermer</button>
             </div>
-            <p className="muted">{sp.kind === "champion" ? `${sp.name}, ` : `${sp.modeLabel}, `}niveau {sp.level}. Se déclenche une fois pour chaque joueur qui l'atteint.</p>
+            <p className="muted">{sp.kind === "champion" ? `${sp.name}, ` : `${sp.modeLabel}, `}à {sp.elo} Elo. Se déclenche une fois pour chaque joueur qui l'atteint.</p>
             <p className="reward">{sp.text}</p>
             {past.length > 0 && <p className="muted">Déjà passé : {past.map((p) => p.name).join(", ")}.</p>}
           </div>
@@ -436,7 +427,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
             </div>
             <p className="muted">
               {r.from != null
-                ? `La route la traverse ${r.to != null && r.to !== r.from ? `du niveau ${r.from} au ${r.to}` : `à partir du niveau ${r.from}`}. Tant que tu y es, chaque kill ou assist sur un de ses champions a ${r.bonus} fois plus de chances de le capturer.`
+                ? `La route la traverse ${r.to != null ? `de ${r.from} à ${r.to} Elo` : `à partir de ${r.from} Elo`}. Tant que tu y es, chaque kill ou assist sur un de ses champions a ${r.bonus} fois plus de chances de le capturer.`
                 : "La route ne passe pas par ici : ses champions se capturent aux chances normales."}
             </p>
             {here.length > 0 && <p className="ev">Ici en ce moment : {here.map((p) => p.name).join(", ")}.</p>}

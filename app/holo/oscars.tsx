@@ -12,7 +12,7 @@ import { DUST, TALLY, TITLE, titleLine, titleTexture, type Line } from "./cinema
 import { LAYERS, loadLayers, type Layers } from "./layers";
 import { Overlay } from "./scenes";
 
-export type OscarTrophy = { label: string; winner: string; champ: string; votes: string };
+export type OscarTrophy = { label: string; winner: string; champ: string; /** The fact that won it, e.g. "42 kills". */ fact: string };
 type Art = { tex: THREE.Texture; L?: Layers; aspect: number; subject: THREE.Vector2 };
 type Mat = THREE.ShaderMaterial;
 type Text = THREE.Mesh<THREE.PlaneGeometry, Mat>;
@@ -99,12 +99,11 @@ class OscarStage extends Stage {
       return m;
     };
     for (const tr of this.o.trophies) {
-      const n = parseInt(tr.votes, 10);
       this.texts.push({
         label: mk([titleLine("trailer", tr.label.toUpperCase(), 130)], 2400),
         name: mk([{ ...titleLine("trailer", tr.winner.toUpperCase(), 190), fill: "gold" }], 2400),
-        votes: mk([{ text: tr.votes, font: "400", size: 56, spacing: 10, family: "Montserrat", color: "#e6d7b0" }], 1600),
-        count: Number.isFinite(n) ? Math.max(0, Math.min(5, n)) : 0,
+        votes: mk([{ text: tr.fact, font: "400", size: 56, spacing: 10, family: "Montserrat", color: "#e6d7b0" }], 1600),
+        count: 0,
       });
     }
     this.layout();

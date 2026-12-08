@@ -1,6 +1,15 @@
 import { describe, expect, it } from "vitest";
 import { liveMatch, liveStatus, liveView, type LiveData } from "../lib/live";
-import { BINGO, CONTRACTS } from "../lib/challenges";
+import { CONTRACTS } from "../lib/challenges";
+import type { PartSummary } from "../lib/types";
+
+// A few challenge tests, to check what the live data can tell.
+const T = {
+  firstBlood: (p: PartSummary) => p.firstBlood,
+  kills10: (p: PartSummary) => p.kills >= 10,
+  dmg25k: (p: PartSummary) => p.damage >= 25000,
+  win: (p: PartSummary) => p.win,
+};
 import { defaultState } from "../lib/state";
 
 const pl = (name: string, team: string, champ: string, k: number, d: number, a: number, cs = 50) => ({
@@ -28,17 +37,17 @@ describe("live", () => {
   });
   it("tells done, open and after-the-game tests apart", () => {
     const { p, m } = liveMatch(data, "me")!;
-    expect(liveStatus(BINGO.firstBlood.test, p, m)).toBe("done");
-    expect(liveStatus(BINGO.kills10.test, p, m)).toBe("open");
-    expect(liveStatus(BINGO.dmg25k.test, p, m)).toBe("synchro");
-    expect(liveStatus(BINGO.win.test, p, m)).toBe("synchro");
+    expect(liveStatus(T.firstBlood, p, m)).toBe("done");
+    expect(liveStatus(T.kills10, p, m)).toBe("open");
+    expect(liveStatus(T.dmg25k, p, m)).toBe("synchro");
+    expect(liveStatus(T.win, p, m)).toBe("synchro");
     expect(liveStatus(CONTRACTS.hunter.test, p, m)).toBe("done");
   });
   it("lists the player's challenges", () => {
     const s = defaultState();
-    s.players = [{ puuid: "me", gameName: "Max", tagLine: "EUW", bingo: [{ key: "firstBlood" }, { key: "dmg25k" }, { key: "kills10", doneMatch: "x" }], roulette: { key: "Garen", createdAt: 0 }, contract: { key: "hunter", createdAt: 0 } }];
+    s.players = [{ puuid: "me", gameName: "Max", tagLine: "EUW", roulette: { key: "Garen", createdAt: 0 }, contract: { key: "hunter", createdAt: 0 } }];
     const v = liveView(s, s.players[0], data)!;
-    expect(v.quests.map((q) => [q.kind, q.status])).toEqual([["roulette", "done"], ["contrat", "done"], ["bingo", "done"]]);
+    expect(v.quests.map((q) => [q.kind, q.status])).toEqual([["roulette", "done"], ["contrat", "done"]]);
     expect(v.stats.csMin).toBe(12);
   });
   it("returns nothing when the player is not in the game", () => {

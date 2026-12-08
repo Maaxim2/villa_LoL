@@ -228,31 +228,10 @@
 .lb-glint { position: absolute; inset: 0; background: linear-gradient(105deg, transparent 35%, rgba(255, 240, 200, 0.5) 50%, transparent 65%); transform: translateX(-110%); pointer-events: none; }
 .lb-live.up .lb-glint { animation: rv-sheen 1s ease-out 0.6s; }
 
-/* ================================================================== */
-/* Labo page                                                            */
-/* ================================================================== */
-.labo { max-width: 1180px; margin: 0 auto; padding-block: 28px 80px; padding-left: max(16px, env(safe-area-inset-left, 0px)); padding-right: max(16px, env(safe-area-inset-right, 0px)); display: grid; gap: 28px; }
-.labo-head { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; justify-content: space-between; }
-.labo-head h1 { margin: 0; font-size: clamp(28px, 5vw, 44px); }
-.labo-head p { margin: 6px 0 0; color: var(--muted); max-width: 62ch; }
-.labo-sec { display: grid; gap: 12px; min-width: 0; }
-.labo-sec > header { display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; }
-.labo-sec h2 { margin: 0; display: flex; gap: 12px; align-items: center; font-family: var(--f-title); }
-.labo-sec h2 i { font-style: normal; display: grid; place-items: center; width: 30px; aspect-ratio: 0.87; clip-path: var(--hex); background: linear-gradient(160deg, #8ff7ff, #1aa0b8); color: #02131c; font-size: 13px; font-weight: 900; }
-.labo-sec > p { margin: 0; color: var(--muted); max-width: 70ch; }
-.labo-controls { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
-.labo-controls .hx-select { min-width: 180px; }
-.labo-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 28px; }
-@media (max-width: 900px) { .labo-grid { grid-template-columns: minmax(0, 1fr); } }
-.labo-preview { position: relative; overflow: hidden; border-radius: 12px; border: 1px solid rgba(215, 180, 106, 0.35); min-height: 220px; display: grid; place-items: center; background: #040b13; }
-.labo-preview img, .labo-preview .art-fallback { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; filter: brightness(0.45) saturate(1.1); }
-.labo-preview .gold-text { position: relative; font-size: clamp(30px, 6vw, 56px); }
 
 @media (prefers-reduced-motion: reduce) {
   .penta *, .cere *, .reveal-stage *, .king-stage *, .live-board * { animation-duration: 0.01ms !important; animation-delay: 0ms !important; transition-duration: 0.01ms !important; }
 }
-button.labo-preview { cursor: pointer; padding: 0; width: 100%; color: inherit; font: inherit; }
-button.labo-preview:hover img { filter: brightness(0.6) saturate(1.2); }
 
 /* ---------- Hologram stage (WebGL) ---------- */
 .holo-stage { position: fixed; inset: 0; z-index: 200; background: #02070c; cursor: pointer; animation: holo-in .35s ease-out both; }
@@ -274,17 +253,8 @@ button.labo-preview:hover img { filter: brightness(0.6) saturate(1.2); }
 @media (prefers-reduced-motion: reduce) { .lb-live, .lb-live::before, .lb-live.up { animation: none; } }
 .holo-inline { position: relative; z-index: 1; display: block; width: 100%; height: 300px; border: 1px solid rgba(79, 240, 255, 0.18); background: #02070c; }
 
-/* ---------- Labo: new approaches ---------- */
-.labo-approaches { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; }
-.labo-approach { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 0 0 12px; border-radius: 12px; overflow: hidden; border: 1px solid rgba(215, 180, 106, 0.3); background: rgba(4, 11, 19, 0.75); color: inherit; cursor: pointer; transition: border-color .2s, transform .2s; }
-.labo-approach:hover, .labo-approach:focus-visible { border-color: rgba(240, 200, 120, 0.8); transform: translateY(-2px); }
-.labo-approach-img { position: relative; height: 120px; display: block; }
-.labo-approach-img img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; object-position: 50% 25%; filter: brightness(0.55); }
-.labo-approach-img b { position: absolute; left: 10px; top: 8px; font-family: Orbitron, sans-serif; color: #f3cf7a; font-size: 22px; }
-.labo-approach strong { padding: 0 12px; font-family: Orbitron, sans-serif; font-size: 15px; letter-spacing: 0.04em; color: #f4e3b5; }
-.labo-approach > span:last-child { padding: 0 12px; font-size: 13.5px; line-height: 1.45; opacity: 0.8; }
 
-/* Leaderboard as cinema strips (labo). */
+/* Leaderboard as cinema strips. */
 .cine-board { position: relative; display: grid; gap: 24px; padding: 48px 0 6px; }
 .cb-strip { position: relative; height: 96px; display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 10px; padding: 0 18px 0 12px; }
 .cb-strip.lead { height: 132px; }

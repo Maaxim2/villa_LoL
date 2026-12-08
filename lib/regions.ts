@@ -1,6 +1,6 @@
 /**
  * Regions of the villa map, on the server side: where each player stands on the road (from their
- * level) and which champions come from each region (for the region capture bonus).
+ * Elo) and which champions come from each region (for the region capture bonus).
  */
 
 export type RegionId =
@@ -21,20 +21,26 @@ export const REGION_NAMES: Record<RegionId, string> = {
   void: "Le Néant",
 };
 
-/** The road, region by region: from this level on, the player stands in this region. */
+/** The road, region by region: from this Elo on, the player stands in this region. */
 export const ROAD: { from: number; region: RegionId }[] = [
-  { from: 1, region: "bilgewater" },
-  { from: 4, region: "ionia" },
-  { from: 6, region: "demacia" },
-  { from: 8, region: "noxus" },
-  { from: 10, region: "piltover" },
-  { from: 12, region: "targon" },
+  { from: 800, region: "bilgewater" },
+  { from: 1050, region: "ionia" },
+  { from: 1300, region: "demacia" },
+  { from: 1650, region: "noxus" },
+  { from: 2050, region: "piltover" },
+  { from: 2500, region: "targon" },
 ];
 
-export function regionAtLevel(level: number): RegionId {
+export function regionAtElo(elo: number): RegionId {
   let r = ROAD[0].region;
-  for (const s of ROAD) if (level >= s.from) r = s.region;
+  for (const s of ROAD) if (elo >= s.from) r = s.region;
   return r;
+}
+
+/** Elo range of a region on the road (`to` excluded), for the region cards. */
+export function roadRange(id: RegionId) {
+  const i = ROAD.findIndex((r) => r.region === id);
+  return i < 0 ? {} : { from: ROAD[i].from, to: ROAD[i + 1]?.from };
 }
 
 /** Champions native to a region (Data Dragon ids). Zaun counts with Piltover. Others have none. */

@@ -1,14 +1,12 @@
-import { addCapture, applyCollection, gameCounts, type CollectionInput } from "./collection";
+import { eloOf, rankOf } from "./elo";
+import { addCapture, applyCollection, gameCounts, XP_PER_POINT, type CollectionInput } from "./collection";
 import type {
-  BetCategory,
-  BingoCell,
   ChampInfo,
   LedgerEntry,
   MatchRecord,
   MatchSummary,
   PartSummary,
   State,
-  TrophyKey,
   ActivityKey,
 } from "./types";
 
@@ -21,45 +19,6 @@ type Test = (p: PartSummary, m: MatchSummary) => boolean;
 const minutes = (m: MatchSummary) => Math.max(1, m.duration / 60);
 const teammates = (p: PartSummary, m: MatchSummary) =>
   m.participants.filter((x) => x.teamId === p.teamId);
-
-export const BINGO: Record<string, { label: string; test: Test }> = {
-  deathless: { label: "0 mort", test: (p) => p.deaths === 0 },
-  kills10: { label: "10 kills ou +", test: (p) => p.kills >= 10 },
-  assists15: { label: "15 assists ou +", test: (p) => p.assists >= 15 },
-  cs200: { label: "200 CS ou +", test: (p) => p.cs >= 200 },
-  firstBlood: { label: "First blood", test: (p) => p.firstBlood },
-  double: { label: "Double kill", test: (p) => p.doubles > 0 },
-  triple: { label: "Triple kill", test: (p) => p.triples > 0 },
-  vision40: { label: "Score de vision 40+", test: (p) => p.vision >= 40 },
-  pinks3: { label: "3 Pink wards achetées", test: (p) => p.pinks >= 3 },
-  dmg25k: { label: "25k dégâts aux champions", test: (p) => p.damage >= 25000 },
-  kda5: {
-    label: "KDA 5 ou +",
-    test: (p) => (p.kills + p.assists) / Math.max(1, p.deaths) >= 5,
-  },
-  fastWin: { label: "Gagner en moins de 25 min", test: (p, m) => p.win && m.duration < 25 * 60 },
-  longGame: { label: "Game de 40 min ou +", test: (_p, m) => m.duration >= 40 * 60 },
-  turrets2: { label: "Détruire 2 tours", test: (p) => p.turrets >= 2 },
-  soloKill: { label: "Solo kill", test: (p) => p.soloKills >= 1 },
-  steal: { label: "Voler un objectif épique", test: (p) => p.steals >= 1 },
-  gold15k: { label: "15k golds", test: (p) => p.gold >= 15000 },
-  feeder: { label: "10 morts ou + (aïe)", test: (p) => p.deaths >= 10 },
-  kp70: { label: "70% de participation aux kills", test: (p) => p.killParticipation >= 0.7 },
-  tank30k: { label: "Encaisser 30k dégâts", test: (p) => p.damageTaken >= 30000 },
-  heal8k: { label: "Soigner 8k", test: (p) => p.heal >= 8000 },
-  cc40: { label: "40s de contrôle infligé", test: (p) => p.ccTime >= 40 },
-  wards5: { label: "Détruire 5 wards", test: (p) => p.wardsKilled >= 5 },
-  dragon: { label: "Tuer un dragon soi-même", test: (p) => p.dragons >= 1 },
-  baron: { label: "Last-hit le Baron", test: (p) => p.barons >= 1 },
-  csmin8: { label: "8 CS/min", test: (p, m) => p.cs / minutes(m) >= 8 },
-  win: { label: "Gagner une game", test: (p) => p.win },
-  topDmg: {
-    label: "Top dégâts de l'équipe",
-    test: (p, m) => teammates(p, m).every((t) => t.damage <= p.damage),
-  },
-  zeroKillWin: { label: "Gagner avec 0 kill", test: (p) => p.win && p.kills === 0 },
-  support: { label: "Jouer support", test: (p) => p.position === "UTILITY" },
-};
 
 export const CONTRACTS: Record<string, { label: string; test: Test }> = {
   pacifist: {
@@ -102,7 +61,7 @@ export const ROLES: Record<string, string> = { TOP: "Top", JUNGLE: "Jungle", MID
 type Def = { key: string; label: string; test: Test };
 const topOfTeam = (f: (x: PartSummary) => number): Test => (p, m) => teammates(p, m).every((t) => f(t) <= f(p));
 
-/** Signature challenges (harder, used for secret contracts and bingo). */
+/** Signature challenges (harder, used for the secret contracts of fixed-pool players). */
 const SIGNATURE: Record<string, Def[]> = {
   veigar: [
     { key: "cage", label: "La cage ! 25s de contrôle infligé", test: (p) => p.ccTime >= 25 },
@@ -127,20 +86,6 @@ const SIGNATURE_DEFAULT: Def[] = [
   { key: "kills", label: "10 kills ou plus", test: (p) => p.kills >= 10 },
   { key: "clean", label: "Gagner en mourant 3 fois max", test: (p) => p.win && p.deaths <= 3 },
 ];
-/** Easier per-champion cells to fill a bingo grid. */
-const CHAMP_CELLS: Def[] = [
-  { key: "win", label: "Gagner", test: (p) => p.win },
-  { key: "deathless", label: "0 mort", test: (p) => p.deaths === 0 },
-  { key: "kills10", label: "10 kills ou +", test: (p) => p.kills >= 10 },
-  { key: "kda5", label: "KDA 5 ou +", test: (p) => (p.kills + p.assists) / Math.max(1, p.deaths) >= 5 },
-  { key: "double", label: "Double kill", test: (p) => p.doubles > 0 },
-  { key: "triple", label: "Triple kill", test: (p) => p.triples > 0 },
-  { key: "fb", label: "First blood", test: (p) => p.firstBlood },
-  { key: "assists10", label: "10 assists ou +", test: (p) => p.assists >= 10 },
-  { key: "cs150", label: "150 CS ou +", test: (p) => p.cs >= 150 },
-  { key: "kp60", label: "60% de participation aux kills", test: (p) => p.killParticipation >= 0.6 },
-];
-
 const sigKey = (champ: string, key: string) => `sig:${champ}:${key}`;
 const onChamp = (champ: string, d: Def): Def => ({
   key: sigKey(champ, d.key),
@@ -152,17 +97,12 @@ const signatureOf = (champ: string) => SIGNATURE[champ.toLowerCase()] ?? SIGNATU
 export function poolContracts(pool: string[]): Def[] {
   return pool.flatMap((c) => signatureOf(c).map((d) => onChamp(c, d)));
 }
-function poolCells(pool: string[]): Def[] {
-  return pool.flatMap((c) => [...signatureOf(c), ...CHAMP_CELLS].map((d) => onChamp(c, d)));
-}
-function sigDef(key: string, withCells: boolean): Def | undefined {
+function sigDef(key: string): Def | undefined {
   const [, champ, k] = key.split(":");
-  const list = withCells ? [...signatureOf(champ), ...CHAMP_CELLS] : signatureOf(champ);
-  const d = list.find((x) => x.key === k);
+  const d = signatureOf(champ).find((x) => x.key === k);
   return d && onChamp(champ, d);
 }
-export const contractDef = (key: string) => (key.startsWith("sig:") ? sigDef(key, false) : CONTRACTS[key]);
-export const bingoDef = (key: string) => (key.startsWith("sig:") ? sigDef(key, true) : BINGO[key]);
+export const contractDef = (key: string) => (key.startsWith("sig:") ? sigDef(key) : CONTRACTS[key]);
 
 // Data Dragon has no species or ability tags: these lists are checked by hand (Data Dragon ids).
 // Yordles per Riot's Universe bios (Smolder is a dragon, Yuumi a cat).
@@ -276,14 +216,7 @@ export const GAGES = [
   "fait un discours d'excuse dramatique à l'équipe",
 ];
 
-export const BET_LABELS: Record<BetCategory, string> = {
-  kills: "Qui fera le plus de kills ?",
-  deaths: "Qui mourra le plus ?",
-  damage: "Qui fera le plus de dégâts ?",
-  vision: "Qui aura le meilleur score de vision ?",
-  cs: "Qui fera le plus de CS ?",
-};
-
+/** Challenge points: each one is worth +5 Elo (wins and MVP count in the game XP instead). */
 export const POINTS = {
   win: 1,
   mvp: 2,
@@ -292,13 +225,8 @@ export const POINTS = {
   roulettePlayed: 2,
   rouletteWin: 3,
   contract: 4,
-  bet: 2,
   theme: 3,
-  bingoCell: 1,
-  bingoLine: 3,
-  bingoFull: 10,
   draft: 3,
-  king: 3,
 };
 
 /** Chest re-rolls a player can hold at once. */
@@ -307,18 +235,8 @@ export const REROLL_MAX = 3;
 export const ACTIVITIES: Record<ActivityKey, { label: string; hint: string }> = {
   theme: { label: "Thème imposé", hint: "Toute l'équipe doit respecter le thème tiré." },
   draft: { label: "Draft inversée", hint: "Chacun choisit le champion d'un autre." },
-  bet: { label: "Pari", hint: "Tout le monde pronostique avant la game." },
   roulette: { label: "Coffre pour tous", hint: "Chacun reçoit un champion au hasard." },
   contracts: { label: "Contrats secrets", hint: "Chacun pioche un objectif caché." },
-};
-
-export const TROPHIES: Record<TrophyKey, string> = {
-  mvp: "MVP du week-end",
-  feeder: "Roi du feed",
-  penta: "Plus gros pentakill raté",
-  play: "Plus beau play",
-  tilt: "Plus beau tilt",
-  vocal: "Meilleur vocal",
 };
 
 /** KDA used to crown the king of a game. */
@@ -358,40 +276,10 @@ export function shuffle<T>(arr: T[], rnd = Math.random): T[] {
 
 export const pick = <T,>(arr: T[], rnd = Math.random): T => arr[Math.floor(rnd() * arr.length)];
 
-export function newBingo(rnd = Math.random, pool?: string[]): BingoCell[] {
-  const keys = pool?.length ? poolCells(pool).map((d) => d.key) : Object.keys(BINGO);
-  return shuffle(keys, rnd)
-    .slice(0, 16)
-    .map((key) => ({ key }));
-}
-
 /** Roulette draw: any champion, or for a fixed-pool player one of theirs plus a random role. */
 export function rouletteDraw(champions: string[], pool: string[] | undefined, rnd = Math.random) {
   if (pool?.length) return { key: pick(pool, rnd), role: pick(Object.keys(ROLES), rnd) };
   return { key: pick(champions, rnd) };
-}
-
-const LINES: number[][] = (() => {
-  const l: number[][] = [];
-  for (let i = 0; i < 4; i++) {
-    l.push([0, 1, 2, 3].map((j) => i * 4 + j));
-    l.push([0, 1, 2, 3].map((j) => j * 4 + i));
-  }
-  l.push([0, 5, 10, 15], [3, 6, 9, 12]);
-  return l;
-})();
-
-export function bingoScore(cells: BingoCell[]) {
-  const done = cells.map((c) => !!c.doneMatch);
-  const count = done.filter(Boolean).length;
-  const lines = LINES.filter((l) => l.every((i) => done[i])).length;
-  const full = count === 16;
-  return {
-    count,
-    lines,
-    full,
-    points: count * POINTS.bingoCell + lines * POINTS.bingoLine + (full ? POINTS.bingoFull : 0),
-  };
 }
 
 export function scoreFor(p: PartSummary, m: MatchSummary): number {
@@ -401,17 +289,19 @@ export function scoreFor(p: PartSummary, m: MatchSummary): number {
   return kda + (p.damage / teamDmg) * 10 + (p.vision / minutes(m)) * 2 + (p.win ? 2 : 0);
 }
 
+/** The ranking: by Elo (progression of the weekend), then by wins. */
 export function totals(state: State) {
   return state.players
     .map((pl) => {
-      const ledger = state.ledger.filter((e) => e.puuid === pl.puuid).reduce((s, e) => s + e.points, 0);
-      const bingo = bingoScore(pl.bingo);
       const games = state.matches.filter((m) => m.tracked.some((t) => t.puuid === pl.puuid));
+      const elo = eloOf(pl.collection?.xp);
+      const rank = rankOf(elo);
       return {
         puuid: pl.puuid,
         name: pl.gameName,
-        points: ledger + bingo.points,
-        bingo,
+        elo,
+        rank: { id: rank.id, label: rank.label, next: rank.next },
+        cards: (pl.collection?.cards.length ?? 0) + (pl.collection?.gifts?.length ?? 0),
         games: games.length,
         wins: games.filter((m) => m.tracked.find((t) => t.puuid === pl.puuid)?.win).length,
         mvps: state.matches.filter((m) => m.mvp === pl.puuid).length,
@@ -422,7 +312,7 @@ export function totals(state: State) {
         accounts: 1 + (pl.alts?.length ?? 0),
       };
     })
-    .sort((a, b) => b.points - a.points);
+    .sort((a, b) => b.elo - a.elo || b.wins - a.wins);
 }
 
 /* ------------------------------------------------------------------ */
@@ -461,7 +351,7 @@ export function processMatch(
     const pl = byPuuid.get(puuid);
     if (!pl || (pl.rerolls ?? 0) >= REROLL_MAX) return;
     pl.rerolls = (pl.rerolls ?? 0) + 1;
-    notes.push(`🎟️ ${pl.gameName} gagne une relance de coffre (${why})`);
+    notes.push(`[ticket] ${pl.gameName} gagne une relance de coffre (${why})`);
   };
 
   const rec: MatchRecord = {
@@ -488,22 +378,17 @@ export function processMatch(
   for (const p of tracked) {
     const pl = byPuuid.get(p.puuid)!;
     if (!counts(p.puuid)) {
-      notes.push(`🚫 ${pl.gameName} a joué ${p.champion}, hors de sa collection : partie non comptée`);
+      notes.push(`[ban] ${pl.gameName} a joué ${p.champion}, hors de sa collection : partie non comptée`);
       continue;
     }
     if (p.win) add(p.puuid, POINTS.win, "Victoire");
 
     if (p.pentas > 0) {
       add(p.puuid, POINTS.penta * p.pentas, "PENTAKILL");
-      notes.push(`🔥 PENTAKILL de ${pl.gameName} !`);
+      notes.push(`[penta] PENTAKILL de ${pl.gameName} !`);
     } else if (p.quadras > 0) {
       add(p.puuid, POINTS.quadra * p.quadras, "Quadrakill");
-      notes.push(`⚡ Quadrakill de ${pl.gameName}`);
-    }
-
-    // Bingo
-    for (const cell of pl.bingo) {
-      if (!cell.doneMatch && bingoDef(cell.key)?.test(p, m)) cell.doneMatch = m.id;
+      notes.push(`[multikill] Quadrakill de ${pl.gameName}`);
     }
 
     // Roulette
@@ -513,16 +398,16 @@ export function processMatch(
       if (p.champion.toLowerCase() === pl.roulette.key.toLowerCase() && (!role || p.position === role)) {
         add(p.puuid, POINTS.roulettePlayed, `Roulette : ${wanted} joué`);
         if (p.win) add(p.puuid, POINTS.rouletteWin, `Roulette : victoire avec ${wanted}`);
-        notes.push(`🎰 ${pl.gameName} a joué ${wanted} (roulette)${p.win ? " et a gagné !" : ""}`);
+        notes.push(`[chest] ${pl.gameName} a joué ${wanted} (roulette)${p.win ? " et a gagné !" : ""}`);
         if (p.win) reroll(p.puuid, "victoire avec le coffre");
         // Collection: winning with the chest champion captures it (or upgrades the card).
         if (p.win && state.collectionOn && !pl.pool?.length) {
           const res = addCapture(pl, pl.roulette.key, m.start);
           const what = res === "new" ? "capture sa carte" : res === "upgrade" ? "améliore sa carte" : "a déjà sa carte au max";
-          notes.push(`🃏 Coffre gagné : ${pl.gameName} ${what} ${pl.roulette.key}`);
+          notes.push(`[capture] Coffre gagné : ${pl.gameName} ${what} ${pl.roulette.key}`);
         }
       } else {
-        notes.push(`🎰 ${pl.gameName} n'a pas joué ${wanted} (roulette ratée)`);
+        notes.push(`[chest] ${pl.gameName} n'a pas joué ${wanted} (roulette ratée)`);
       }
       pl.roulette = undefined;
     }
@@ -534,7 +419,7 @@ export function processMatch(
         const ok = c.test(p, m);
         if (ok) add(p.puuid, POINTS.contract, `Contrat : ${c.label}`);
         if (ok) reroll(p.puuid, "contrat réussi");
-        notes.push(`🕵️ Contrat secret de ${pl.gameName} : « ${c.label} » ${ok ? "✅ réussi" : "❌ raté"}`);
+        notes.push(`[contract] Contrat secret de ${pl.gameName} : « ${c.label} » ${ok ? "réussi" : "raté"}`);
       }
       pl.contract = undefined;
     }
@@ -544,47 +429,14 @@ export function processMatch(
     if (dp?.champ && dp.at != null && m.start >= dp.at) {
       const ok = p.champion.toLowerCase() === dp.champ.toLowerCase();
       if (ok) add(p.puuid, POINTS.draft, `Draft inversée : ${dp.champ} joué`);
-      notes.push(`🔄 Draft inversée : ${pl.gameName} ${ok ? "a bien joué" : "n'a pas joué"} ${dp.champ} (choisi par ${nameOf(dp.by)})`);
+      notes.push(`[draft] Draft inversée : ${pl.gameName} ${ok ? "a bien joué" : "n'a pas joué"} ${dp.champ} (choisi par ${nameOf(dp.by)})`);
       delete state.draft!.picks[p.puuid];
       if (Object.keys(state.draft!.picks).length === 0) state.draft = undefined;
     }
   }
 
-  // King's challenge: the champion imposed by the previous king.
-  const king = state.king;
-  if (king?.target && king.champ && king.at != null && m.start >= king.at) {
-    const p = tracked.find((x) => x.puuid === king.target);
-    if (p) {
-      const ok = p.champion.toLowerCase() === king.champ.toLowerCase();
-      if (ok) add(p.puuid, POINTS.king, `Défi du roi : ${king.champ} joué`);
-      notes.push(`👑 Défi du roi : ${nameOf(p.puuid)} ${ok ? "a joué" : "n'a pas joué"} ${king.champ} (imposé par ${nameOf(king.puuid)})`);
-      state.king = undefined;
-    }
-  }
-
   // Group challenges need at least 2 of us in the same game.
   if (tracked.length >= 2) {
-    // Bet
-    const bet = state.bet;
-    if (bet && m.start >= bet.createdAt) {
-      const key: Record<BetCategory, (p: PartSummary) => number> = {
-        kills: (p) => p.kills,
-        deaths: (p) => p.deaths,
-        damage: (p) => p.damage,
-        vision: (p) => p.vision,
-        cs: (p) => p.cs,
-      };
-      const best = Math.max(...tracked.map(key[bet.category]));
-      const winners = tracked.filter((p) => key[bet.category](p) === best).map((p) => p.puuid);
-      const good = Object.entries(bet.predictions).filter(([, target]) => winners.includes(target));
-      for (const [voter] of good) add(voter, POINTS.bet, `Pari gagné : ${BET_LABELS[bet.category]}`);
-      notes.push(
-        `🎲 ${BET_LABELS[bet.category]} → ${winners.map(nameOf).join(", ")}` +
-          (good.length ? ` (bien vu : ${good.map(([v]) => nameOf(v)).join(", ")})` : " (personne n'avait vu ça)"),
-      );
-      state.bet = undefined;
-    }
-
     // Theme
     const theme = state.theme;
     if (theme && m.start >= theme.createdAt) {
@@ -596,7 +448,7 @@ export function processMatch(
         const others = tracked.filter((p) => !fixed(p)).map((p) => p.champion);
         const ok = poolOk && (others.length === 0 || t.test(others, champInfo));
         if (ok) for (const p of tracked) add(p.puuid, POINTS.theme, `Thème : ${t.label}`);
-        notes.push(`🎭 Thème « ${t.label} » ${ok ? "✅ respecté" : "❌ pas respecté"}`);
+        notes.push(`[theme] Thème « ${t.label} » ${ok ? "respecté" : "pas respecté"}`);
       }
       state.theme = undefined;
     }
@@ -609,36 +461,23 @@ export function processMatch(
     if (byPuuid.get(rec.boulet)?.pool?.length) rec.gage = rec.gage.replace("le champion choisi", "le poste choisi");
     add(rec.mvp, POINTS.mvp, "MVP de la game");
     reroll(rec.mvp, "MVP");
-
-    // New king: best KDA of the game, unless a previous king's order is still waiting to be played.
-    if (!state.king?.target || !state.king.champ) {
-      const best = [...tracked].sort((a, b) => kda(b) - kda(a))[0];
-      state.king = { puuid: best.puuid, matchId: m.id, kda: Math.round(kda(best) * 10) / 10 };
-      notes.push(`👑 ${nameOf(best.puuid)} est roi de la game (KDA ${state.king.kda}) et impose un champion à un coéquipier`);
-    }
-  }
-
-  // Boss (collective goals): count each of our teams once.
-  const ourTeams = new Set(tracked.map((p) => p.teamId));
-  for (const team of m.teams.filter((t) => ourTeams.has(t.teamId))) {
-    if (team.win) state.boss.wins++;
-    state.boss.barons += team.barons;
-    state.boss.dragons += team.dragons;
-  }
-  for (const p of tracked) {
-    state.boss.pentas += p.pentas;
-    state.boss.kills += p.kills;
   }
 
   // The pre-game draw was for this game: a new one can be drawn.
   if (state.activity && m.start >= state.activity.createdAt) state.activity = undefined;
 
-  applyCollection(state, m, tracked, counts, rec.mvp, notes, input, rnd);
+  // Challenges bring Elo: every point is worth XP_PER_POINT XP. Wins and MVP already give XP.
+  const bonusXp: Record<string, number> = {};
+  for (const e of ledger) {
+    if (!counts(e.puuid) || e.label === "Victoire" || e.label === "MVP de la game") continue;
+    bonusXp[e.puuid] = (bonusXp[e.puuid] ?? 0) + e.points * XP_PER_POINT;
+  }
+  applyCollection(state, m, tracked, counts, rec.mvp, notes, { ...input, bonusXp }, rnd);
 
   // The MVP picks the boulet's champion and role for the next game.
   if (rec.mvp && rec.boulet && rec.mvp !== rec.boulet && state.collectionOn) {
     state.mvpOrder = { by: rec.mvp, target: rec.boulet, matchId: m.id };
-    notes.push(`🧭 ${nameOf(rec.mvp)} choisit le champion et le rôle de ${nameOf(rec.boulet)} pour la prochaine partie`);
+    notes.push(`[order] ${nameOf(rec.mvp)} choisit le champion et le rôle de ${nameOf(rec.boulet)} pour la prochaine partie`);
   }
 
   state.ledger.push(...ledger.filter((e) => counts(e.puuid)));

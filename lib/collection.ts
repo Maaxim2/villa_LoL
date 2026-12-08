@@ -1,5 +1,6 @@
 import type { KillEvent } from "./riot";
-import { championsOf, champRegion, REGION_NAMES, regionAtLevel, type RegionId } from "./regions";
+import { championsOf, champRegion, REGION_NAMES, regionAtElo, type RegionId } from "./regions";
+import { BUILD_EVERY, eloGain, eloOf, IMPOSE_EVERY_ELO, rankOf, stepsBetween } from "./elo";
 import type { ActivityKey, Card, Collection, MatchSummary, PartSummary, Player, State } from "./types";
 
 /* ------------------------------------------------------------------ */
@@ -20,20 +21,20 @@ export const STREAKS = [
 export const MAX_ODDS = 0.9;
 
 /**
- * Places on the map road. Reaching a place's level triggers it once per player:
+ * Places on the map road. Reaching a place's Elo triggers it once per player:
  * - "champion": you meet a champion of the region; your next game, whatever you play,
  *   you must build that champion's most played build (bonus XP if respected);
  * - "mode": the next game is played in that mode, for the whole villa.
  */
 export const MAP_SPOTS = [
-  { id: "taverne", level: 2, region: "bilgewater", kind: "mode", mode: "contracts", name: "Taverne des contrebandiers" },
-  { id: "quais", level: 3, region: "bilgewater", kind: "champion", name: "Rencontre sur les quais" },
-  { id: "temple", level: 5, region: "ionia", kind: "mode", mode: "theme", name: "Temple des lanternes" },
-  { id: "remparts", level: 7, region: "demacia", kind: "champion", name: "Rencontre aux remparts" },
-  { id: "arene", level: 9, region: "noxus", kind: "mode", mode: "draft", name: "Arène noxienne" },
-  { id: "atelier", level: 11, region: "piltover", kind: "champion", name: "Rencontre à l'atelier" },
-  { id: "sanctuaire", level: 13, region: "targon", kind: "mode", mode: "roulette", name: "Sanctuaire des Aspects" },
-] as const satisfies readonly { id: string; level: number; region: RegionId; kind: "mode" | "champion"; mode?: ActivityKey; name: string }[];
+  { id: "taverne", elo: 900, region: "bilgewater", kind: "mode", mode: "contracts", name: "Taverne des contrebandiers" },
+  { id: "quais", elo: 1000, region: "bilgewater", kind: "champion", name: "Rencontre sur les quais" },
+  { id: "temple", elo: 1150, region: "ionia", kind: "mode", mode: "theme", name: "Temple des lanternes" },
+  { id: "remparts", elo: 1450, region: "demacia", kind: "champion", name: "Rencontre aux remparts" },
+  { id: "arene", elo: 1850, region: "noxus", kind: "mode", mode: "draft", name: "Arène noxienne" },
+  { id: "atelier", elo: 2300, region: "piltover", kind: "champion", name: "Rencontre à l'atelier" },
+  { id: "sanctuaire", elo: 2750, region: "targon", kind: "mode", mode: "roulette", name: "Sanctuaire des Aspects" },
+] as const satisfies readonly { id: string; elo: number; region: RegionId; kind: "mode" | "champion"; mode?: ActivityKey; name: string }[];
 export type MapSpot = (typeof MAP_SPOTS)[number];
 /** XP for building the met champion's build in the next game. */
 export const ENCOUNTER_XP = 150;
@@ -46,10 +47,10 @@ export function spotChampion(state: Pick<State, "config">, spot: Pick<MapSpot, "
   return list[(h >>> 0) % list.length];
 }
 
-export const XP = { game: 100, win: 50, kill: 10, assist: 4, capture: 40, build: 120, mvp: 60, goal: 60 };
-
-/** XP needed to go from `level` to the next one. */
-export const xpToNext = (level: number) => 300 + 100 * (level - 1);
+/** XP per game event; Elo = XP / 5 (see lib/elo.ts). A game is worth about 50 Elo. */
+export const XP = { game: 100, win: 50, kill: 10, assist: 5, capture: 40, build: 120, mvp: 60, goal: 60 };
+/** XP for each challenge point (contract, theme, draft...): 1 point = +5 Elo. */
+export const XP_PER_POINT = 25;
 
 /** Champion level (1 to 7) from the XP earned while playing it. */
 export const CHAMP_LEVELS = [0, 200, 500, 900, 1400, 2000, 2800];
@@ -60,8 +61,6 @@ export function champLevel(xp = 0) {
   const to = CHAMP_LEVELS[level];
   return { level, into: xp - from, need: to != null ? to - from : 0, max: to == null };
 }
-/** Every level gives a build plan; every IMPOSE_EVERY levels, an imposition token. */
-export const IMPOSE_EVERY = 3;
 /** MVPs needed for a "Choix du mode" token. */
 export const MODE_EVERY = 2;
 export const MAX_TIER = 3;
@@ -107,29 +106,24 @@ export function goalResults(p: Pick<PartSummary, "damage" | "cs" | "deaths" | "v
 export const collectionOf = (pl: Player): Collection =>
   (pl.collection ??= { cards: [], xp: 0, pity: 0, tokens: { build: 0, impose: 0, mode: 0 }, mvps: 0 });
 
-export function levelOf(xp: number) {
-  let level = 1;
-  let rest = xp;
-  while (rest >= xpToNext(level)) rest -= xpToNext(level++);
-  return { level, into: rest, need: xpToNext(level) };
-}
-
-/** Adds XP and hands out the level rewards. Returns the levels gained. */
+/**
+ * Adds XP (so Elo) and hands out the climbing rewards: a build plan every 100 Elo, an imposition
+ * token every 600 Elo, and the map places passed. Returns the rank reached when it changed.
+ */
 export function addXp(pl: Player, n: number) {
   const c = collectionOf(pl);
-  const before = levelOf(c.xp).level;
+  const before = eloOf(c.xp);
   c.xp += n;
-  const after = levelOf(c.xp).level;
-  for (let l = before + 1; l <= after; l++) {
-    c.tokens.build++;
-    if (l % IMPOSE_EVERY === 0) c.tokens.impose++;
-    for (const sp of MAP_SPOTS) {
-      if (sp.level !== l || c.eventsSeen?.includes(sp.id)) continue;
-      (c.eventsSeen ??= []).push(sp.id);
-      (c.pendingSpots ??= []).push(sp.id);
-    }
+  const after = eloOf(c.xp);
+  c.tokens.build += stepsBetween(before, after, BUILD_EVERY);
+  c.tokens.impose += stepsBetween(before, after, IMPOSE_EVERY_ELO);
+  for (const sp of MAP_SPOTS) {
+    if (after < sp.elo || c.eventsSeen?.includes(sp.id)) continue;
+    (c.eventsSeen ??= []).push(sp.id);
+    (c.pendingSpots ??= []).push(sp.id);
   }
-  return after - before;
+  const r0 = rankOf(before), r1 = rankOf(after);
+  return r1.index > r0.index ? r1 : undefined;
 }
 
 const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
@@ -144,7 +138,6 @@ export function allowedChamps(state: State, pl: Player, start: number): string[]
   if (pl.roulette && start >= pl.roulette.createdAt) out.push(pl.roulette.key);
   const dp = state.draft?.picks[pl.puuid];
   if (dp?.champ && dp.at != null && start >= dp.at) out.push(dp.champ);
-  if (state.king?.target === pl.puuid && state.king.champ && state.king.at != null && start >= state.king.at) out.push(state.king.champ);
   for (const x of state.imposed ?? []) if (x.target === pl.puuid && x.champ && start >= x.at) out.push(x.champ);
   const loan = state.theme?.loans?.[pl.puuid];
   if (loan && start >= state.theme!.createdAt) out.push(loan);
@@ -202,7 +195,7 @@ export interface CaptureMods {
 
 /** The capture modifiers of a player right now. */
 export function captureMods(pl: Player): CaptureMods {
-  return { region: regionAtLevel(levelOf(pl.collection?.xp ?? 0).level) };
+  return { region: regionAtElo(eloOf(pl.collection?.xp ?? 0)) };
 }
 
 export function streakOf(streak = 0) {
@@ -293,6 +286,8 @@ export interface CollectionInput {
   kills?: KillEvent[];
   /** Capture rolls already drawn live by the overlay, per player. */
   presets?: Record<string, CaptureRoll[]>;
+  /** XP won through the challenges of this game (contracts, theme, bingo...), per player. */
+  bonusXp?: Record<string, number>;
 }
 
 /**
@@ -318,7 +313,7 @@ export function applyCollection(
     if (!pl || !counts(p.puuid)) continue;
     const c = collectionOf(pl);
     const mods = modsOf.get(p.puuid) ?? {};
-    let xp = XP.game + (p.win ? XP.win : 0) + p.kills * XP.kill + p.assists * XP.assist;
+    let xp = XP.game + (p.win ? XP.win : 0) + p.kills * XP.kill + p.assists * XP.assist + (input.bonusXp?.[p.puuid] ?? 0);
 
     // Build of the card respected at the end of the game.
     const card = cardOf(pl, p.champion);
@@ -326,7 +321,7 @@ export function applyCollection(
     const okBuild = card?.builds.find((b) => buildRespected(b, items, m.duration, p.keystone));
     if (okBuild) {
       xp += XP.build;
-      notes.push(`🛠️ ${pl.gameName} a respecté le stuff de sa carte ${card!.champ} (+${XP.build} XP)`);
+      notes.push(`[build] ${pl.gameName} a respecté le stuff de sa carte ${card!.champ} (+${eloGain(XP.build)} Elo)`);
     }
 
     // LePalouf: goals by role.
@@ -334,7 +329,7 @@ export function applyCollection(
       const res = goalResults(p, m.duration);
       const ok = res.filter((r) => r.ok);
       xp += ok.length * XP.goal;
-      notes.push(`🎯 Objectifs de ${pl.gameName} : ${ok.length}/4${ok.length ? ` (${ok.map((r) => r.label).join(", ")})` : ""}`);
+      notes.push(`[goal] Objectifs de ${pl.gameName} : ${ok.length}/4${ok.length ? ` (${ok.map((r) => r.label).join(", ")})` : ""}`);
     }
 
     // Captures.
@@ -343,16 +338,16 @@ export function applyCollection(
       const { rolls, pity } = rollCaptures(inv, c.pity, rnd, input.presets?.[p.puuid], mods);
       c.pity = pity;
       const best = streakOf(Math.max(0, ...inv.map((x) => x.streak ?? 0)));
-      if (best) notes.push(`🔥 ${pl.gameName} : ${best.label} (captures ×${String(best.mult).replace(".", ",")})`);
+      if (best) notes.push(`[streak] ${pl.gameName} : ${best.label} (captures ×${String(best.mult).replace(".", ",")})`);
       for (const r of rolls.filter((x) => x.captured)) {
         const what = addCapture(pl, r.victim, m.start);
         xp += XP.capture;
-        if (mods.region && champRegion(r.victim) === mods.region) notes.push(`🗺️ Capture en terre natale (${REGION_NAMES[mods.region]}) : chances ×${REGION_BONUS}`);
+        if (mods.region && champRegion(r.victim) === mods.region) notes.push(`[map] Capture en terre natale (${REGION_NAMES[mods.region]}) : chances ×${REGION_BONUS}`);
         notes.push(
-          what === "gift" ? `🎴 ${pl.gameName} capture ${r.victim} (carte à offrir)`
-          : what === "new" ? `🎴 ${pl.gameName} capture ${r.victim} !`
-          : what === "upgrade" ? `🎴 ${pl.gameName} recapture ${r.victim} : carte ${TIERS[cardOf(pl, r.victim)!.tier]}`
-          : `🎴 ${pl.gameName} recapture ${r.victim} (carte déjà en or)`,
+          what === "gift" ? `[capture] ${pl.gameName} capture ${r.victim} (carte à offrir)`
+          : what === "new" ? `[capture] ${pl.gameName} capture ${r.victim} !`
+          : what === "upgrade" ? `[capture] ${pl.gameName} recapture ${r.victim} : carte ${TIERS[cardOf(pl, r.victim)!.tier]}`
+          : `[capture] ${pl.gameName} recapture ${r.victim} (carte déjà en or)`,
         );
       }
     }
@@ -362,7 +357,7 @@ export function applyCollection(
       c.mvps++;
       if (c.mvps % MODE_EVERY === 0) {
         c.tokens.mode++;
-        notes.push(`🎮 ${pl.gameName} a ${c.mvps} MVP : jeton « Choix du mode » gagné`);
+        notes.push(`[mode] ${pl.gameName} a ${c.mvps} MVP : jeton « Choix du mode » gagné`);
       }
     }
 
@@ -375,11 +370,20 @@ export function applyCollection(
       played.kills = (played.kills ?? 0) + p.kills;
       played.xp = (played.xp ?? 0) + xp;
       const after = champLevel(played.xp).level;
-      if (after > before) notes.push(`🌟 ${played.champ} passe niveau ${after} pour ${pl.gameName}`);
+      if (after > before) notes.push(`[mastery] ${played.champ} passe niveau ${after} pour ${pl.gameName}`);
     }
 
+    const before = eloOf(c.xp);
     const up = addXp(pl, xp);
-    if (up) notes.push(`⬆️ ${pl.gameName} passe niveau ${levelOf(c.xp).level}`);
+    notes.push(`[rank] ${pl.gameName} : +${eloOf(c.xp) - before} Elo (${eloOf(c.xp)})${up ? `, promu ${up.name}` : ""}`);
+  }
+
+  // Challenge Elo of players who were not in this game (a bet won from the couch).
+  for (const [puuid, bonus] of Object.entries(input.bonusXp ?? {})) {
+    const pl = byPuuid.get(puuid);
+    if (!pl || bonus <= 0 || tracked.some((t) => t.puuid === puuid)) continue;
+    const up = addXp(pl, bonus);
+    notes.push(`[rank] ${pl.gameName} : +${eloGain(bonus)} Elo de défis${up ? `, promu ${up.name}` : ""}`);
   }
 
   // Impositions played in this game.
@@ -396,9 +400,12 @@ export function applyCollection(
       const who = pl?.gameName ?? "?";
       const ok = checks.every(Boolean);
       if (x.reason === "map") {
-        notes.push(`📜 ${who} ${ok ? "a respecté" : "n'a pas respecté"} le stuff de ${x.from ?? "la rencontre"}${ok && pl ? ` (+${ENCOUNTER_XP} XP)` : ""}`);
-        if (ok && pl) addXp(pl, ENCOUNTER_XP);
-      } else notes.push(`📜 ${who} ${ok ? "a respecté" : "n'a pas respecté"} ce qu'on lui a imposé`);
+        notes.push(`[impose] ${who} ${ok ? "a respecté" : "n'a pas respecté"} le stuff de ${x.from ?? "la rencontre"}${ok && pl ? ` (+${eloGain(ENCOUNTER_XP)} Elo)` : ""}`);
+        if (ok && pl) {
+          const up = addXp(pl, ENCOUNTER_XP);
+          if (up) notes.push(`[rank] ${who} est promu ${up.name}`);
+        }
+      } else notes.push(`[impose] ${who} ${ok ? "a respecté" : "n'a pas respecté"} ce qu'on lui a imposé`);
       return false;
     });
     if (!state.imposed.length) state.imposed = undefined;
