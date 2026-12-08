@@ -92,6 +92,20 @@ describe("processMatch with the collection", () => {
     expect(garen).toMatchObject({ games: 1, wins: 1, kills: 2 });
     expect(garen.xp).toBe(s.players[0].collection!.xp);
   });
+  it("records the game detail: build, stats, points, XP and captures of each player", () => {
+    const s = setup();
+    processMatch(s, match([part({ puuid: "a", champion: "Garen", keystone: 8010 }), part({ puuid: "b", champion: "Jinx" }), part({ puuid: "z", champion: "Zed", teamId: 200, win: false }), part({ puuid: "y", champion: "Ahri", teamId: 200, win: false })]), () => undefined, always, { kills });
+    const rec = s.matches[0];
+    const a = rec.tracked.find((t) => t.puuid === "a")!;
+    expect(a).toMatchObject({ team: 100, position: "TOP", items: [3078, 6610, 3053, 3047], keystone: 8010, cs: 150, gold: 10000, damage: 15000, vision: 20 });
+    expect(a.captures).toEqual([{ champ: "Zed", result: "new" }, { champ: "Ahri", result: "new" }]);
+    expect(a.xp).toBe(s.players[0].collection!.xp);
+    expect(a.points).toBe(totals(s).find((t) => t.puuid === "a")!.points);
+    const b = rec.tracked.find((t) => t.puuid === "b")!;
+    expect(b.counted).toBe(false);
+    expect(b.points).toBe(0);
+    expect(rec.others?.map((o) => o.champion)).toEqual(["Zed", "Ahri"]);
+  });
   it("lets the roulette champion count, and gives the MVP the boulet's next game", () => {
     const s = setup();
     s.players[1].roulette = { key: "Jinx", createdAt: 0 };

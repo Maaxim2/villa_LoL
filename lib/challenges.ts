@@ -477,9 +477,32 @@ export function processMatch(
       d: p.deaths,
       a: p.assists,
       ...(p.pentas ? { pentas: p.pentas } : {}),
+      team: p.teamId,
+      position: p.position || undefined,
+      items: p.items?.filter((x) => x > 0),
+      keystone: p.keystone,
+      cs: p.cs,
+      gold: p.gold,
+      damage: p.damage,
+      vision: p.vision,
     })),
+    others: m.participants
+      .filter((p) => !byPuuid.has(p.puuid))
+      .map((p) => ({ champion: p.champion, team: p.teamId, win: p.win, k: p.kills, d: p.deaths, a: p.assists })),
     notes,
   };
+  // Where each player stood before the game, to tell what it brought (captures, XP, map places).
+  const before = new Map(
+    tracked.map((p) => {
+      const c = byPuuid.get(p.puuid)!.collection;
+      return [p.puuid, {
+        tiers: new Map((c?.cards ?? []).map((x) => [x.champ, x.tier])),
+        gifts: c?.gifts?.length ?? 0,
+        xp: c?.xp ?? 0,
+        seen: c?.eventsSeen?.length ?? 0,
+      }] as const;
+    }),
+  );
 
   // Collection rule: a game played outside your collection gives neither points nor captures.
   const countsMap = new Map(tracked.map((p) => [p.puuid, gameCounts(state, byPuuid.get(p.puuid)!, p.champion, m.start)]));
@@ -641,6 +664,29 @@ export function processMatch(
     notes.push(`🧭 ${nameOf(rec.mvp)} choisit le champion et le rôle de ${nameOf(rec.boulet)} pour la prochaine partie`);
   }
 
-  state.ledger.push(...ledger.filter((e) => counts(e.puuid)));
+  const kept = ledger.filter((e) => counts(e.puuid));
+  state.ledger.push(...kept);
+
+  // What the game brought to each player, for the game detail.
+  for (const t of rec.tracked) {
+    if (!counts(t.puuid)) t.counted = false;
+    t.points = kept.filter((e) => e.puuid === t.puuid).reduce((n, e) => n + e.points, 0);
+    const c = byPuuid.get(t.puuid)?.collection;
+    const b = before.get(t.puuid);
+    if (!c || !b) continue;
+    const caps: NonNullable<typeof t.captures> = [];
+    for (const card of c.cards) {
+      const was = b.tiers.get(card.champ);
+      if (was == null) caps.push({ champ: card.champ, result: "new" });
+      else if (card.tier > was) caps.push({ champ: card.champ, result: "upgrade" });
+    }
+    for (const g of (c.gifts ?? []).slice(b.gifts)) caps.push({ champ: g, result: "gift" });
+    if (caps.length) t.captures = caps;
+    if (c.xp > b.xp) t.xp = c.xp - b.xp;
+    const spots = (c.eventsSeen ?? []).slice(b.seen);
+    if (spots.length) t.spots = spots;
+  }
+  // Newest first; games arrive oldest first, but keep the order right whatever happens.
   state.matches.unshift(rec);
+  state.matches.sort((a, b) => b.start - a.start);
 }
