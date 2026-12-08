@@ -1394,7 +1394,7 @@ function WorldTab({ state, me, send }: Ctx) {
       bestChamp: best && (best.xp ?? 0) > 0 ? { id: best.champ, name: champLabel(state, best.champ), level: best.level.level } : undefined,
       me: p.puuid === me,
       region: col?.region,
-      events: col?.events,
+      seen: col?.spots,
     };
   }), [state, me]);
   const regions = useMemo(
@@ -1413,7 +1413,7 @@ function WorldTab({ state, me, send }: Ctx) {
             eggs={me ? state.players.find((p) => p.puuid === me)?.collection?.eggs ?? [] : undefined}
             eggRewards={state.eggRewards}
             onEgg={(id) => send("findEgg", { egg: id })}
-            events={state.mapEvents}
+            spots={state.mapSpots}
             regions={regions}
           />
         ) : (
@@ -1421,8 +1421,8 @@ function WorldTab({ state, me, send }: Ctx) {
         )}
         <p className="muted" style={{ marginTop: 10 }}>
           Chacun monte de la villa jusqu'au sommet du Mont Targon (niveau 13, environ 40 games) en gagnant de l'XP ; les pions avancent quand vous progressez.
-          La région où se trouve ton pion double tes chances de capturer ses champions (clique sur son nom pour la liste), et les bannières de la route
-          déclenchent des événements pour tes games suivantes. Les phares s'allument quand la collection de la villa
+          La région où se trouve ton pion double tes chances de capturer ses champions (clique sur son nom pour la liste). Sur la route, tu croises des
+          champions (leur stuff le plus joué t'est imposé à la game suivante) et des lieux qui fixent le mode de la game suivante pour toute la villa. Les phares s'allument quand la collection de la villa
           atteint {state.teamMilestones.map((m) => m.n).join(", ")} champions. Des secrets sont cachés sur la carte : clique dessus pour gagner de l'XP. Fais glisser pour tourner, pince ou molette pour zoomer, deux doigts pour te déplacer.
         </p>
       </section>
@@ -1496,9 +1496,14 @@ function CollectionTab(ctx: Ctx) {
               {col?.region && state.regions[col.region] ? <> (en ce moment <b>{state.regions[col.region].name}</b>)</> : null}, et sur tes séries de kills sans mourir
               {" "}({R.streaks.map((x) => `${x.at} kills ×${String(x.mult).replace(".", ",")}`).join(", ")}).
             </p>
-            {col?.events?.map((e) => (
-              <p key={e.id} className="muted" style={{ marginBottom: 0 }}>📯 <b>{e.name}</b> ({e.left} game{e.left > 1 ? "s" : ""}) : {e.text}</p>
-            ))}
+            {(() => {
+              const next = state.mapSpots.find((sp) => !col?.spots.includes(sp.id) && sp.level > (col?.level ?? 1));
+              return next ? (
+                <p className="muted" style={{ marginBottom: 0 }}>
+                  Prochain lieu sur la carte : <b>{next.name}</b> au niveau {next.level}. {next.text}
+                </p>
+              ) : null;
+            })()}
           </Holo>
         </section>
       )}
@@ -1536,7 +1541,9 @@ function CollectionTab(ctx: Ctx) {
                 <span>
                   <b>{nameOf(x.target)}</b>{" "}
                   <span className="muted">
-                    {[x.champ && champLabel(state, x.champ), x.role && (state.roles[x.role] ?? x.role)].filter(Boolean).join(", ")} (par {nameOf(x.by)}{x.reason === "mvp" ? ", MVP" : ""})
+                    {x.reason === "map"
+                      ? `stuff le plus joué de ${x.from ?? "la rencontre"}, quel que soit le champion`
+                      : <>{[x.champ && champLabel(state, x.champ), x.role && (state.roles[x.role] ?? x.role)].filter(Boolean).join(", ")} (par {nameOf(x.by)}{x.reason === "mvp" ? ", MVP" : ""})</>}
                   </span>
                   {x.build && <> <BuildRow state={state} build={x.build} /></>}
                 </span>

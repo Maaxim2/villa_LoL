@@ -108,17 +108,23 @@
 @keyframes vmap-step { from { translate: 0 0; } to { translate: 0 -4px; } }
 @media (prefers-reduced-motion: reduce) { .vmap-pin.walking .head, .vmap-pin .gain { animation: none; } }
 
-/* Map events and clickable region names */
+/* Places on the road and clickable region names */
 .vmap-mark button.tag { background: none; border: 0; padding: 0; cursor: pointer; pointer-events: auto; }
-.vmap-mark.event .tag { transform: translate(-50%, calc(-100% - 12px)); }
-.vmap-mark.event .tag b { color: #e4d4a8; font-size: 10.5px; letter-spacing: 0.1em; }
+.vmap-mark.event .tag { transform: translate(-50%, -100%); }
+.vmap-mark.event .tag b { font-size: 10.5px; letter-spacing: 0.1em; }
 .vmap-mark.event .tag small { color: #c9a560; }
-.vmap-mark.event .flag {
-  display: block; margin: 0 auto 3px; width: 12px; height: 15px; background: #b08a4a;
-  clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 74%, 0 100%); box-shadow: inset 0 0 0 1px #6e5630;
-}
+.vmap-mark.event .glyph, .vmap-card .glyph { display: block; margin: 0 auto 2px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8)); }
+.vmap-card .glyph { display: inline-block; vertical-align: -2px; margin: 0 4px 0 0; }
+.glyph.champion { color: #e4d4a8; }
+.glyph.theme { color: #f0a85a; }
+.glyph.draft { color: #d9574a; }
+.glyph.contracts { color: #e6d6b0; }
+.glyph.roulette { color: #7fd6e0; }
 .vmap-mark.event .tag:hover b, .vmap-mark.region button.tag:hover b { color: #f0e5c3; }
 .vmap-card.event { border-color: rgba(201, 165, 96, 0.5); }
+.vmap-card.event.draft { border-color: rgba(217, 87, 74, 0.55); }
+.vmap-card.event.theme { border-color: rgba(240, 168, 90, 0.55); }
+.vmap-card.event.roulette { border-color: rgba(127, 214, 224, 0.5); }
 .vmap-card.event > .row b { font-family: Cinzel, serif; letter-spacing: 0.08em; color: #f0e5c3; }
 .vmap-card .ev { font-size: 12px; color: #d9cfb4; }
 .vmap-card .ev b { color: #e4d4a8; }

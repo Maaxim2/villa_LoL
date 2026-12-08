@@ -22,11 +22,32 @@ export interface MapPlayer {
   me?: boolean;
   /** Region id where the player stands, and the map events running for their next games. */
   region?: string;
-  events?: { id: string; name: string; text: string; left: number }[];
+  /** Map places already reached. */
+  seen?: string[];
 }
 
-/** A map event, triggered for a player when they reach its level. */
-export interface MapEventInfo { id: string; level: number; name: string; text: string; games: number }
+/** A place on the road: a champion met, or a place that sets the next game's mode. */
+export interface MapSpotInfo { id: string; level: number; kind: "champion" | "mode"; name: string; text: string; champ?: string; mode?: string; modeLabel?: string }
+
+/** Where a place stands: beside the road at its level, alternating sides. */
+function spotXY(level: number, i: number) {
+  const r = routeAt(xpToT(xpForLevel(level)));
+  const side = i % 2 ? -1 : 1;
+  return { x: r.x + r.nx * 34 * side, y: r.y + r.ny * 34 * side };
+}
+
+/** Small glyph of a place, so each kind is told apart at a glance. */
+function SpotGlyph({ s }: { s: MapSpotInfo }) {
+  const k = s.kind === "champion" ? "champion" : s.mode ?? "mode";
+  const paths: Record<string, React.ReactNode> = {
+    champion: <><circle cx="8" cy="5.5" r="3" /><path d="M2.5 15c.6-3.6 2.8-5.6 5.5-5.6s4.9 2 5.5 5.6z" /></>,
+    theme: <><rect x="4.5" y="4" width="7" height="9" rx="3" /><path d="M8 1v3M6 14h4" stroke="currentColor" strokeWidth="1.4" /></>,
+    draft: <path d="M2 3l5 5-5 5M14 3l-5 5 5 5" fill="none" stroke="currentColor" strokeWidth="2" />,
+    contracts: <><rect x="3" y="3" width="10" height="10" rx="1.5" /><circle cx="8" cy="11" r="2" fill="#7a1414" /></>,
+    roulette: <><path d="M2 7h12v7H2z" /><path d="M2 7c0-3 2.5-4.5 6-4.5S14 4 14 7z" opacity=".7" /><path d="M8 8.5l1.5 2-1.5 2-1.5-2z" fill="#0e3a40" /></>,
+  };
+  return <svg className={`glyph ${k}`} viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden>{paths[k] ?? paths.roulette}</svg>;
+}
 /** A region's capture rule: champions native to it, levels where the road crosses it. */
 export interface RegionInfo { name: string; bonus: number; from?: number; to?: number; champs: string[] }
 
@@ -51,7 +72,7 @@ const SEEN_KEY = "villa:mapSeen";
 const WALK_MS = 3200;
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
 
-export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eggRewards, onEgg, events = [], regions = {} }: {
+export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eggRewards, onEgg, spots = [], regions = {} }: {
   players: MapPlayer[];
   dex: number;
   milestones: { n: number; label: string; done: boolean }[];
@@ -61,7 +82,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
   eggRewards?: { xp: number; buildAt: number; modeAt: number };
   /** Claims a secret's reward for the current player. */
   onEgg?: (id: string) => Promise<unknown>;
-  events?: readonly MapEventInfo[];
+  spots?: readonly MapSpotInfo[];
   regions?: Record<string, RegionInfo>;
 }) {
   // Day or night: follows the theme, unless the player picks one on the map.
@@ -81,7 +102,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [open, setOpen] = useState<string>();
-  const [info, setInfo] = useState<{ kind: "event" | "region"; id: string }>();
+  const [info, setInfo] = useState<{ kind: "spot" | "region"; id: string }>();
   const [egg, setEgg] = useState<{ id: string; reward?: string }>();
   const [localFound, setLocalFound] = useState<string[]>([]);
   useEffect(() => { try { setLocalFound(JSON.parse(localStorage.getItem(EGG_KEY) || "[]")); } catch { /* private mode */ } }, []);
@@ -94,6 +115,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
     if (!id) return;
     setOpen(undefined);
     setInfo(undefined);
+    if (id.startsWith("spot:")) { setEgg(undefined); setInfo({ kind: "spot", id: id.slice(5) }); return; }
     if (found.includes(id)) { setEgg({ id, reward: "Déjà trouvé." }); return; }
     const n = found.length + 1;
     let reward: string;
@@ -145,10 +167,10 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
       L.push({ key: s.name, x: at.x, y: at.y, up: 0, text: s.name, kind: "place" });
     }
     for (const r of REGIONS) L.push({ key: r.id, x: r.label?.[0] ?? r.x, y: r.label?.[1] ?? r.y, up: 60, text: r.name, kind: "region" });
-    for (const ev of events) {
-      const r = routeAt(xpToT(xpForLevel(ev.level)));
-      L.push({ key: `ev:${ev.id}`, x: r.x, y: r.y, up: 0, text: ev.name, sub: `Événement, niveau ${ev.level}`, kind: "event" });
-    }
+    spots.forEach((sp, i) => {
+      const p = spotXY(sp.level, i);
+      L.push({ key: `ev:${sp.id}`, x: p.x, y: p.y, up: sp.kind === "champion" ? 76 : 22, text: sp.kind === "champion" ? sp.champ ?? sp.name : sp.modeLabel ?? sp.name, sub: sp.name, kind: "event" });
+    });
     for (let l = 2; l <= SUMMIT; l++) {
       const r = routeAt(xpToT(xpForLevel(l)));
       L.push({ key: `lv${l}`, x: r.x, y: r.y, up: 0, text: String(l), kind: "level" });
@@ -157,7 +179,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
       L.push({ key: `b${i}`, x: BEACONS[i][0], y: BEACONS[i][1], up: 30, text: `Phare des ${m.n}`, sub: m.label, kind: "beacon", lit: m.done });
     });
     return L;
-  }, [milestones, events]);
+  }, [milestones, spots]);
 
   useEffect(() => {
     let raf = 0, alive = true, visible = true;
@@ -263,6 +285,12 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
 
   useEffect(() => { sceneRef.current?.setNight(night); }, [night, ready]);
   useEffect(() => { sceneRef.current?.setBeacons(milestones.map((m) => m.done)); }, [milestones, ready]);
+  const spotKey = spots.map((s) => `${s.id}:${s.champ ?? s.mode}`).join("|");
+  useEffect(() => {
+    if (!ready) return;
+    sceneRef.current?.setSpots(spots.map((s, i) => ({ id: s.id, ...spotXY(s.level, i), kind: s.kind, mode: s.mode, champ: s.champ })));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [spotKey, ready]);
 
   const openP = placed.find((o) => o.p.puuid === open)?.p;
   const leader = [...players].sort((a, b) => b.xp - a.xp)[0];
@@ -294,10 +322,11 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
                     const id = l.kind === "event" ? l.key.slice(3) : l.key;
                     setOpen(undefined);
                     setEgg(undefined);
-                    setInfo(info?.id === id ? undefined : { kind: l.kind as "event" | "region", id });
+                    setInfo(info?.id === id ? undefined : { kind: l.kind === "event" ? "spot" : "region", id });
                   }}
                 >
-                  {l.kind === "event" && <i className="flag" />}<b>{l.text}</b>{l.sub && <small>{l.sub}</small>}
+                  {l.kind === "event" && (() => { const sp = spots.find((x) => `ev:${x.id}` === l.key); return sp ? <SpotGlyph s={sp} /> : null; })()}
+                  <b>{l.text}</b>{l.sub && <small>{l.sub}</small>}
                 </button>
               ) : (
                 <span className="tag"><b>{l.text}</b>{l.sub && <small>{l.sub}</small>}</span>
@@ -373,25 +402,24 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
             {openP.bestChamp && <> Meilleur champion : <b>{openP.bestChamp.name}</b> (niveau {openP.bestChamp.level}).</>}
           </p>
           {openP.region && regions[openP.region] && <p className="reward">En {regions[openP.region].name} : chances de capture ×{regions[openP.region].bonus} sur ses champions.</p>}
-          {openP.events?.map((e) => (
-            <p key={e.id} className="ev"><b>{e.name}</b> ({e.left} game{e.left > 1 ? "s" : ""}) : {e.text}</p>
-          ))}
+          {(() => {
+            const next = spots.find((sp) => sp.level > openP.level && !openP.seen?.includes(sp.id));
+            return next ? <p className="ev">Prochain lieu : <b>{next.kind === "champion" ? `${next.champ} (${next.name})` : next.name}</b> au niveau {next.level}.</p> : null;
+          })()}
         </div>
       )}
-      {info?.kind === "event" && (() => {
-        const ev = events.find((x) => x.id === info.id);
-        if (!ev) return null;
-        const on = players.filter((p) => p.events?.some((e) => e.id === ev.id));
-        const past = players.filter((p) => p.level >= ev.level && !on.includes(p));
+      {info?.kind === "spot" && (() => {
+        const sp = spots.find((x) => x.id === info.id);
+        if (!sp) return null;
+        const past = players.filter((p) => p.seen?.includes(sp.id) || p.level >= sp.level);
         return (
-          <div className="vmap-card event">
+          <div className={`vmap-card event ${sp.kind === "champion" ? "champion" : sp.mode}`}>
             <div className="row spread">
-              <b>{ev.name}</b>
+              <b><SpotGlyph s={sp} /> {sp.kind === "champion" ? sp.champ : sp.name}</b>
               <button className="btn ghost small" onClick={() => setInfo(undefined)}>Fermer</button>
             </div>
-            <p className="muted">Se déclenche quand tu atteins le niveau {ev.level}, pour tes {ev.games} games suivantes.</p>
-            <p className="reward">{ev.text}</p>
-            {on.length > 0 && <p className="ev">En cours pour {on.map((p) => p.name).join(", ")}.</p>}
+            <p className="muted">{sp.kind === "champion" ? `${sp.name}, ` : `${sp.modeLabel}, `}niveau {sp.level}. Se déclenche une fois pour chaque joueur qui l'atteint.</p>
+            <p className="reward">{sp.text}</p>
             {past.length > 0 && <p className="muted">Déjà passé : {past.map((p) => p.name).join(", ")}.</p>}
           </div>
         );

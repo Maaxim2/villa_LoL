@@ -1,6 +1,6 @@
 import type { KillEvent } from "./riot";
-import { champRegion, REGION_NAMES, regionAtLevel, type RegionId } from "./regions";
-import type { Card, Collection, MatchSummary, PartSummary, Player, State } from "./types";
+import { championsOf, champRegion, REGION_NAMES, regionAtLevel, type RegionId } from "./regions";
+import type { ActivityKey, Card, Collection, MatchSummary, PartSummary, Player, State } from "./types";
 
 /* ------------------------------------------------------------------ */
 /* Rules                                                               */
@@ -20,19 +20,31 @@ export const STREAKS = [
 export const MAX_ODDS = 0.9;
 
 /**
- * Map events: reaching these levels on the road triggers an event that changes the player's
- * next games. The effect applies from the next game on, never the game that triggered it.
+ * Places on the map road. Reaching a place's level triggers it once per player:
+ * - "champion": you meet a champion of the region; your next game, whatever you play,
+ *   you must build that champion's most played build (bonus XP if respected);
+ * - "mode": the next game is played in that mode, for the whole villa.
  */
-export const MAP_EVENTS = [
-  { id: "maree", level: 3, region: "bilgewater", name: "Prime de Bilgewater", games: 2, text: "Tes assists capturent aussi bien que tes kills (8 %)." },
-  { id: "lanternes", level: 5, region: "ionia", name: "Fête des lanternes", games: 2, text: "Chaque capture débloque un stuff de plus sur la carte." },
-  { id: "banniere", level: 7, region: "demacia", name: "Bannière de Demacia", games: 2, text: "En cas de victoire, chaque joueur de la villa dans la partie gagne +80 XP." },
-  { id: "sang", level: 9, region: "noxus", name: "Sang noxien", games: 2, text: "Tes séries de kills comptent double pour le multiplicateur de capture." },
-  { id: "surcharge", level: 11, region: "piltover", name: "Surcharge hextech", games: 2, text: "Toutes tes chances de capture sont multipliées par 1,5." },
-  { id: "aspects", level: 13, region: "targon", name: "Bénédiction des Aspects", games: 3, text: "Ton premier kill de chaque partie capture à coup sûr." },
-] as const satisfies readonly { id: string; level: number; region: RegionId; name: string; games: number; text: string }[];
-export type MapEventId = (typeof MAP_EVENTS)[number]["id"];
-export const BANNER_XP = 80;
+export const MAP_SPOTS = [
+  { id: "taverne", level: 2, region: "bilgewater", kind: "mode", mode: "contracts", name: "Taverne des contrebandiers" },
+  { id: "quais", level: 3, region: "bilgewater", kind: "champion", name: "Rencontre sur les quais" },
+  { id: "temple", level: 5, region: "ionia", kind: "mode", mode: "theme", name: "Temple des lanternes" },
+  { id: "remparts", level: 7, region: "demacia", kind: "champion", name: "Rencontre aux remparts" },
+  { id: "arene", level: 9, region: "noxus", kind: "mode", mode: "draft", name: "Arène noxienne" },
+  { id: "atelier", level: 11, region: "piltover", kind: "champion", name: "Rencontre à l'atelier" },
+  { id: "sanctuaire", level: 13, region: "targon", kind: "mode", mode: "roulette", name: "Sanctuaire des Aspects" },
+] as const satisfies readonly { id: string; level: number; region: RegionId; kind: "mode" | "champion"; mode?: ActivityKey; name: string }[];
+export type MapSpot = (typeof MAP_SPOTS)[number];
+/** XP for building the met champion's build in the next game. */
+export const ENCOUNTER_XP = 150;
+
+/** The champion met at a "champion" place: drawn among the region's champions, fixed for the weekend. */
+export function spotChampion(state: Pick<State, "config">, spot: Pick<MapSpot, "id" | "region">) {
+  const list = championsOf(spot.region);
+  let h = 2166136261;
+  for (const ch of `${state.config.startTime ?? 0}:${spot.id}`) h = Math.imul(h ^ ch.charCodeAt(0), 16777619);
+  return list[(h >>> 0) % list.length];
+}
 
 export const XP = { game: 100, win: 50, kill: 10, assist: 4, capture: 40, build: 120, mvp: 60, goal: 60 };
 
@@ -111,10 +123,10 @@ export function addXp(pl: Player, n: number) {
   for (let l = before + 1; l <= after; l++) {
     c.tokens.build++;
     if (l % IMPOSE_EVERY === 0) c.tokens.impose++;
-    for (const ev of MAP_EVENTS) {
-      if (ev.level !== l || c.eventsSeen?.includes(ev.id)) continue;
-      (c.eventsSeen ??= []).push(ev.id);
-      (c.events ??= []).push({ id: ev.id, left: ev.games });
+    for (const sp of MAP_SPOTS) {
+      if (sp.level !== l || c.eventsSeen?.includes(sp.id)) continue;
+      (c.eventsSeen ??= []).push(sp.id);
+      (c.pendingSpots ??= []).push(sp.id);
     }
   }
   return after - before;
@@ -183,32 +195,27 @@ export interface Involvement {
   streak?: number;
 }
 
-/** What changes a player's capture odds: where they stand on the map and their running events. */
+/** What changes a player's capture odds: the region where they stand on the map. */
 export interface CaptureMods {
   region?: RegionId;
-  events?: string[];
 }
 
 /** The capture modifiers of a player right now. */
 export function captureMods(pl: Player): CaptureMods {
-  const c = pl.collection;
-  return { region: regionAtLevel(levelOf(c?.xp ?? 0).level), events: (c?.events ?? []).filter((e) => e.left > 0).map((e) => e.id) };
+  return { region: regionAtLevel(levelOf(pl.collection?.xp ?? 0).level) };
 }
 
-export function streakOf(streak = 0, mods: CaptureMods = {}) {
-  const n = mods.events?.includes("sang") ? streak * 2 : streak;
+export function streakOf(streak = 0) {
   let best: (typeof STREAKS)[number] | undefined;
-  for (const s of STREAKS) if (n >= s.at) best = s;
+  for (const s of STREAKS) if (streak >= s.at) best = s;
   return best;
 }
 
 /** Odds of capturing on this kill or assist, before the pity rule. */
 export function captureOdds(x: Pick<Involvement, "kind" | "victim" | "streak">, mods: CaptureMods = {}) {
-  const ev = mods.events ?? [];
-  let p = x.kind === "kill" || ev.includes("maree") ? CAPTURE.kill : CAPTURE.assist;
+  let p = CAPTURE[x.kind];
   if (mods.region && champRegion(x.victim) === mods.region) p *= REGION_BONUS;
-  if (x.kind === "kill") p *= streakOf(x.streak, mods)?.mult ?? 1;
-  if (ev.includes("surcharge")) p *= 1.5;
+  if (x.kind === "kill") p *= streakOf(x.streak)?.mult ?? 1;
   return Math.min(MAX_ODDS, p);
 }
 
@@ -220,7 +227,6 @@ export function rollCaptures(inv: Involvement[], pity: number, rnd = Math.random
     let captured: boolean;
     if (done) captured = done.captured;
     else if (x.kind === "kill" && pity + 1 >= CAPTURE.pity) captured = true;
-    else if (x.kind === "kill" && x.n === 1 && mods.events?.includes("aspects")) captured = true;
     else captured = rnd() < captureOdds(x, mods);
     if (captured) pity = 0;
     else if (x.kind === "kill") pity++;
@@ -305,15 +311,13 @@ export function applyCollection(
 ) {
   if (!state.collectionOn) return;
   const byPuuid = new Map(state.players.map((p) => [p.puuid, p]));
-  // Map events running for this game, taken before the game's XP can trigger new ones.
+  // Where each player stood when the game was played.
   const modsOf = new Map(tracked.map((p) => [p.puuid, byPuuid.get(p.puuid) ? captureMods(byPuuid.get(p.puuid)!) : {}]));
-  const banners: string[] = [];
   for (const p of tracked) {
     const pl = byPuuid.get(p.puuid);
     if (!pl || !counts(p.puuid)) continue;
     const c = collectionOf(pl);
     const mods = modsOf.get(p.puuid) ?? {};
-    const seenBefore = c.eventsSeen?.length ?? 0;
     let xp = XP.game + (p.win ? XP.win : 0) + p.kills * XP.kill + p.assists * XP.assist;
 
     // Build of the card respected at the end of the game.
@@ -338,15 +342,11 @@ export function applyCollection(
       const inv = involvements(input.kills, p.puuid, m);
       const { rolls, pity } = rollCaptures(inv, c.pity, rnd, input.presets?.[p.puuid], mods);
       c.pity = pity;
-      const best = streakOf(Math.max(0, ...inv.map((x) => x.streak ?? 0)), mods);
+      const best = streakOf(Math.max(0, ...inv.map((x) => x.streak ?? 0)));
       if (best) notes.push(`🔥 ${pl.gameName} : ${best.label} (captures ×${String(best.mult).replace(".", ",")})`);
       for (const r of rolls.filter((x) => x.captured)) {
         const what = addCapture(pl, r.victim, m.start);
         xp += XP.capture;
-        if (mods.events?.includes("lanternes") && (what === "new" || what === "upgrade")) {
-          const card = cardOf(pl, r.victim)!;
-          card.pendingBuilds = (card.pendingBuilds ?? 0) + 1;
-        }
         if (mods.region && champRegion(r.victim) === mods.region) notes.push(`🗺️ Capture en terre natale (${REGION_NAMES[mods.region]}) : chances ×${REGION_BONUS}`);
         notes.push(
           what === "gift" ? `🎴 ${pl.gameName} capture ${r.victim} (carte à offrir)`
@@ -378,31 +378,8 @@ export function applyCollection(
       if (after > before) notes.push(`🌟 ${played.champ} passe niveau ${after} pour ${pl.gameName}`);
     }
 
-    if (p.win && mods.events?.includes("banniere")) banners.push(pl.gameName);
-
-    // Running map events: one game less.
-    if (c.events?.length) {
-      for (const e of c.events) if (mods.events?.includes(e.id)) e.left--;
-      c.events = c.events.filter((e) => e.left > 0);
-      if (!c.events.length) c.events = undefined;
-    }
-
     const up = addXp(pl, xp);
     if (up) notes.push(`⬆️ ${pl.gameName} passe niveau ${levelOf(c.xp).level}`);
-    for (const id of c.eventsSeen?.slice(seenBefore) ?? []) {
-      const ev = MAP_EVENTS.find((x) => x.id === id)!;
-      notes.push(`📯 Événement sur la carte pour ${pl.gameName} : ${ev.name} (${ev.games} prochaines games). ${ev.text}`);
-    }
-  }
-
-  // Banner of Demacia: a win gives XP to every villa player of the game.
-  if (banners.length) {
-    for (const p of tracked) {
-      const pl = byPuuid.get(p.puuid);
-      if (!pl || !counts(p.puuid)) continue;
-      addXp(pl, BANNER_XP * banners.length);
-    }
-    notes.push(`🚩 Bannière de Demacia (${banners.join(", ")}) : +${BANNER_XP * banners.length} XP pour chaque joueur de la villa dans la partie`);
   }
 
   // Impositions played in this game.
@@ -415,8 +392,13 @@ export function applyCollection(
         x.role ? p.position === x.role : true,
         x.build ? buildRespected(x.build, p.items ?? [], m.duration, p.keystone) : true,
       ];
-      const who = byPuuid.get(x.target)?.gameName ?? "?";
-      notes.push(`📜 ${who} ${checks.every(Boolean) ? "a respecté" : "n'a pas respecté"} ce qu'on lui a imposé`);
+      const pl = byPuuid.get(x.target);
+      const who = pl?.gameName ?? "?";
+      const ok = checks.every(Boolean);
+      if (x.reason === "map") {
+        notes.push(`📜 ${who} ${ok ? "a respecté" : "n'a pas respecté"} le stuff de ${x.from ?? "la rencontre"}${ok && pl ? ` (+${ENCOUNTER_XP} XP)` : ""}`);
+        if (ok && pl) addXp(pl, ENCOUNTER_XP);
+      } else notes.push(`📜 ${who} ${ok ? "a respecté" : "n'a pas respecté"} ce qu'on lui a imposé`);
       return false;
     });
     if (!state.imposed.length) state.imposed = undefined;

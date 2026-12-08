@@ -1,5 +1,5 @@
 import { bingoDef, contractDef, ROLES, THEMES } from "./challenges";
-import { CAPTURE, cardOf, captureMods, captureOdds, gameCounts, goalResults, isPoolPlayer, MAP_EVENTS, REGION_BONUS, streakOf, type Involvement } from "./collection";
+import { CAPTURE, cardOf, captureMods, captureOdds, gameCounts, goalResults, isPoolPlayer, REGION_BONUS, streakOf, type Involvement } from "./collection";
 import { REGION_NAMES } from "./regions";
 import type { CardBuild, MatchSummary, PartSummary, Player, State } from "./types";
 
@@ -174,10 +174,10 @@ export function liveView(state: State, pl: Player, data: LiveData): LiveView | u
   if (theme) quests.push({ kind: "theme", label: `Thème : ${theme.label}`, status: "synchro", detail: loan ? `Champion prêté : ${loan}` : undefined });
   for (const x of state.imposed ?? []) {
     if (x.target !== pl.puuid) continue;
-    const by = state.players.find((q) => q.puuid === x.by)?.gameName ?? "?";
+    const by = x.from ?? state.players.find((q) => q.puuid === x.by)?.gameName ?? "?";
     const what = [x.champ, x.role && (ROLES[x.role] ?? x.role)].filter(Boolean).join(" ");
     const ok = (!x.champ || p.champion.toLowerCase() === x.champ.toLowerCase()) && (!x.role || p.position === x.role);
-    quests.push({ kind: "impose", label: `${what} (imposé par ${by})`, status: x.build ? "synchro" : ok ? "done" : "open", detail: x.build ? "Stuff imposé : vérifié à la Synchro" : undefined });
+    quests.push({ kind: "impose", label: x.reason === "map" ? `Stuff de ${x.from ?? "la rencontre"} (carte)` : `${what} (imposé par ${by})`, status: x.build ? "synchro" : ok ? "done" : "open", detail: x.build ? "Stuff imposé : vérifié à la Synchro" : undefined });
   }
   for (const cell of pl.bingo) {
     if (cell.doneMatch) continue;
@@ -195,18 +195,14 @@ export function liveView(state: State, pl: Player, data: LiveData): LiveView | u
     const mods = captureMods(pl);
     // Current kill streak: the next kill extends it.
     const streak = liveStreak(data);
-    const st = streakOf(streak, mods);
+    const st = streakOf(streak);
     const bonus: string[] = [];
     if (mods.region) bonus.push(`Champions de ${REGION_NAMES[mods.region]} : chances ×${REGION_BONUS}`);
     if (st) bonus.push(`${st.label} (${streak} kills) : kills ×${String(st.mult).replace(".", ",")}`);
-    for (const id of mods.events ?? []) {
-      const ev = MAP_EVENTS.find((x) => x.id === id);
-      if (ev) bonus.push(`${ev.name} : ${ev.text}`);
-    }
     collection = {
       counts: gameCounts(state, pl, p.champion, Date.now()),
-      kill: captureOdds({ kind: "kill", victim: "", streak: streak + 1 }, { ...mods, region: undefined }),
-      assist: captureOdds({ kind: "assist", victim: "" }, { ...mods, region: undefined }),
+      kill: captureOdds({ kind: "kill", victim: "", streak: streak + 1 }),
+      assist: captureOdds({ kind: "assist", victim: "" }),
       bonus,
       pityLeft: Math.max(1, CAPTURE.pity - (pl.collection?.pity ?? 0)),
       card: card && { tier: card.tier, builds: card.builds },

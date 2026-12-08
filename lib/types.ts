@@ -124,10 +124,10 @@ export interface Collection {
   gifts?: string[];
   /** Secrets found on the villa map. */
   eggs?: string[];
-  /** Map events running for the next games (`left` games to go). */
-  events?: { id: string; left: number }[];
-  /** Map events already triggered (each once). */
+  /** Map places already reached (each triggers once). */
   eventsSeen?: string[];
+  /** Map places reached whose effect is still to set up (at the next Synchro or action). */
+  pendingSpots?: string[];
 }
 
 /** Champion and/or role and/or build imposed on a player for their next game. */
@@ -138,7 +138,9 @@ export interface Imposition {
   champ?: string;
   role?: string;
   build?: CardBuild;
-  reason: "mvp" | "token";
+  reason: "mvp" | "token" | "map";
+  /** For "map": who it comes from, shown instead of a player (e.g. "Ahri, rencontrée sur les quais"). */
+  from?: string;
   at: number;
 }
 

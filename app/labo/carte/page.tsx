@@ -3,7 +3,8 @@
 import { useEffect, useState } from "react";
 import { VillaMap, type MapPlayer } from "../../map/VillaMap";
 import { useTheme } from "../../theme";
-import { MAP_EVENTS, REGION_BONUS } from "@/lib/collection";
+import { REGION_BONUS } from "@/lib/collection";
+import { mapSpotsView } from "@/lib/spots";
 import { championsOf, REGION_NAMES, ROAD, type RegionId } from "@/lib/regions";
 
 const REGIONS = Object.fromEntries((Object.keys(REGION_NAMES) as RegionId[]).map((id) => {
@@ -12,7 +13,7 @@ const REGIONS = Object.fromEntries((Object.keys(REGION_NAMES) as RegionId[]).map
 }));
 
 const DEMO: MapPlayer[] = [
-  { puuid: "a", name: "Maaxim", xp: 2900, level: 6, cards: 9, mvps: 3, me: true, bestChamp: { id: "Jinx", name: "Jinx", level: 4 }, region: "demacia", events: [{ id: "lanternes", name: "Fête des lanternes", text: MAP_EVENTS[1].text, left: 1 }] },
+  { puuid: "a", name: "Maaxim", xp: 2900, level: 6, cards: 9, mvps: 3, me: true, bestChamp: { id: "Jinx", name: "Jinx", level: 4 }, region: "demacia", seen: ["taverne", "quais", "temple"] },
   { puuid: "b", name: "Kévin", xp: 4100, level: 7, cards: 11, mvps: 4 },
   { puuid: "c", name: "Lulu Enjoyer", xp: 1500, level: 4, cards: 6, mvps: 1 },
   { puuid: "d", name: "TopDiff", xp: 700, level: 2, cards: 4, mvps: 0 },
@@ -33,7 +34,7 @@ export default function MapLab() {
         dex={23}
         milestones={[{ n: 15, label: "Un champion au hasard pour chacun", done: true }, { n: 30, label: "Un jeton « Choix du mode » pour chacun", done: false }, { n: 50, label: "Trophée de la villa", done: false }]}
         night={night ?? theme === "dark"}
-        events={MAP_EVENTS}
+        spots={mapSpotsView({ config: { startTime: 1 } as never })}
         regions={REGIONS}
       />
     </main>
