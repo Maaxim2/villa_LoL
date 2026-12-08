@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { EGG_IDS, EGG_REWARDS, findEgg } from "../lib/eggs";
 import type { Player } from "../lib/types";
 
-const player = (): Player => ({ puuid: "p", gameName: "A", tagLine: "EUW", bingo: [] });
+const player = (): Player => ({ puuid: "p", gameName: "A", tagLine: "EUW" });
 
 describe("map secrets", () => {
   it("gives XP once per secret", () => {

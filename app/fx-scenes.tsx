@@ -310,7 +310,7 @@ export function Coronation({ name, champ, kda, ddVersion, run }: { name: string;
 /* 4. Trophy ceremony                                                   */
 /* ------------------------------------------------------------------ */
 
-export type Trophy = { label: string; winner: string; champ: string; votes: string };
+export type Trophy = { label: string; winner: string; champ: string; fact: string };
 
 export function Ceremony({ trophies, names, onClose }: { trophies: Trophy[]; names: string[]; onClose: () => void }) {
   const { ref, fx } = useFx();
@@ -407,7 +407,7 @@ export function Ceremony({ trophies, names, onClose }: { trophies: Trophy[]; nam
             </div>
           )}
         </div>
-        <div className={`cere-votes ${phase === "reveal" ? "in" : ""}`}>{T.votes}</div>
+        <div className={`cere-votes ${phase === "reveal" ? "in" : ""}`}>{T.fact}</div>
         <div className="cere-actions">
           {phase === "intro" && <button className="btn" onClick={start}>Révéler</button>}
           {phase === "reveal" && <button className="btn" onClick={next}>{i < trophies.length - 1 ? "Trophée suivant" : "Recommencer"}</button>}

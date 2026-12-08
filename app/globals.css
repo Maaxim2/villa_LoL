@@ -171,7 +171,11 @@ input.field:focus, select.field:focus { outline: none; border-color: var(--cyan)
 .champ-img { width: 40px; height: 40px; clip-path: var(--hex); object-fit: cover; background: var(--deep); flex: none; }
 .win { color: var(--win); } .lose { color: var(--lose); }
 .kda { font-variant-numeric: tabular-nums; font-weight: 700; }
-.feed-note { font-size: 15px; margin: 4px 0; }
+.feed-note { font-size: 15px; margin: 5px 0; display: flex; gap: 8px; align-items: flex-start; }
+.feed-note .note-ico { flex: none; margin-top: 2px; color: var(--muted); }
+.feed-note.n-capture .note-ico, .feed-note.n-rank .note-ico, .feed-note.n-penta .note-ico, .feed-note.n-villa .note-ico { color: var(--gold-hi); }
+.feed-note.n-streak .note-ico, .feed-note.n-multikill .note-ico, .feed-note.n-ban .note-ico { color: var(--chem, #c46ad8); }
+.feed-note.n-map .note-ico, .feed-note.n-impose .note-ico, .feed-note.n-build .note-ico { color: var(--cyan); }
 .boulet { position: relative; border-color: rgba(125, 255, 106, 0.45); }
 .gage { margin-top: 8px; padding: 10px 12px; border-radius: 12px; background: linear-gradient(180deg, rgba(125, 255, 106, 0.14), rgba(125, 255, 106, 0.04)); border: 1px solid rgba(125, 255, 106, 0.35); position: relative; overflow: hidden; }
 .gage::before { content: ""; position: absolute; top: 0; left: 12%; width: 8px; height: 18px; border-radius: 0 0 8px 8px; background: var(--chem); opacity: 0.7; animation: drip 3s ease-in infinite; }
@@ -692,7 +696,7 @@ body { background: var(--bg); }
 .bday { overflow: hidden; }
 .bday-row { display: flex; align-items: center; gap: 16px; cursor: pointer; position: relative; z-index: 1; }
 .bday-row b { font-family: var(--f-title); color: var(--gold-hi); letter-spacing: 0.08em; text-transform: uppercase; font-size: 16px; text-shadow: 0 0 14px rgb(var(--gold-rgb, 215 180 106) / 0.6); }
-.bday-cake { position: relative; font-size: 38px; line-height: 1; filter: drop-shadow(0 0 10px rgb(var(--gold-rgb, 215 180 106) / 0.7)); animation: cakefloat 3s ease-in-out infinite; }
+.bday-cake { position: relative; display: grid; place-items: center; color: var(--gold-hi); font-size: 38px; line-height: 1; filter: drop-shadow(0 0 10px rgb(var(--gold-rgb, 215 180 106) / 0.7)); animation: cakefloat 3s ease-in-out infinite; }
 @keyframes cakefloat { 50% { transform: translateY(-4px) rotate(-4deg); } }
 .confetti { position: absolute; inset: 0; pointer-events: none; }
 .confetti i {
@@ -744,7 +748,8 @@ body { background: var(--bg); }
 .trophy { border: 1px solid var(--line); border-radius: 10px; background: rgb(var(--ink-rgb, 6 18 32) / 0.4); }
 .trophy-head { display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 12px; background: none; border: 0; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .trophy-head:hover { color: var(--gold-hi); }
-.trophy-ico { font-size: 20px; flex: none; }
+.trophy-ico { flex: none; display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--muted); background: rgb(0 0 0 / 0.2); }
+.trophy.won .trophy-ico { color: var(--gold-hi); }
 .trophy-label { display: grid; gap: 2px; flex: 1; min-width: 0; }
 .trophy-label .muted { font-size: 13px; }
 .trophy-body { padding: 0 12px 12px; }
@@ -864,6 +869,29 @@ html[data-theme="dark"] .card-tile:hover, html[data-theme="dark"] .card-tile:foc
 .shards .chip { font-size: 11px; }
 @media (max-width: 420px) { .runes-detail { grid-template-columns: 1fr; } }
 
+/* Villa Elo ranks: one colour per rank (map road, ranking, emblems). */
+.rk-iron { --rk: #9a9089; } .rk-bronze { --rk: #c08a5f; } .rk-silver { --rk: #c6cfd4; } .rk-gold { --rk: #e4c56e; }
+.rk-platinum { --rk: #7fd0c4; } .rk-emerald { --rk: #5fcf8c; } .rk-diamond { --rk: #93b3f2; } .rk-master { --rk: #c58be8; }
+.rk-grandmaster { --rk: #ec7a7a; } .rk-challenger { --rk: #f3e3a2; }
+
+/* ---------- Villa Elo ---------- */
+.rank-line { display: inline-flex; align-items: center; gap: 6px; color: var(--rk, var(--text)); font-family: var(--f-title); font-weight: 700; font-size: 13px; letter-spacing: 0.04em; }
+.pod .rank-line { margin: 2px 0 4px; }
+.pod .score small { font-size: 0.42em; color: var(--muted); font-weight: 600; letter-spacing: 0.06em; }
+.lvl.rank-line { font-size: 15px; flex-wrap: wrap; }
+.rank-line .nw { white-space: nowrap; }
+.lvl.rank-line b { margin-left: 0; }
+.rank-emblem { flex: none; }
+.elo-gains { display: grid; gap: 6px; margin: 10px 0 14px; }
+.elo-gain { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: center; font-size: 14px; }
+.elo-gain .ico { color: var(--muted); }
+.elo-gain b { font-family: var(--f-title); color: var(--gold-hi); font-variant-numeric: tabular-nums; }
+.elo-ranks { display: grid; gap: 2px; border-top: 1px solid var(--line); padding-top: 10px; }
+.elo-rank { display: grid; grid-template-columns: 26px 92px 1fr auto; gap: 8px; align-items: center; padding: 3px 4px; border-radius: 6px; font-size: 13.5px; opacity: 0.55; }
+.elo-rank.here { opacity: 1; background: rgb(0 0 0 / 0.18); }
+.elo-rank .nm { color: var(--rk); font-family: var(--f-title); font-weight: 700; font-size: 12.5px; letter-spacing: 0.04em; }
+.elo-rank .who { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.elo-rank .at { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 12px; }
 /* ---------- games history (timeline + detail) ---------- */
 .gh-summary { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin-bottom: 18px; }
 .gh-summary span { display: grid; justify-items: center; padding: 10px 4px; border-radius: 10px; background: var(--glass); border: 1px solid var(--line); }
@@ -950,7 +978,8 @@ html[data-theme="dark"] .card-tile:hover, html[data-theme="dark"] .card-tile:foc
 .gd-mate .champ-img { width: 26px; height: 26px; }
 .gd-mate.ours { color: var(--text); font-weight: 700; }
 .gd-mate .kda { font-size: 12px; }
-.gd-notes { margin: 0; padding-left: 18px; display: grid; gap: 4px; font-size: 14px; }
+.gd-notes { margin: 0; padding-left: 0; list-style: none; display: grid; gap: 2px; font-size: 14px; }
+.gd-notes .feed-note { font-size: 14px; margin: 2px 0; }
 @media (max-width: 420px) { .gd-teams { grid-template-columns: 1fr; } .gh-summary b { font-size: 18px; } }
 @media (prefers-reduced-motion: reduce) { .gh-card { transition: none; } .gh-card:hover { transform: none; } }
 .gh-mvp { margin-left: 6px; font-size: 10px; letter-spacing: .08em; color: var(--gold-hi); border: 1px solid var(--gold); border-radius: 999px; padding: 0 5px; vertical-align: 2px; }

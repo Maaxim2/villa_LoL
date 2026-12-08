@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ACTIVITIES, CONTRACTS, REROLL_MAX, THEMES, TROPHIES, drawDraft, newBingo, pick, poolContracts, rouletteDraw } from "@/lib/challenges";
+import { ACTIVITIES, CONTRACTS, REROLL_MAX, THEMES, drawDraft, pick, poolContracts, rouletteDraw } from "@/lib/challenges";
 import { getChampions, ddArgs } from "@/lib/ddragon";
 import { getBuilds } from "@/lib/builds";
 import { cardOf, collectionOf, isPoolPlayer, newCard, themeLoans } from "@/lib/collection";
@@ -8,13 +8,13 @@ import { findEgg } from "@/lib/eggs";
 import { getAccount, RiotError } from "@/lib/riot";
 import { loadState, publicView, riotKey, saveState } from "@/lib/state";
 import { syncAll } from "@/lib/sync";
-import { BET_CATS, drawActivity, drawContract, drawRoulette, setTheme, startActivity } from "@/lib/activities";
-import type { ActivityKey, BetCategory, Player, Regional, State, TrophyKey } from "@/lib/types";
+import { drawActivity, drawContract, drawRoulette, setTheme, startActivity } from "@/lib/activities";
+import type { ActivityKey, Player, Regional, State } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const ADMIN = new Set(["startCollection", "setKey", "addPlayer", "removePlayer", "addAccount", "removeAccount", "setSpecial", "setConfig", "newBingo", "resetTrophies", "cancelActivity"]);
+const ADMIN = new Set(["startCollection", "setKey", "addPlayer", "removePlayer", "addAccount", "removeAccount", "setSpecial", "setConfig", "cancelActivity"]);
 
 function fail(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
@@ -61,7 +61,6 @@ export async function POST(req: NextRequest) {
       case "setConfig": {
         if (body.regional) state.config.regional = body.regional as Regional;
         if (body.startTime) state.config.startTime = Number(body.startTime);
-        if (body.boss) state.config.boss = { ...state.config.boss, ...body.boss };
         break;
       }
       case "addPlayer": {
@@ -71,7 +70,7 @@ export async function POST(req: NextRequest) {
         if (!key) return fail("Ajoute d'abord la clé Riot");
         const acc = await getAccount(state.config.regional, gameName, tagLine, key);
         if (known(acc.puuid)) return fail("Ce compte est déjà inscrit");
-        state.players.push({ puuid: acc.puuid, gameName: acc.gameName, tagLine: acc.tagLine, bingo: newBingo() });
+        state.players.push({ puuid: acc.puuid, gameName: acc.gameName, tagLine: acc.tagLine });
         break;
       }
       case "addAccount": {
@@ -102,7 +101,6 @@ export async function POST(req: NextRequest) {
           const changed = pool.join() !== (owner.pool ?? []).join();
           owner.pool = pool.length ? pool : undefined;
           if (changed) {
-            owner.bingo = newBingo(Math.random, owner.pool);
             owner.roulette = undefined;
             owner.contract = undefined;
           }
@@ -117,14 +115,6 @@ export async function POST(req: NextRequest) {
       }
       case "removePlayer": {
         state.players = state.players.filter((p) => p.puuid !== body.puuid);
-        break;
-      }
-      case "resetTrophies": {
-        state.trophies = undefined;
-        break;
-      }
-      case "newBingo": {
-        for (const p of state.players) p.bingo = newBingo(Math.random, p.pool);
         break;
       }
       case "roulette": {
@@ -157,23 +147,6 @@ export async function POST(req: NextRequest) {
         await drawActivity(state);
         break;
       }
-      case "newBet": {
-        if (state.bet) return fail("Un pari est déjà en cours");
-        const category = BET_CATS.includes(body.category) ? body.category : pick(BET_CATS);
-        state.bet = { id: crypto.randomUUID(), category, createdAt: Date.now(), predictions: {} };
-        break;
-      }
-      case "predict": {
-        const p = needMe();
-        if (!state.bet) return fail("Aucun pari en cours");
-        if (!state.players.some((x) => x.puuid === body.target)) return fail("Joueur inconnu");
-        state.bet.predictions[p.puuid] = body.target;
-        break;
-      }
-      case "cancelBet": {
-        state.bet = undefined;
-        break;
-      }
       case "theme": {
         await setTheme(state, THEMES[body.key] ? body.key : pick(Object.keys(THEMES)), Date.now());
         break;
@@ -200,28 +173,6 @@ export async function POST(req: NextRequest) {
       }
       case "cancelDraft": {
         state.draft = undefined;
-        break;
-      }
-      case "kingImpose": {
-        const p = needMe();
-        if (!state.king || state.king.puuid !== p.puuid) return fail("Seul le roi de la dernière game peut imposer un champion");
-        const target = state.players.find((x) => x.puuid === body.target);
-        if (!target || target.puuid === p.puuid) return fail("Choisis un coéquipier");
-        const champ = await champion(body.champ);
-        if (target.pool?.length && !target.pool.includes(champ)) return fail(`${target.gameName} ne joue que ${target.pool.join(" ou ")}`);
-        state.king = { ...state.king, target: target.puuid, champ, at: Date.now() };
-        break;
-      }
-      case "cancelKing": {
-        state.king = undefined;
-        break;
-      }
-      case "trophyVote": {
-        const p = needMe();
-        const key = body.key as TrophyKey;
-        if (!TROPHIES[key]) return fail("Trophée inconnu");
-        if (!state.players.some((x) => x.puuid === body.target)) return fail("Joueur inconnu");
-        state.trophies = { ...state.trophies, [key]: { ...state.trophies?.[key], [p.puuid]: body.target } };
         break;
       }
       case "startCollection": {
@@ -290,7 +241,6 @@ export async function POST(req: NextRequest) {
         const mode = String(body.mode ?? "") as ActivityKey;
         if (!ACTIVITIES[mode]) return fail("Mode inconnu");
         if (mode === "draft" && state.draft) return fail("Une draft inversée est déjà en cours");
-        if (mode === "bet" && state.bet) return fail("Un pari est déjà en cours");
         const theme = mode === "theme" && THEMES[body.theme] ? String(body.theme) : undefined;
         const detail = await startActivity(state, mode, Date.now(), theme);
         c.tokens.mode--;

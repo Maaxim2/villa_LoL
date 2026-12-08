@@ -10,7 +10,7 @@ import { reduceMotion } from "../hextech";
 import { holoArt, loadImage } from "./core";
 import { loadCutout, type Cutout } from "./layers";
 
-export type StripRow = { id: string; name: string; points: number; champ: string; champName?: string };
+export type StripRow = { id: string; name: string; points: number; champ: string; champName?: string; /** Unit after the number ("Elo"). */ unit?: string };
 
 const cache = new Map<string, Promise<Cutout | undefined>>();
 const cutoutOf = (champ: string) => {
@@ -136,7 +136,7 @@ export function CinemaBoard({ rows: incoming }: { rows: StripRow[] }) {
             </div>
             <div className="cb-pts">
               {gain[r.id] ? <span className="cb-gain" key={sweep}>+{gain[r.id]}</span> : null}
-              <b>{shown[r.id] ?? r.points}</b><small>pts</small>
+              <b>{shown[r.id] ?? r.points}</b><small>{r.unit ?? "pts"}</small>
             </div>
           </div>
         );

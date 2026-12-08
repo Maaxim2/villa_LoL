@@ -382,7 +382,43 @@ const P: Record<string, React.ReactNode> = {
   scroll: <><path d="M6 3h11a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H7" /><path d="M6 3a2 2 0 0 0-2 2v2h4V5a2 2 0 0 0-2-2zM9 8h6M9 12h6M9 16h4" /></>,
   bolt: <><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></>,
   map: <><path d="M3 6l6-2 6 2 6-2v14l-6 2-6-2-6 2z" /><path d="M9 4v14M15 6v14" /></>,
+  // Game notes and trophies
+  penta: <><path d="M12 21V12M12 21l-5.5-7.5M12 21l5.5-7.5M12 21l-8.5-4.5M12 21l8.5-4.5" /><path d="M12 3l2.2 3.3L12 9.6 9.8 6.3z" /></>,
+  card: <><rect x="6" y="3" width="12" height="18" rx="1.5" /><path d="M12 8l3 4-3 4-3-4z" /><path d="M9 5.5h6" /></>,
+  hammer: <><path d="M13.5 3.5l7 7-3 3-7-7z" /><path d="M12.5 8.5L3.5 17.5l3 3 9-9" /></>,
+  target: <><circle cx="12" cy="12" r="8.5" /><circle cx="12" cy="12" r="4.5" /><path d="M12 2v4M12 18v4M2 12h4M18 12h4" /></>,
+  flame: <><path d="M12 21.5c-4 0-6.5-2.8-6.5-6.3 0-3.6 3-5.4 3.6-9.7 2.3 1.6 3.4 3.8 3.3 5.9 1-.7 1.7-1.9 2-3.3 1.9 1.9 2.1 4.4 2.1 6.6 0 3.9-2.5 6.8-4.5 6.8z" /><path d="M12 21.5c-1.6 0-2.6-1.2-2.6-2.7 0-1.6 1.5-2.6 2.6-4.3 1.1 1.7 2.6 2.7 2.6 4.3 0 1.5-1 2.7-2.6 2.7z" /></>,
+  climb: <><path d="M5 12l7-6 7 6" /><path d="M5 19l7-6 7 6" /></>,
+  crest: <><path d="M12 2.5l7.5 4v6c0 4.3-3.2 7.6-7.5 9-4.3-1.4-7.5-4.7-7.5-9v-6z" /><path d="M12 7l2.5 4-2.5 5-2.5-5z" /></>,
+  chest: <><path d="M3 10.5h18V20H3z" /><path d="M3 10.5c0-3.8 3.2-6.5 9-6.5s9 2.7 9 6.5" /><path d="M10.5 12h3v3.5h-3z" /></>,
+  ticket: <><path d="M3 7h18v3a2 2 0 0 0 0 4v3H3v-3a2 2 0 0 0 0-4z" /><path d="M14.5 8v1.5M14.5 11.25v1.5M14.5 14.5V16" /></>,
+  crown: <><path d="M3 8l4.5 4L12 5l4.5 7L21 8l-2 11H5z" /><path d="M5 15.5h14" /></>,
+  ban: <><circle cx="12" cy="12" r="8.5" /><path d="M6 6l12 12" /></>,
+  compass: <><circle cx="12" cy="12" r="9" /><path d="M15.5 8.5l-2 5-5 2 2-5z" /></>,
+  trophy: <><path d="M7 3.5h10v5.5a5 5 0 0 1-10 0z" /><path d="M7 5.5H4c0 3 1.5 4.8 3.2 5M17 5.5h3c0 3-1.5 4.8-3.2 5M12 14v3.5M8 20.5h8M9.5 17.5h5" /></>,
+  skull: <><path d="M12 3c-4.4 0-7.5 3-7.5 7 0 2.4 1.1 4.2 3 5.3V19h9v-3.7c1.9-1.1 3-2.9 3-5.3 0-4-3.1-7-7.5-7z" /><circle cx="9" cy="11" r="1.6" /><circle cx="15" cy="11" r="1.6" /><path d="M10 19v2M14 19v2" /></>,
+  heart: <><path d="M12 20.5s-8-4.6-8-10.4C4 7.3 6 5.5 8.3 5.5c1.6 0 2.9.9 3.7 2.2.8-1.3 2.1-2.2 3.7-2.2C18 5.5 20 7.3 20 10.1c0 5.8-8 10.4-8 10.4z" /></>,
+  anchor: <><circle cx="12" cy="5" r="2" /><path d="M12 7v14M8 11h8M4.5 14c.5 4 3.5 7 7.5 7s7-3 7.5-7" /></>,
+  cake: <><path d="M4 20.5h16M5 20.5v-6.5h14v6.5" /><path d="M5 16.5c1.2 1 2.3 1 3.5 0s2.3-1 3.5 0 2.3 1 3.5 0 2.3-1 3.5 0" /><path d="M8.5 14v-3M12 14v-3M15.5 14v-3" /><path d="M8.5 9c-.7-.6-.7-1.5 0-2.5.7 1 .7 1.9 0 2.5zM12 9c-.7-.6-.7-1.5 0-2.5.7 1 .7 1.9 0 2.5zM15.5 9c-.7-.6-.7-1.5 0-2.5.7 1 .7 1.9 0 2.5z" /></>,
+  check: <><path d="M5 12.5l4.5 4.5L19 7.5" /></>,
+  warn: <><path d="M12 3l9.5 17h-19z" /><path d="M12 10v4.5M12 17.5h.01" /></>,
+  ball: <><circle cx="12" cy="12" r="8.5" /><path d="M8.5 15.5l7-7M9 8.5h.01M15 15.5h.01" /></>,
 };
+
+/** Rank emblem of the villa Elo (colour from the .rk-<id> class). */
+export function RankEmblem({ id, size = 28, className }: { id: string; size?: number; className?: string }) {
+  const order = ["iron", "bronze", "silver", "gold", "platinum", "emerald", "diamond", "master", "grandmaster", "challenger"];
+  const i = Math.max(0, order.indexOf(id));
+  return (
+    <svg className={`rank-emblem rk-${id} ${className ?? ""}`} width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
+      {i >= 4 && <path d="M7 9L1.5 6.5 4 15l4 2M25 9l5.5-2.5L28 15l-4 2" fill="none" stroke="var(--rk)" strokeWidth="1.4" strokeLinejoin="round" opacity=".85" />}
+      {i >= 7 && <path d="M11 4.5L13.5 1 16 3.5 18.5 1 21 4.5" fill="none" stroke="var(--rk)" strokeWidth="1.4" strokeLinejoin="round" />}
+      <path d="M16 3.5l9 5v10.5c0 4.7-3.9 8.1-9 9.5-5.1-1.4-9-4.8-9-9.5V8.5z" fill="rgb(0 0 0 / .35)" stroke="var(--rk)" strokeWidth="1.8" strokeLinejoin="round" />
+      <path d="M16 9.5l4.5 6.5-4.5 7-4.5-7z" fill="var(--rk)" opacity={0.55 + i * 0.045} />
+      {i >= 2 && <path d="M10.5 12.5h11" stroke="var(--rk)" strokeWidth="1.2" opacity=".6" />}
+    </svg>
+  );
+}
 
 export type IconName = keyof typeof P;
 

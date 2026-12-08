@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
-import { addCapture, addXp, allowedChamps, themeLoans, champLevel, CAPTURE, gameCounts, goalResults, involvements, levelOf, rollCaptures, xpToNext } from "../lib/collection";
+import { addCapture, addXp, allowedChamps, themeLoans, champLevel, CAPTURE, gameCounts, goalResults, involvements, rollCaptures, XP, XP_PER_POINT } from "../lib/collection";
 import { processMatch, totals } from "../lib/challenges";
+import { ELO_BASE, eloOf, rankOf, xpForElo } from "../lib/elo";
 import { defaultState } from "../lib/state";
 import type { MatchSummary, PartSummary, Player, State } from "../lib/types";
 import type { KillEvent } from "../lib/riot";
@@ -20,9 +21,9 @@ function setup(): State {
   s.config.startTime = 0;
   s.collectionOn = true;
   s.players = [
-    { puuid: "a", gameName: "A", tagLine: "EUW", bingo: [], collection: { cards: [{ champ: "Garen", tier: 1, builds: [{ id: "x", items: [3078, 6610, 3053] }], from: "starter", at: 0 }], xp: 0, pity: 0, tokens: { build: 0, impose: 0, mode: 0 }, mvps: 0, starter: "Garen" } },
-    { puuid: "b", gameName: "B", tagLine: "EUW", bingo: [], collection: { cards: [{ champ: "Lux", tier: 1, builds: [], from: "starter", at: 0 }], xp: 0, pity: 0, tokens: { build: 0, impose: 0, mode: 0 }, mvps: 0 } },
-    { puuid: "p", gameName: "Palouf", tagLine: "EUW", bingo: [], pool: ["Veigar", "Urgot"] },
+    { puuid: "a", gameName: "A", tagLine: "EUW", collection: { cards: [{ champ: "Garen", tier: 1, builds: [{ id: "x", items: [3078, 6610, 3053] }], from: "starter", at: 0 }], xp: 0, pity: 0, tokens: { build: 0, impose: 0, mode: 0 }, mvps: 0, starter: "Garen" } },
+    { puuid: "b", gameName: "B", tagLine: "EUW", collection: { cards: [{ champ: "Lux", tier: 1, builds: [], from: "starter", at: 0 }], xp: 0, pity: 0, tokens: { build: 0, impose: 0, mode: 0 }, mvps: 0 } },
+    { puuid: "p", gameName: "Palouf", tagLine: "EUW", pool: ["Veigar", "Urgot"] },
   ];
   return s;
 }
@@ -36,13 +37,24 @@ const kills: KillEvent[] = [
   { t: 3, killer: "z", victim: "a", assisters: [] },
 ];
 
-describe("levels", () => {
-  it("derives the level and hands out tokens", () => {
-    expect(levelOf(xpToNext(1) + 5)).toEqual({ level: 2, into: 5, need: xpToNext(2) });
-    const pl: Player = { puuid: "x", gameName: "X", tagLine: "", bingo: [] };
-    const total = xpToNext(1) + xpToNext(2) + xpToNext(3);
-    expect(addXp(pl, total)).toBe(3);
-    expect(pl.collection!.tokens).toEqual({ build: 3, impose: 1, mode: 0 });
+describe("villa Elo", () => {
+  it("climbs from 800, hands out tokens every 100 / 600 Elo and reports promotions", () => {
+    expect(eloOf(0)).toBe(ELO_BASE);
+    expect(rankOf(800)).toMatchObject({ id: "iron", label: "Fer IV" });
+    expect(rankOf(1460)).toMatchObject({ id: "gold", label: "Or III" });
+    expect(rankOf(2650)).toMatchObject({ id: "challenger", label: "Challenger", next: undefined });
+    const pl: Player = { puuid: "x", gameName: "X", tagLine: "" };
+    expect(addXp(pl, xpForElo(990))).toBeUndefined(); // still Fer
+    expect(addXp(pl, xpForElo(1010) - xpForElo(990))?.name).toBe("Bronze");
+    expect(addXp(pl, xpForElo(1405) - xpForElo(1010))?.name).toBe("Or");
+    expect(pl.collection!.tokens).toEqual({ build: 6, impose: 1, mode: 0 });
+  });
+
+  it("ranks the leaderboard by Elo", () => {
+    const s = setup();
+    s.players[1].collection!.xp = xpForElo(1300);
+    s.players[0].collection!.xp = xpForElo(900);
+    expect(totals(s).map((t) => [t.name, t.elo, t.rank.label])).toEqual([["B", 1300, "Argent II"], ["A", 900, "Fer II"], ["Palouf", 800, "Fer IV"]]);
   });
 });
 
@@ -79,10 +91,10 @@ describe("processMatch with the collection", () => {
   it("ignores games played outside the collection", () => {
     const s = setup();
     processMatch(s, match([part({ puuid: "a", champion: "Garen" }), part({ puuid: "b", champion: "Jinx" }), part({ puuid: "z", champion: "Zed", teamId: 200 }), part({ puuid: "y", champion: "Ahri", teamId: 200 })]), () => undefined, always, { kills });
-    const pts = (p: string) => totals(s).find((t) => t.puuid === p)!.points;
-    expect(pts("b")).toBe(0);
+    const elo = (p: string) => totals(s).find((t) => t.puuid === p)!.elo;
+    expect(elo("b")).toBe(ELO_BASE);
     expect(s.players[1].collection!.xp).toBe(0);
-    expect(pts("a")).toBeGreaterThan(0);
+    expect(elo("a")).toBeGreaterThan(ELO_BASE);
     // a: 2 kills, both captured with rnd=0, build respected.
     expect(s.players[0].collection!.cards.map((c) => c.champ)).toEqual(["Garen", "Zed", "Ahri"]);
     expect(s.matches[0].notes.some((n) => n.includes("hors de sa collection"))).toBe(true);
@@ -100,7 +112,8 @@ describe("processMatch with the collection", () => {
     expect(a).toMatchObject({ team: 100, position: "TOP", items: [3078, 6610, 3053, 3047], keystone: 8010, cs: 150, gold: 10000, damage: 15000, vision: 20 });
     expect(a.captures).toEqual([{ champ: "Zed", result: "new" }, { champ: "Ahri", result: "new" }]);
     expect(a.xp).toBe(s.players[0].collection!.xp);
-    expect(a.points).toBe(totals(s).find((t) => t.puuid === "a")!.points);
+    expect(a.points).toBe(s.ledger.filter((e) => e.puuid === "a").reduce((n, e) => n + e.points, 0));
+    expect(totals(s).find((t) => t.puuid === "a")!.elo).toBe(eloOf(a.xp));
     const b = rec.tracked.find((t) => t.puuid === "b")!;
     expect(b.counted).toBe(false);
     expect(b.points).toBe(0);
