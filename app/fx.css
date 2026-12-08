@@ -284,6 +284,7 @@
 .cb-pts b { font: 200 34px/1 Montserrat, sans-serif; font-variant-numeric: tabular-nums; min-width: 2.2ch; text-align: right; }
 .cb-strip.lead .cb-pts b { font-size: 42px; color: #f6e2a8; }
 .cb-pts small { font: 400 9px Montserrat, sans-serif; letter-spacing: 0.3em; text-transform: uppercase; opacity: 0.6; }
+.cb-pts .cb-rank-emblem { align-self: center; margin-right: 10px; }
 .cb-gain { position: absolute; right: 0; top: -18px; font: 400 12px Montserrat, sans-serif; letter-spacing: 0.2em; color: #f0d79a; animation: cb-gain 2.2s ease-out both; }
 @keyframes cb-gain { 0% { opacity: 0; transform: translateY(6px); } 15% { opacity: 1; transform: none; } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-6px); } }
 @keyframes cb-fade-in { from { opacity: 0; } to { opacity: 1; } }

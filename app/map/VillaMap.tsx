@@ -8,6 +8,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { BEACONS, bridge, REGIONS, routeAt, VILLA } from "./terrain";
 import { EGGS } from "./landmarks";
 import type { MapScene } from "./scene";
+import { RankEmblem } from "../hextech";
 import { ELO_BASE, ELO_SUMMIT, eloGain, eloToT, RANKS, rankOf } from "@/lib/elo";
 import "./map.css";
 
@@ -300,7 +301,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
         <div className={`vmap-layer ${ready ? "on" : ""}`}>
           {labels.map((l, i) => (
             <div key={l.key} ref={(n) => { marks.current[i] = n; }} className={`vmap-mark ${l.kind} ${l.lit ? "lit" : ""}`}>
-              {l.kind.startsWith("rank") ? <span className="lv"><b>{l.text}</b><small>{l.sub}</small></span>
+              {l.kind.startsWith("rank") ? <><RankEmblem id={l.key.slice(3)} size={34} className="road-emblem" /><span className="lv"><b>{l.text}</b><small>{l.sub}</small></span></>
               : l.kind === "event" || (l.kind === "region" && regions[l.key]) ? (
                 <button
                   className="tag"
@@ -380,7 +381,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
           </div>
           <div className="vmap-stats">
             <span><b>{openP.elo}</b> Elo</span>
-            <span><b>{rankOf(openP.elo).label}</b> rang</span>
+            <span className="rk"><RankEmblem id={rankOf(openP.elo).id} size={30} /><b>{rankOf(openP.elo).label}</b></span>
             <span><b>{openP.cards}</b> cartes</span>
             <span><b>{openP.mvps}</b> MVP</span>
           </div>

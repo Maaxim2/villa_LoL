@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 
 export const reduceMotion = () =>
   typeof window !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -405,8 +405,83 @@ const P: Record<string, React.ReactNode> = {
   ball: <><circle cx="12" cy="12" r="8.5" /><path d="M8.5 15.5l7-7M9 8.5h.01M15 15.5h.01" /></>,
 };
 
-/** Rank emblem of the villa Elo (colour from the .rk-<id> class). */
+/* ------------------------------------------------------------------ */
+/* Rank emblems: the official League ranked emblems                    */
+/* ------------------------------------------------------------------ */
+
+/** Where the emblem sits inside its picture (the files have wide transparent margins for the wings). */
+type Box = { x: number; y: number; w: number; h: number; W: number; H: number };
+const BOX_KEY = "villa:rankBoxes";
+const boxes = new Map<string, Box | null>();
+const pending = new Map<string, Promise<Box | null>>();
+const rankSrc = (id: string) => `/api/art?kind=rank&id=${id}`;
+
+function measure(id: string): Promise<Box | null> {
+  if (boxes.has(id)) return Promise.resolve(boxes.get(id)!);
+  if (!pending.has(id)) {
+    try {
+      const saved = JSON.parse(localStorage.getItem(BOX_KEY) || "{}")[id];
+      if (saved) { boxes.set(id, saved); return Promise.resolve(saved); }
+    } catch { /* private mode */ }
+    pending.set(id, new Promise((done) => {
+      const img = new Image();
+      img.onload = () => {
+        try {
+          const W = img.naturalWidth, H = img.naturalHeight;
+          const c = document.createElement("canvas");
+          c.width = W; c.height = H;
+          const g = c.getContext("2d", { willReadFrequently: true })!;
+          g.drawImage(img, 0, 0);
+          const a = g.getImageData(0, 0, W, H).data;
+          let x0 = W, y0 = H, x1 = -1, y1 = -1;
+          for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+            if (a[(y * W + x) * 4 + 3] < 16) continue;
+            if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+          }
+          const box = x1 < 0 ? null : { x: x0, y: y0, w: x1 - x0 + 1, h: y1 - y0 + 1, W, H };
+          boxes.set(id, box);
+          try { const all = JSON.parse(localStorage.getItem(BOX_KEY) || "{}"); all[id] = box; localStorage.setItem(BOX_KEY, JSON.stringify(all)); } catch { /* private mode */ }
+          done(box);
+        } catch { boxes.set(id, null); done(null); }
+      };
+      img.onerror = () => { boxes.set(id, null); done(null); };
+      img.src = rankSrc(id);
+    }));
+  }
+  return pending.get(id)!;
+}
+
+/**
+ * Official ranked emblem (Fer to Challenger), cropped to the emblem itself so it fills `size`.
+ * Falls back to a drawn crest in the rank colour when the picture can't be loaded.
+ */
 export function RankEmblem({ id, size = 28, className }: { id: string; size?: number; className?: string }) {
+  const [box, setBox] = useState<Box | null | undefined>(() => boxes.get(id));
+  const [failed, setFailed] = useState(false);
+  useEffect(() => {
+    let live = true;
+    setFailed(false);
+    measure(id).then((b) => { if (!live) return; setBox(b); if (b === null) setFailed(true); });
+    return () => { live = false; };
+  }, [id]);
+  if (failed) return <RankCrest id={id} size={size} className={className} />;
+  const k = box ? size / Math.max(box.w, box.h) : 0;
+  return (
+    <span className={`rank-emblem rk-${id} ${className ?? ""}`} style={{ width: size, height: size }} aria-hidden="true">
+      {box && (
+        <img
+          src={rankSrc(id)}
+          alt=""
+          draggable={false}
+          style={{ width: box.W * k, height: box.H * k, left: (size - box.w * k) / 2 - box.x * k, top: (size - box.h * k) / 2 - box.y * k }}
+        />
+      )}
+    </span>
+  );
+}
+
+/** Drawn crest in the rank colour (fallback when the official emblem is unavailable). */
+function RankCrest({ id, size = 28, className }: { id: string; size?: number; className?: string }) {
   const order = ["iron", "bronze", "silver", "gold", "platinum", "emerald", "diamond", "master", "grandmaster", "challenger"];
   const i = Math.max(0, order.indexOf(id));
   return (
