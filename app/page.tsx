@@ -1587,36 +1587,225 @@ function CollectionTab(ctx: Ctx) {
 /* ---------------------------------------------------------------- */
 
 function Games({ state }: Ctx) {
+  const [open, setOpen] = useState<string>();
+  // Oldest first: the weekend reads from top to bottom, game 1 first.
+  const games = useMemo(() => [...state.matches].sort((a, b) => a.start - b.start), [state.matches]);
+  const days = useMemo(() => {
+    const out: { key: string; label: string; games: { m: Match; n: number }[] }[] = [];
+    games.forEach((m, i) => {
+      const d = new Date(m.start);
+      const key = d.toDateString();
+      let day = out.find((x) => x.key === key);
+      if (!day) out.push((day = { key, label: d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }), games: [] }));
+      day.games.push({ m, n: i + 1 });
+    });
+    return out;
+  }, [games]);
+  const wins = games.filter((m) => gameResult(m) === "win").length;
+  const losses = games.filter((m) => gameResult(m) === "lose").length;
+  const minutes = Math.round(games.reduce((n, m) => n + m.duration, 0) / 60);
+  const sel = games.findIndex((m) => m.id === open);
   return (
     <>
-      <Title icon="games">Games du week-end</Title>
-      {state.matches.length === 0 && <Holo><span className="muted">Aucune game depuis le début du week-end.</span></Holo>}
-      <div className="stack games-grid">
-        {state.matches.map((m) => (
-          <Holo key={m.id}>
-            <div className="row spread">
-              <b style={{ letterSpacing: ".08em", textTransform: "uppercase", color: "var(--gold)" }}>{m.mode === "CLASSIC" ? "Faille" : m.mode}</b>
-              <span className="muted">
-                {new Date(m.start).toLocaleString("fr-FR", { weekday: "short", hour: "2-digit", minute: "2-digit" })} · {Math.round(m.duration / 60)} min
-              </span>
-            </div>
-            {m.tracked.map((t) => (
-              <div key={t.puuid} className="row" style={{ marginTop: 10 }}>
-                <img className="champ-img" src={icon(state.ddVersion, t.champion)} alt="" />
-                <span style={{ flex: 1, minWidth: 0 }}>
-                  <b>{name(state, t.puuid)}</b> <span className="muted">{t.champion}</span>
-                  {m.mvp === t.puuid && <span className="chip" style={{ marginLeft: 6, color: "var(--gold-hi)", borderColor: "var(--gold)" }}>MVP</span>}
-                  {m.boulet === t.puuid && <span className="chip" style={{ marginLeft: 6, color: "var(--chem)", borderColor: "var(--chem)" }}>Boulet</span>}
-                </span>
-                <span className={`kda ${t.win ? "win" : "lose"}`}>{t.k}/{t.d}/{t.a}</span>
-              </div>
-            ))}
-            {m.notes.length > 0 && <div style={{ marginTop: 10 }}>{m.notes.map((n, i) => <NoteLine key={i} note={n} />)}</div>}
-            {m.boulet && <div className="gage">Gage pour <b>{name(state, m.boulet)}</b> : {m.gage}</div>}
-          </Holo>
-        ))}
-      </div>
+      <Title icon="games">Historique des games</Title>
+      {games.length === 0 && <Holo><span className="muted">Aucune game depuis le début du week-end.</span></Holo>}
+      {games.length > 0 && (
+        <div className="gh-summary">
+          <span><b>{games.length}</b><small>Games</small></span>
+          <span><b className="win">{wins}</b><small>Victoires</small></span>
+          <span><b className="lose">{losses}</b><small>Défaites</small></span>
+          <span><b>{Math.floor(minutes / 60)}h{String(minutes % 60).padStart(2, "0")}</b><small>De jeu</small></span>
+        </div>
+      )}
+      {days.map((day) => (
+        <section key={day.key} className="gh-day">
+          <h3 className="gh-day-title">{day.label}</h3>
+          <ol className="gh-timeline">
+            {day.games.map(({ m, n }) => <GameRow key={m.id} state={state} m={m} n={n} onOpen={() => setOpen(m.id)} />)}
+          </ol>
+        </section>
+      ))}
+      {sel >= 0 && <GameSheet state={state} m={games[sel]} n={sel + 1} onClose={() => setOpen(undefined)} />}
     </>
+  );
+}
+
+const ROLE_FR: Record<string, string> = { TOP: "Haut", JUNGLE: "Jungle", MIDDLE: "Milieu", BOTTOM: "Bas", UTILITY: "Support" };
+const modeLabel = (mode: string) => (mode === "CLASSIC" ? "Faille de l'invocateur" : mode === "ARAM" ? "ARAM" : mode === "CHERRY" ? "Arena" : mode.charAt(0) + mode.slice(1).toLowerCase());
+const hhmm = (t: number) => new Date(t).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+const mins = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+const kNum = (n?: number) => (n == null ? "–" : n >= 1000 ? `${(n / 1000).toFixed(1).replace(".", ",")}k` : String(n));
+/** Result of the game for the villa: all our players won, all lost, or we played against each other. */
+function gameResult(m: Match): "win" | "lose" | "split" {
+  if (m.tracked.every((t) => t.win)) return "win";
+  if (m.tracked.every((t) => !t.win)) return "lose";
+  return "split";
+}
+const RESULT_LABEL = { win: "Victoire", lose: "Défaite", split: "Villa contre villa" };
+
+function GameRow({ state, m, n, onOpen }: { state: PublicState; m: Match; n: number; onOpen: () => void }) {
+  const res = gameResult(m);
+  const caps = m.tracked.reduce((x, t) => x + (t.captures?.length ?? 0), 0);
+  const pentas = m.tracked.filter((t) => t.pentas);
+  return (
+    <li className={`gh-item ${res}`}>
+      <span className="gh-node" aria-hidden />
+      <button className="gh-card" onClick={onOpen} aria-label={`Game ${n}, ${RESULT_LABEL[res]}, voir le détail`}>
+        <div className="gh-head">
+          <span className="gh-num">Game {n}</span>
+          <span className={`gh-res ${res}`}>{RESULT_LABEL[res]}</span>
+          <span className="gh-meta">{hhmm(m.start)} · {Math.round(m.duration / 60)} min · {modeLabel(m.mode)}</span>
+        </div>
+        <div className="gh-players">
+          {m.tracked.map((t) => (
+            <span key={t.puuid} className={`gh-p ${t.win ? "w" : "l"}`}>
+              <img className="champ-img" src={icon(state.ddVersion, t.champion)} alt={champLabel(state, t.champion)} />
+              <span className="gh-p-txt">
+                <b>{name(state, t.puuid)}{m.mvp === t.puuid && <span className="gh-mvp">MVP</span>}</b>
+                <span className="kda">{t.k}/{t.d}/{t.a}</span>
+              </span>
+            </span>
+          ))}
+        </div>
+        {(caps > 0 || pentas.length > 0) && (
+          <div className="gh-foot">
+            {pentas.map((t) => <span key={t.puuid} className="gh-tag penta">Pentakill · {name(state, t.puuid)}</span>)}
+            {caps > 0 && <span className="gh-tag cap">{caps} capture{caps > 1 ? "s" : ""}</span>}
+          </div>
+        )}
+        <span className="gh-more" aria-hidden>Détail ›</span>
+      </button>
+    </li>
+  );
+}
+
+const CAPTURE_LABEL = { new: "Nouvelle carte", upgrade: "Carte améliorée", gift: "Carte à offrir" };
+
+function GameSheet({ state, m, n, onClose }: { state: PublicState; m: Match; n: number; onClose: () => void }) {
+  const names = useItemNames(state.ddVersion);
+  const runes = useRunes(state.ddVersion);
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+  const res = gameResult(m);
+  const star = m.tracked.find((t) => t.puuid === m.mvp) ?? m.tracked[0];
+  const hasDetail = m.tracked.some((t) => t.items);
+  // Both teams, villa players and the others together.
+  const teams = m.others
+    ? [100, 200].map((team) => {
+        const ours = m.tracked.filter((t) => t.team === team).map((t) => ({ champion: t.champion, k: t.k, d: t.d, a: t.a, win: t.win, who: name(state, t.puuid) }));
+        const rest = m.others!.filter((o) => o.team === team).map((o) => ({ ...o, who: undefined as string | undefined }));
+        const all = [...ours, ...rest];
+        return { team, all, kills: all.reduce((x, p) => x + p.k, 0), win: all[0]?.win };
+      }).filter((t) => t.all.length)
+    : undefined;
+  const spotName = (id: string) => state.mapSpots.find((s) => s.id === id)?.name ?? id;
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div className="hx-backdrop champ-backdrop" onClick={onClose}>
+      <div role="dialog" aria-modal="true" aria-label={`Détail de la game ${n}`} className={`champ-sheet game-sheet ${res}`} onClick={(e) => e.stopPropagation()}>
+        <div className="champ-hero game-hero" style={{ backgroundImage: `url(${splash(star.champion)})` }}>
+          <button className="champ-close" onClick={onClose} aria-label="Fermer">×</button>
+          <div className="champ-hero-txt">
+            <span className={`gh-res ${res}`}>{RESULT_LABEL[res]}</span>
+            <h2>Game {n}</h2>
+            <small>
+              {new Date(m.start).toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" })} à {hhmm(m.start)} · {mins(m.duration)} · {modeLabel(m.mode)}
+            </small>
+          </div>
+          {teams && teams.length === 2 && (
+            <div className="game-score" aria-label="Score en kills">
+              <b className={teams[0].win ? "win" : "lose"}>{teams[0].kills}</b>
+              <span>–</span>
+              <b className={teams[1].win ? "win" : "lose"}>{teams[1].kills}</b>
+            </div>
+          )}
+        </div>
+        <div className="champ-body">
+          <h4>La villa</h4>
+          {m.tracked.map((t) => (
+            <article key={t.puuid} className={`gd-player ${t.win ? "w" : "l"}`}>
+              <div className="gd-top">
+                <img className="gd-champ" src={icon(state.ddVersion, t.champion)} alt="" width={52} height={52} />
+                <div className="gd-who">
+                  <b>{name(state, t.puuid)}</b>
+                  <span className="muted">{champLabel(state, t.champion)}{t.position && ROLE_FR[t.position] ? ` · ${ROLE_FR[t.position]}` : ""}</span>
+                  <span className="gd-tags">
+                    {m.mvp === t.puuid && <span className="gh-tag mvp">MVP</span>}
+                    {m.boulet === t.puuid && <span className="gh-tag boulet">Boulet</span>}
+                    {t.pentas ? <span className="gh-tag penta">Pentakill</span> : null}
+                    {t.counted === false && <span className="gh-tag off">Hors collection : non comptée</span>}
+                  </span>
+                </div>
+                <div className="gd-kda">
+                  <b className="kda">{t.k} / <span className="lose">{t.d}</span> / {t.a}</b>
+                  <small>KDA {t.d ? ((t.k + t.a) / t.d).toFixed(1).replace(".", ",") : "parfait"}</small>
+                </div>
+              </div>
+              {t.cs != null && (
+                <div className="gd-stats">
+                  <span><b>{t.cs}</b><small>CS</small></span>
+                  <span><b>{kNum(t.gold)}</b><small>Or</small></span>
+                  <span><b>{kNum(t.damage)}</b><small>Dégâts</small></span>
+                  <span><b>{t.vision ?? "–"}</b><small>Vision</small></span>
+                </div>
+              )}
+              {t.items && (
+                <div className="gd-build" aria-label="Stuff de fin de partie">
+                  {t.keystone != null && runes[t.keystone] && <img className="ks" src={runes[t.keystone].icon} alt={runes[t.keystone].name} title={runes[t.keystone].name} width={30} height={30} />}
+                  {t.items.map((id, i) => <img key={`${id}-${i}`} src={itemIcon(state.ddVersion, id)} alt={names[id] ?? ""} title={names[id]} width={30} height={30} />)}
+                  {t.items.length === 0 && <span className="muted">Aucun objet</span>}
+                </div>
+              )}
+              {(t.xp || t.captures?.length || t.spots?.length) ? (
+                <div className="gd-gains">
+                  {t.xp ? <span className="gh-tag xp">+{Math.round(t.xp / state.elo.xpPerElo)} Elo</span> : null}
+                  {t.captures?.map((c, i) => (
+                    <span key={i} className={`gd-cap ${c.result}`}>
+                      <img src={icon(state.ddVersion, c.champ)} alt="" width={22} height={22} />
+                      {champLabel(state, c.champ)} <small>{CAPTURE_LABEL[c.result]}</small>
+                    </span>
+                  ))}
+                  {t.spots?.map((s) => <span key={s} className="gh-tag spot">Atteint : {spotName(s)}</span>)}
+                </div>
+              ) : null}
+            </article>
+          ))}
+          {!hasDetail && <p className="muted small-note">Game enregistrée avant le détail : stuff, stats et captures ne sont pas disponibles.</p>}
+
+          {teams && (
+            <>
+              <h4>Les deux équipes</h4>
+              <div className="gd-teams">
+                {teams.map((tm) => (
+                  <div key={tm.team} className={`gd-team ${tm.win ? "w" : "l"}`}>
+                    <small>{tm.team === 100 ? "Côté bleu" : "Côté rouge"} · {tm.win ? "Victoire" : "Défaite"}</small>
+                    {tm.all.map((p, i) => (
+                      <span key={i} className={`gd-mate ${p.who ? "ours" : ""}`}>
+                        <img className="champ-img" src={icon(state.ddVersion, p.champion)} alt="" />
+                        <span>{p.who ?? champLabel(state, p.champion)}</span>
+                        <span className="kda">{p.k}/{p.d}/{p.a}</span>
+                      </span>
+                    ))}
+                  </div>
+                ))}
+              </div>
+            </>
+          )}
+
+          {m.notes.length > 0 && (
+            <>
+              <h4>Ce qui s&apos;est passé</h4>
+              <ul className="gd-notes">{m.notes.map((x, i) => <li key={i}><NoteLine note={x} /></li>)}</ul>
+            </>
+          )}
+          {m.boulet && m.gage && <div className="gage">Gage pour <b>{name(state, m.boulet)}</b> : {m.gage}</div>}
+        </div>
+      </div>
+    </div>,
+    document.body,
   );
 }
 

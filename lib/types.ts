@@ -146,12 +146,44 @@ export interface LedgerEntry {
   at: number;
 }
 
+/** One villa player in a game. Fields after pentas are missing on games recorded before the detail. */
+export interface TrackedGame {
+  puuid: string;
+  champion: string;
+  win: boolean;
+  k: number;
+  d: number;
+  a: number;
+  pentas?: number;
+  team?: number;
+  position?: string;
+  /** Final inventory (item ids) and keystone rune. */
+  items?: number[];
+  keystone?: number;
+  cs?: number;
+  gold?: number;
+  damage?: number;
+  vision?: number;
+  /** False when the game did not count (champion outside the collection). */
+  counted?: boolean;
+  /** Points earned in this game. */
+  points?: number;
+  /** XP earned in this game. */
+  xp?: number;
+  /** Champions captured in this game (new card, upgrade, or card to offer). */
+  captures?: { champ: string; result: "new" | "upgrade" | "gift" }[];
+  /** Map places reached thanks to this game. */
+  spots?: string[];
+}
+
 export interface MatchRecord {
   id: string;
   start: number;
   duration: number;
   mode: string;
-  tracked: { puuid: string; champion: string; win: boolean; k: number; d: number; a: number; pentas?: number }[];
+  tracked: TrackedGame[];
+  /** The other players of the game (not from the villa), for the detail. Missing on old games. */
+  others?: { champion: string; team: number; win: boolean; k: number; d: number; a: number }[];
   notes: string[];
   mvp?: string;
   boulet?: string;

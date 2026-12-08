@@ -31,7 +31,7 @@ export async function loadState(): Promise<State> {
 export async function saveState(s: State) {
   // Keep the blob small: the full match list is only needed for the feed.
   s.processed = s.processed.slice(-500);
-  s.matches = s.matches.slice(0, 200);
+  s.matches = s.matches.sort((a, b) => b.start - a.start).slice(0, 200);
   await kvSet(KEY, s);
 }
 
@@ -102,7 +102,11 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
     elo: { base: ELO_BASE, summit: ELO_SUMMIT, xpPerElo: XP_PER_ELO, buildEvery: BUILD_EVERY, imposeEvery: IMPOSE_EVERY_ELO, ranks: RANKS, pointXp: XP_PER_POINT },
     rules: { champLevels: CHAMP_LEVELS, capture: CAPTURE, regionBonus: REGION_BONUS, streaks: STREAKS, encounterXp: ENCOUNTER_XP, xp: XP, modeEvery: MODE_EVERY, modes: Object.entries(ACTIVITIES).map(([key, a]) => ({ key, label: a.label, hint: a.hint })), tiers: TIERS, roleGoals: ROLE_GOALS, defaultGoals: goalsFor("") },
     trophies: trophiesView(s),
-    matches: s.matches.slice(0, 50),
+    matches: [...s.matches].sort((a, b) => b.start - a.start).slice(0, 50).map((m) => ({
+      ...m,
+      // Games recorded before the detail: points found back in the ledger.
+      tracked: m.tracked.map((t) => (t.points != null ? t : { ...t, points: s.ledger.filter((e) => e.matchId === m.id && e.puuid === t.puuid).reduce((n, e) => n + e.points, 0) })),
+    })),
     ledger: s.ledger.slice(-100).reverse(),
     leaderboard: totals(s),
     lastSync: s.lastSync,
