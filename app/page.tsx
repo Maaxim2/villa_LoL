@@ -1588,7 +1588,7 @@ function CollectionTab(ctx: Ctx) {
 
 function Games({ state }: Ctx) {
   const [open, setOpen] = useState<string>();
-  // Oldest first: the weekend reads from top to bottom, game 1 first.
+  // Numbered oldest first (game 1 = first of the weekend), shown newest first.
   const games = useMemo(() => [...state.matches].sort((a, b) => a.start - b.start), [state.matches]);
   const days = useMemo(() => {
     const out: { key: string; label: string; games: { m: Match; n: number }[] }[] = [];
@@ -1599,7 +1599,7 @@ function Games({ state }: Ctx) {
       if (!day) out.push((day = { key, label: d.toLocaleDateString("fr-FR", { weekday: "long", day: "numeric", month: "long" }), games: [] }));
       day.games.push({ m, n: i + 1 });
     });
-    return out;
+    return out.reverse().map((d) => ({ ...d, games: d.games.reverse() }));
   }, [games]);
   const wins = games.filter((m) => gameResult(m) === "win").length;
   const losses = games.filter((m) => gameResult(m) === "lose").length;
