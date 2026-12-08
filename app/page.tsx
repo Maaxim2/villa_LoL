@@ -490,7 +490,7 @@ function Leaderboard({ state, send, busy }: Ctx) {
                   </div>
                   <b>{p.name}{p.birthday && <span className="cake" title="Anniversaire"> <Icon name="cake" size={14} /></span>}</b>
                   <div className="score">{p.elo}<small> Elo</small></div>
-                  <div className={`rank-line rk-${p.rank.id}`}><RankEmblem id={p.rank.id} size={20} />{p.rank.label}</div>
+                  <div className={`rank-line rk-${p.rank.id}`}><RankEmblem id={p.rank.id} size={rank === 1 ? 40 : 32} />{p.rank.label}</div>
                   <div className="sub">{p.wins}V · {p.mvps} MVP · {p.cards} cartes</div>
                 </Holo>
               );
@@ -550,7 +550,7 @@ function EloLadder({ state }: { state: PublicState }) {
       <div className="elo-ranks">
         {[...E.ranks].reverse().map((r) => (
           <div key={r.id} className={`elo-rank rk-${r.id} ${by.has(r.id) ? "here" : ""}`}>
-            <RankEmblem id={r.id} size={24} />
+            <RankEmblem id={r.id} size={30} />
             <span className="nm">{r.name}</span>
             <span className="who">{by.get(r.id)?.join(", ")}</span>
             <span className="at">{r.from}</span>
@@ -567,7 +567,7 @@ function RankStrips({ state }: { state: PublicState }) {
     const pl = state.players.find((x) => x.puuid === p.puuid);
     const champ = p.lastChampion ?? pl?.pool[0] ?? "Ezreal";
     return {
-      id: p.puuid, name: p.name, points: p.elo, unit: "Elo", champ,
+      id: p.puuid, name: p.name, points: p.elo, unit: "Elo", rank: p.rank.id, champ,
       champName: `${p.rank.label} · ${p.wins}/${p.games} V · ${p.mvps} MVP`,
     };
   }), [state]);
@@ -1407,7 +1407,7 @@ function CollectionTab(ctx: Ctx) {
               return (
                 <>
                   <div className="row spread">
-                    <span className={`lvl rank-line rk-${rk?.id ?? "iron"}`}>{rk && <RankEmblem id={rk.id} size={26} />}<b>{elo}</b> Elo<span className="nw">· {rk?.label ?? "Fer IV"}</span></span>
+                    <span className={`lvl rank-line rk-${rk?.id ?? "iron"}`}>{rk && <RankEmblem id={rk.id} size={40} />}<b>{elo}</b> Elo<span className="nw">· {rk?.label ?? "Fer IV"}</span></span>
                     <span className="muted">{rk?.next ? `${rk.next.at - elo} Elo avant ${rk.next.name}` : "Rang maximum"}</span>
                   </div>
                   <div className="bar"><div style={{ width: `${Math.min(100, ((elo - from) / Math.max(1, to - from)) * 100)}%` }} /></div>

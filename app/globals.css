@@ -882,6 +882,8 @@ html[data-theme="dark"] .card-tile:hover, html[data-theme="dark"] .card-tile:foc
 .rank-line .nw { white-space: nowrap; }
 .lvl.rank-line b { margin-left: 0; }
 .rank-emblem { flex: none; }
+span.rank-emblem { position: relative; display: inline-block; overflow: visible; }
+span.rank-emblem img { position: absolute; max-width: none; pointer-events: none; filter: drop-shadow(0 1px 2px rgb(0 0 0 / 0.5)); }
 .elo-gains { display: grid; gap: 6px; margin: 10px 0 14px; }
 .elo-gain { display: grid; grid-template-columns: 18px 1fr auto; gap: 8px; align-items: center; font-size: 14px; }
 .elo-gain .ico { color: var(--muted); }

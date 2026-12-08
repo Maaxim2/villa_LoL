@@ -6,11 +6,11 @@
  */
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { sfx } from "../fx";
-import { reduceMotion } from "../hextech";
+import { RankEmblem, reduceMotion } from "../hextech";
 import { holoArt, loadImage } from "./core";
 import { loadCutout, type Cutout } from "./layers";
 
-export type StripRow = { id: string; name: string; points: number; champ: string; champName?: string; /** Unit after the number ("Elo"). */ unit?: string };
+export type StripRow = { id: string; name: string; points: number; champ: string; champName?: string; /** Unit after the number ("Elo"). */ unit?: string; /** Rank id: its official emblem is shown beside the number. */ rank?: string };
 
 const cache = new Map<string, Promise<Cutout | undefined>>();
 const cutoutOf = (champ: string) => {
@@ -135,6 +135,7 @@ export function CinemaBoard({ rows: incoming }: { rows: StripRow[] }) {
               <div className="cb-champ">{r.champName ?? r.champ}{up[r.id] ? <span className="cb-up">+{up[r.id]} place{up[r.id] > 1 ? "s" : ""}</span> : null}</div>
             </div>
             <div className="cb-pts">
+              {r.rank && <RankEmblem id={r.rank} size={i === 0 ? 58 : 46} className="cb-rank-emblem" />}
               {gain[r.id] ? <span className="cb-gain" key={sweep}>+{gain[r.id]}</span> : null}
               <b>{shown[r.id] ?? r.points}</b><small>{r.unit ?? "pts"}</small>
             </div>

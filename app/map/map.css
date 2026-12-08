@@ -30,6 +30,7 @@
   background: var(--rk, #e8dcc0); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
 }
 .vmap-mark.rank .lv b, .vmap-mark.rank .lv small { display: block; }
+.vmap-mark.rank span.road-emblem { position: absolute; left: 0; top: 0; transform: translate(-50%, calc(-100% - 10px)); }
 .vmap-mark.rank .lv small { font: 600 8px/1 var(--f-ui); letter-spacing: 0; opacity: 0.75; }
 .vmap-pin { position: absolute; left: 0; top: 0; padding: 0; border: 0; background: none; pointer-events: auto; cursor: pointer; will-change: transform; }
 .vmap-pin .stem { position: absolute; left: -1px; bottom: 0; width: 2px; height: 30px; background: linear-gradient(#e4d4a8, #6f5f3c); box-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
@@ -68,6 +69,8 @@
 .vmap-card p { margin: 8px 0 0; font-size: 12.5px; }
 .vmap-stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 8px; text-align: center; font-size: 10.5px; color: var(--muted); }
 .vmap-stats b { display: block; font: 800 18px var(--f-title); color: var(--gold-hi); }
+.vmap-stats .rk { display: grid; justify-items: center; gap: 2px; }
+.vmap-stats .rk b { font-size: 12px; }
 .vmap-stage { touch-action: none; }
 .vmap-tools { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 6px; }
 .vmap-tools .btn { background: rgba(18, 22, 26, 0.78); }
