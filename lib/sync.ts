@@ -1,7 +1,7 @@
 import { processMatch } from "./challenges";
 import { getChampions, lookup } from "./ddragon";
 import { getKills, getMatch, getMatchIds, getProfileIcon, RiotError, type KillEvent } from "./riot";
-import { fillCards, presetFor, teamRewards } from "./collection-server";
+import { fillCards, presetFor, resolveSpots, teamRewards } from "./collection-server";
 import type { CaptureRoll } from "./collection";
 import { loadState, riotKey, saveState } from "./state";
 import { kvLock, kvUnlock } from "./store";
@@ -52,7 +52,7 @@ export async function syncAll(force = false) {
     for (const m of matches) processMatch(state, m, info, Math.random, extra.get(m.id));
     if (state.collectionOn) {
       await fillCards(state);
-      const notes = await teamRewards(state);
+      const notes = [...(await resolveSpots(state)), ...(await teamRewards(state))];
       if (notes.length && state.matches[0]) state.matches[0].notes.push(...notes);
     }
     // Fill in summoner icons for players who have no game yet.

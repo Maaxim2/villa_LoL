@@ -1,5 +1,7 @@
 import { getBuilds } from "./builds";
-import { collectionOf, isPoolPlayer, newCard, TEAM_MILESTONES, teamDex, type CaptureRoll } from "./collection";
+import { startActivity } from "./activities";
+import { ACTIVITIES } from "./challenges";
+import { collectionOf, isPoolPlayer, MAP_SPOTS, newCard, spotChampion, TEAM_MILESTONES, teamDex, type CaptureRoll } from "./collection";
 import { getChampions } from "./ddragon";
 import { pick } from "./challenges";
 import { kvGet } from "./store";
@@ -92,4 +94,51 @@ export async function drawStarters(state: State, rnd = Math.random, only?: strin
   }
   state.collectionOn = true;
   await fillCards(state, rnd);
+}
+
+/**
+ * Sets up the map places players just reached: a champion met imposes its most played build
+ * on the player's next game; a mode place sets the next game's mode for the whole villa.
+ */
+export async function resolveSpots(state: State, now = Date.now()): Promise<string[]> {
+  const notes: string[] = [];
+  for (const pl of state.players) {
+    const c = pl.collection;
+    if (!c?.pendingSpots?.length) continue;
+    for (const id of c.pendingSpots) {
+      const spot = MAP_SPOTS.find((x) => x.id === id);
+      if (!spot) continue;
+      if (spot.kind === "champion") {
+        const champ = spotChampion(state, spot);
+        const { builds } = await getBuilds(champ).catch(() => ({ builds: [] as Awaited<ReturnType<typeof getBuilds>>["builds"] }));
+        const best = [...builds].sort((a, b) => (b.play ?? 0) - (a.play ?? 0))[0];
+        if (!best) {
+          notes.push(`🗺️ ${pl.gameName} rencontre ${champ} (${spot.name}), mais ses stuffs sont introuvables : pas d'imposition cette fois`);
+          continue;
+        }
+        (state.imposed ??= []).push({
+          id: crypto.randomUUID(),
+          target: pl.puuid,
+          by: "map",
+          from: `${champ}, ${spot.name.toLowerCase()}`,
+          build: { id: best.id, items: best.items, ...(best.runes ? { runes: best.runes } : {}) },
+          reason: "map",
+          at: now,
+        });
+        notes.push(`🗺️ ${pl.gameName} rencontre ${champ} (${spot.name}) : prochaine game, stuff le plus joué de ${champ} obligatoire, quel que soit son champion`);
+      } else {
+        const busy = spot.mode === "draft" && state.draft;
+        if (busy) {
+          notes.push(`🗺️ ${pl.gameName} atteint ${spot.name}, mais une ${ACTIVITIES[spot.mode].label.toLowerCase()} est déjà en cours`);
+          continue;
+        }
+        const detail = await startActivity(state, spot.mode, now);
+        const label = ACTIVITIES[spot.mode].label + (detail ? ` : ${detail}` : "");
+        state.mode = { by: pl.puuid, mode: `${label} (${spot.name})`, at: now };
+        notes.push(`🗺️ ${pl.gameName} atteint ${spot.name} : prochaine game en ${label}`);
+      }
+    }
+    c.pendingSpots = undefined;
+  }
+  return notes;
 }

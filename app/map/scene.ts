@@ -7,6 +7,7 @@ import * as THREE from "three";
 import { OrbitControls } from "three/examples/jsm/controls/OrbitControls.js";
 import { paintTerrain } from "./render";
 import { addLandmarks } from "./landmarks";
+import { addSpots, type Spot3D, type Spots } from "./spots3d";
 import { boxUV, mat, skyEnv, tileOf, waveNormals, type MatKind } from "./materials";
 import { BEACONS, buildTerrain, CELL, GRID, HAMLET_T, RELIEF, routeAt, bridge, VILLA, WORLD, type Terrain } from "./terrain";
 
@@ -39,6 +40,8 @@ export interface MapScene {
   focus(x: number, y: number): void;
   setNight(night: boolean): void;
   setBeacons(lit: boolean[]): void;
+  /** Places on the road: champions met and mode places. Tapping one picks "spot:<id>". */
+  setSpots(list: Spot3D[]): void;
   /** Returns true when a new frame was drawn. */
   render(time: number): boolean;
   dispose(): void;
@@ -324,6 +327,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   let started = false;
   /** Draw only when something changed: an idle map costs nothing. */
   let dirty = true;
+  let spots: Spots | undefined;
   controls.addEventListener("change", () => { dirty = true; });
   const frame = (time: number) => {
     if (!started) { started = true; home(); }
@@ -372,7 +376,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     pick(x, y) {
       const ray = new THREE.Raycaster();
       ray.setFromCamera(new THREE.Vector2((x / W) * 2 - 1, -(y / Hh) * 2 + 1), camera);
-      const hit = ray.intersectObjects(marks.hits, false)[0];
+      const hit = ray.intersectObjects([...marks.hits, ...(spots?.hits ?? [])], false)[0];
       return hit?.object.userData.egg as string | undefined;
     },
     home() {
@@ -395,10 +399,24 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
         (f.material as THREE.MeshBasicMaterial).opacity = lit[i] ? 1 : 0;
       });
     },
+    setSpots(list) {
+      if (spots) {
+        scene.remove(spots.group);
+        spots.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose?.());
+      }
+      spots = addSpots(scene, place, list, () => { dirty = true; });
+      renderer.shadowMap.needsUpdate = true;
+      dirty = true;
+    },
     render(time) {
       frame(time);
       if (!dirty) return false;
       dirty = false;
+      // Champion statues always face the camera (turning on the vertical axis only).
+      for (const b of spots?.billboards ?? []) {
+        const w = b.getWorldPosition(new THREE.Vector3());
+        b.rotation.y = Math.atan2(camera.position.x - w.x, camera.position.z - w.z) - (b.parent?.rotation.y ?? 0);
+      }
       renderer.render(scene, camera);
       return true;
     },

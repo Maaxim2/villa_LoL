@@ -1,6 +1,8 @@
 import { bingoScore, totals, contractDef, bingoDef, THEMES, BET_LABELS, POINTS, ROLES, TROPHIES, ACTIVITIES, REROLL_MAX } from "./challenges";
-import { allowedChamps, CAPTURE, CHAMP_LEVELS, champLevel, goalsFor, IMPOSE_EVERY, levelOf, MODE_EVERY, ROLE_GOALS, TEAM_MILESTONES, teamDex, TIERS, XP } from "./collection";
+import { allowedChamps, CAPTURE, captureMods, ENCOUNTER_XP, REGION_BONUS, STREAKS, CHAMP_LEVELS, champLevel, goalsFor, IMPOSE_EVERY, levelOf, MODE_EVERY, ROLE_GOALS, TEAM_MILESTONES, teamDex, TIERS, XP } from "./collection";
 import { EGG_REWARDS } from "./eggs";
+import { mapSpotsView } from "./spots";
+import { championsOf, REGION_NAMES, ROAD, type RegionId } from "./regions";
 import { kvGet, kvSet, hasPersistentStore } from "./store";
 import { lookup } from "./ddragon";
 import type { ChampInfo, State, TrophyKey } from "./types";
@@ -75,6 +77,8 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
         pity: p.collection.pity,
         gifts: p.collection.gifts ?? [],
         eggs: p.collection.eggs ?? [],
+        spots: p.collection.eventsSeen ?? [],
+        region: captureMods(p).region,
       },
       allowed: s.collectionOn && !p.pool?.length ? allowedChamps(s, p, Date.now()) : undefined,
       hasContract: !!p.contract,
@@ -97,7 +101,12 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
     teamDex: teamDex(s),
     teamMilestones: TEAM_MILESTONES.map((m) => ({ ...m, done: (s.teamMilestones ?? []).includes(m.n) })),
     eggRewards: EGG_REWARDS,
-    rules: { champLevels: CHAMP_LEVELS, capture: CAPTURE, xp: XP, imposeEvery: IMPOSE_EVERY, modeEvery: MODE_EVERY, modes: Object.entries(ACTIVITIES).map(([key, a]) => ({ key, label: a.label, hint: a.hint })), tiers: TIERS, roleGoals: ROLE_GOALS, defaultGoals: goalsFor("") },
+    mapSpots: mapSpotsView(s),
+    regions: Object.fromEntries((Object.keys(REGION_NAMES) as RegionId[]).map((id) => {
+      const i = ROAD.findIndex((r) => r.region === id);
+      return [id, { name: REGION_NAMES[id], bonus: REGION_BONUS, from: ROAD[i]?.from, to: i >= 0 ? (ROAD[i + 1]?.from ?? 14) - 1 : undefined, champs: championsOf(id) }];
+    })),
+    rules: { champLevels: CHAMP_LEVELS, capture: CAPTURE, regionBonus: REGION_BONUS, streaks: STREAKS, encounterXp: ENCOUNTER_XP, xp: XP, imposeEvery: IMPOSE_EVERY, modeEvery: MODE_EVERY, modes: Object.entries(ACTIVITIES).map(([key, a]) => ({ key, label: a.label, hint: a.hint })), tiers: TIERS, roleGoals: ROLE_GOALS, defaultGoals: goalsFor("") },
     trophies: trophyView(s, me),
     matches: s.matches.slice(0, 50),
     ledger: s.ledger.slice(-100).reverse(),

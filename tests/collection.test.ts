@@ -63,7 +63,7 @@ describe("captures", () => {
   });
   it("lists kills and assists on enemies only", () => {
     const m = match([part({ puuid: "a" }), part({ puuid: "b", champion: "Lux" }), part({ puuid: "z", champion: "Zed", teamId: 200 }), part({ puuid: "y", champion: "Ahri", teamId: 200 })]);
-    expect(involvements(kills, "a", m)).toEqual([{ kind: "kill", n: 1, victim: "Zed" }, { kind: "kill", n: 2, victim: "Ahri" }]);
+    expect(involvements(kills, "a", m)).toEqual([{ kind: "kill", n: 1, victim: "Zed", streak: 1 }, { kind: "kill", n: 2, victim: "Ahri", streak: 2 }]);
     expect(involvements(kills, "b", m)).toEqual([{ kind: "assist", n: 1, victim: "Zed" }]);
   });
   it("upgrades owned cards and keeps gifts for fixed-pool players", () => {

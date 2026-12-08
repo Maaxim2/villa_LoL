@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { liveInvolvements, liveView, type LiveData, type LiveView } from "@/lib/live";
-import { rollCaptures } from "@/lib/collection";
+import { captureMods, rollCaptures } from "@/lib/collection";
 import { liveCapKey, type LiveCaptures } from "@/lib/collection-server";
 import { getChampions } from "@/lib/ddragon";
 import { loadState } from "@/lib/state";
@@ -44,7 +44,7 @@ export async function POST(req: NextRequest) {
       lc = { start, champion: view.champion, gameTime: view.gameTime, rolls: [] };
     }
     const inv = liveInvolvements(body.data!, champs.map((c) => c.id));
-    const { rolls } = rollCaptures(inv, pl.collection?.pity ?? 0, Math.random, lc.rolls);
+    const { rolls } = rollCaptures(inv, pl.collection?.pity ?? 0, Math.random, lc.rolls, captureMods(pl));
     const known = new Set(lc.rolls.map((r) => `${r.kind}${r.n}`));
     lc.rolls = rolls.map((r) => ({ ...r, t: lc!.rolls.find((x) => x.kind === r.kind && x.n === r.n)?.t ?? Date.now() }));
     lc.gameTime = view.gameTime;
