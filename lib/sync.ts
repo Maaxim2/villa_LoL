@@ -48,8 +48,10 @@ export async function syncAll(force = false) {
 
     // Reload just before writing to keep actions made during the Riot calls.
     state = await loadState();
-    const info = lookup((await getChampions()).champs);
-    for (const m of matches) processMatch(state, m, info, Math.random, extra.get(m.id));
+    const { champs } = await getChampions();
+    const info = lookup(champs);
+    const champions = champs.map((c) => c.id);
+    for (const m of matches) processMatch(state, m, info, Math.random, { ...extra.get(m.id), champions });
     if (state.collectionOn) {
       await fillCards(state);
       const notes = [...(await resolveSpots(state)), ...(await teamRewards(state))];
