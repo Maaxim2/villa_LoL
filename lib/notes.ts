@@ -6,7 +6,7 @@
 
 export const NOTE_ICONS = [
   "penta", "multikill", "capture", "build", "goal", "map", "streak", "mvp", "rank", "mastery",
-  "impose", "chest", "ticket", "theme", "bet", "draft", "king", "contract", "ban", "order", "villa", "mode",
+  "impose", "chest", "ticket", "theme", "bet", "draft", "king", "contract", "ban", "order", "villa", "mode", "fatigue",
 ] as const;
 export type NoteIcon = (typeof NOTE_ICONS)[number];
 

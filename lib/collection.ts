@@ -7,8 +7,12 @@ import type { ActivityKey, Card, Collection, MatchSummary, PartSummary, Player, 
 /* Rules                                                               */
 /* ------------------------------------------------------------------ */
 
-/** Chance to capture the enemy champion: per kill, per assist. Guaranteed after `pity` kills without one. */
-export const CAPTURE = { kill: 0.08, assist: 0.03, pity: 15 };
+/**
+ * Chance to capture the enemy champion: per kill, per assist. Guaranteed after `pity` kills without one.
+ * At most `perGame` captures in one game. Fixed-pool players (LePalouf) have their odds multiplied
+ * by `poolOdds` and at most `poolPerGame` capture per game.
+ */
+export const CAPTURE = { kill: 0.08, assist: 0.03, pity: 15, perGame: 3, poolOdds: 0.5, poolPerGame: 1 };
 /** Capture odds are multiplied by this for champions of the region where the player stands on the map. */
 export const REGION_BONUS = 2;
 /** Kill streaks (kills without dying in the game) multiply the kill capture odds. */
@@ -47,10 +51,47 @@ export function spotChampion(state: Pick<State, "config">, spot: Pick<MapSpot, "
   return list[(h >>> 0) % list.length];
 }
 
-/** XP per game event; Elo = XP / 5 (see lib/elo.ts). A game is worth about 50 Elo. */
-export const XP = { game: 100, win: 50, kill: 10, assist: 5, capture: 40, build: 120, mvp: 60, goal: 60 };
+/**
+ * XP per game event; Elo = XP / 5 (see lib/elo.ts). A game is worth about 50 Elo.
+ * `goal` is LePalouf's reward per role goal met. He has no cards, so no card build to respect:
+ * his 4 goals together are worth one build respected (4 x 30 = 120 XP = +24 Elo). It was 60 per
+ * goal, which gave him up to +48 Elo per game on top of the same base as everyone.
+ */
+export const XP = { game: 100, win: 50, kill: 10, assist: 5, capture: 40, build: 120, mvp: 60, goal: 30 };
 /** XP for each challenge point (contract, theme, draft...): 1 point = +5 Elo. */
 export const XP_PER_POINT = 25;
+
+/**
+ * Champion fatigue: playing the same champion again and again wears it out. Among your last
+ * `window` games that counted, the more were on this champion, the less Elo a new game on it
+ * brings: `mult[n]` for n previous games on it. With window 2: from the 2nd game out of 3.
+ * Not for fixed-pool players (LePalouf), nor for a champion you did not choose (chest, reverse
+ * draft, imposition, theme loan).
+ */
+export const FATIGUE = { window: 2, mult: [1, 0.75, 0.5] };
+
+/** Fatigue of a champion for a player, from the games that counted before `before`. */
+export function fatigueOf(state: Pick<State, "matches">, pl: Player, champ: string, before = Infinity) {
+  if (isPoolPlayer(pl)) return { games: 0, mult: 1 };
+  const recent = state.matches
+    .filter((m) => m.start < before)
+    .map((m) => ({ start: m.start, t: m.tracked.find((t) => t.puuid === pl.puuid) }))
+    .filter((x) => x.t && x.t.counted !== false)
+    .sort((a, b) => b.start - a.start)
+    .slice(0, FATIGUE.window);
+  const games = recent.filter((x) => same(x.t!.champion, champ)).length;
+  return { games, mult: FATIGUE.mult[Math.min(games, FATIGUE.mult.length - 1)] };
+}
+
+/** Was this champion given to the player for the game (chest, reverse draft, imposition, theme loan)? */
+export function isGivenChamp(state: State, pl: Player, champ: string, start: number) {
+  if (pl.roulette && start >= pl.roulette.createdAt && same(pl.roulette.key, champ)) return true;
+  const dp = state.draft?.picks[pl.puuid];
+  if (dp?.champ && dp.at != null && start >= dp.at && same(dp.champ, champ)) return true;
+  if ((state.imposed ?? []).some((x) => x.target === pl.puuid && x.champ && start >= x.at && same(x.champ, champ))) return true;
+  const loan = state.theme?.loans?.[pl.puuid];
+  return !!loan && start >= state.theme!.createdAt && same(loan, champ);
+}
 
 /** Champion level (1 to 7) from the XP earned while playing it. */
 export const CHAMP_LEVELS = [0, 200, 500, 900, 1400, 2000, 2800];
@@ -188,14 +229,19 @@ export interface Involvement {
   streak?: number;
 }
 
-/** What changes a player's capture odds: the region where they stand on the map. */
+/** What changes a player's capture odds: the region where they stand on the map, a fixed pool. */
 export interface CaptureMods {
   region?: RegionId;
+  /** Odds multiplier (fixed-pool players). */
+  odds?: number;
+  /** Most captures in one game. */
+  max?: number;
 }
 
 /** The capture modifiers of a player right now. */
 export function captureMods(pl: Player): CaptureMods {
-  return { region: regionAtElo(eloOf(pl.collection?.xp ?? 0)) };
+  const region = regionAtElo(eloOf(pl.collection?.xp ?? 0));
+  return isPoolPlayer(pl) ? { region, odds: CAPTURE.poolOdds, max: CAPTURE.poolPerGame } : { region, max: CAPTURE.perGame };
 }
 
 export function streakOf(streak = 0) {
@@ -209,19 +255,29 @@ export function captureOdds(x: Pick<Involvement, "kind" | "victim" | "streak">, 
   let p = CAPTURE[x.kind];
   if (mods.region && champRegion(x.victim) === mods.region) p *= REGION_BONUS;
   if (x.kind === "kill") p *= streakOf(x.streak)?.mult ?? 1;
+  p *= mods.odds ?? 1;
   return Math.min(MAX_ODDS, p);
 }
 
-/** Rolls the capture attempts in order, reusing the results already drawn live by the overlay. */
+/**
+ * Rolls the capture attempts in order, reusing the results already drawn live by the overlay.
+ * Once the player has `mods.max` captures in the game, the next kills capture nothing (and do not
+ * count toward the pity either).
+ */
 export function rollCaptures(inv: Involvement[], pity: number, rnd = Math.random, preset: CaptureRoll[] = [], mods: CaptureMods = {}) {
   const rolls: CaptureRoll[] = [];
+  let got = 0;
   for (const x of inv) {
+    if (mods.max != null && got >= mods.max) {
+      rolls.push({ kind: x.kind, n: x.n, victim: x.victim, captured: false });
+      continue;
+    }
     const done = preset.find((r) => r.kind === x.kind && r.n === x.n && same(r.victim, x.victim));
     let captured: boolean;
     if (done) captured = done.captured;
     else if (x.kind === "kill" && pity + 1 >= CAPTURE.pity) captured = true;
     else captured = rnd() < captureOdds(x, mods);
-    if (captured) pity = 0;
+    if (captured) { pity = 0; got++; }
     else if (x.kind === "kill") pity++;
     rolls.push({ kind: x.kind, n: x.n, victim: x.victim, captured });
   }
@@ -288,6 +344,8 @@ export interface CollectionInput {
   presets?: Record<string, CaptureRoll[]>;
   /** XP won through the challenges of this game (contracts, theme, bingo...), per player. */
   bonusXp?: Record<string, number>;
+  /** Players whose champion was given for this game (chest, draft, imposition, loan): no fatigue. */
+  given?: Set<string>;
 }
 
 /**
@@ -359,6 +417,14 @@ export function applyCollection(
         c.tokens.mode++;
         notes.push(`[mode] ${pl.gameName} a ${c.mvps} MVP : jeton « Choix du mode » gagné`);
       }
+    }
+
+    // Champion fatigue: the same champion too often brings less.
+    const tired = (input.given ? input.given.has(p.puuid) : isGivenChamp(state, pl, p.champion, m.start)) ? undefined : fatigueOf(state, pl, p.champion, m.start);
+    if (tired && tired.mult < 1) {
+      const kept = Math.round(xp * tired.mult);
+      notes.push(`[fatigue] ${p.champion} est fatigué pour ${pl.gameName} (${tired.games + 1}e game sur les ${FATIGUE.window + 1} dernières) : Elo ×${String(tired.mult).replace(".", ",")}, ${eloGain(kept - xp)}`);
+      xp = kept;
     }
 
     // Champion level: what this game brought on the champion played.

@@ -1,5 +1,5 @@
 import { totals, contractDef, THEMES, POINTS, ROLES, ACTIVITIES, REROLL_MAX } from "./challenges";
-import { allowedChamps, CAPTURE, captureMods, ENCOUNTER_XP, REGION_BONUS, STREAKS, CHAMP_LEVELS, champLevel, goalsFor, MODE_EVERY, ROLE_GOALS, TEAM_MILESTONES, teamDex, TIERS, XP, XP_PER_POINT } from "./collection";
+import { allowedChamps, CAPTURE, FATIGUE, fatigueOf, captureMods, ENCOUNTER_XP, REGION_BONUS, STREAKS, CHAMP_LEVELS, champLevel, goalsFor, MODE_EVERY, ROLE_GOALS, TEAM_MILESTONES, teamDex, TIERS, XP, XP_PER_POINT } from "./collection";
 import { EGG_REWARDS } from "./eggs";
 import { mapSpotsView } from "./spots";
 import { championsOf, REGION_NAMES, roadRange, type RegionId } from "./regions";
@@ -66,7 +66,7 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
       rerolls: p.rerolls ?? 0,
       collection: p.collection && {
         starter: p.collection.starter,
-        cards: p.collection.cards.map((c) => ({ ...c, level: champLevel(c.xp) })),
+        cards: p.collection.cards.map((c) => ({ ...c, level: champLevel(c.xp), fatigue: fatigueOf(s, p, c.champ) })),
         xp: p.collection.xp,
         elo: eloOf(p.collection.xp),
         rank: rankOf(eloOf(p.collection.xp)),
@@ -100,7 +100,7 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
     mapSpots: mapSpotsView(s),
     regions: Object.fromEntries((Object.keys(REGION_NAMES) as RegionId[]).map((id) => [id, { name: REGION_NAMES[id], bonus: REGION_BONUS, ...roadRange(id), champs: championsOf(id) }])),
     elo: { base: ELO_BASE, summit: ELO_SUMMIT, xpPerElo: XP_PER_ELO, buildEvery: BUILD_EVERY, imposeEvery: IMPOSE_EVERY_ELO, ranks: RANKS, pointXp: XP_PER_POINT },
-    rules: { champLevels: CHAMP_LEVELS, capture: CAPTURE, regionBonus: REGION_BONUS, streaks: STREAKS, encounterXp: ENCOUNTER_XP, xp: XP, modeEvery: MODE_EVERY, modes: Object.entries(ACTIVITIES).map(([key, a]) => ({ key, label: a.label, hint: a.hint })), tiers: TIERS, roleGoals: ROLE_GOALS, defaultGoals: goalsFor("") },
+    rules: { fatigue: FATIGUE, champLevels: CHAMP_LEVELS, capture: CAPTURE, regionBonus: REGION_BONUS, streaks: STREAKS, encounterXp: ENCOUNTER_XP, xp: XP, modeEvery: MODE_EVERY, modes: Object.entries(ACTIVITIES).map(([key, a]) => ({ key, label: a.label, hint: a.hint })), tiers: TIERS, roleGoals: ROLE_GOALS, defaultGoals: goalsFor("") },
     trophies: trophiesView(s),
     matches: [...s.matches].sort((a, b) => b.start - a.start).slice(0, 50).map((m) => ({
       ...m,
