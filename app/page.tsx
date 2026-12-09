@@ -1099,6 +1099,44 @@ function ImposeForm({ state, send, busy, me, kind }: Ctx & { kind: "mvpOrder" | 
   );
 }
 
+/** Who has a tired champion, why, and when it is fresh again. */
+function FatiguePanel({ state }: { state: PublicState }) {
+  const F = state.rules.fatigue;
+  const rows = state.players.flatMap((p) => p.fatigue.map((f) => ({ ...f, who: p.gameName, key: p.puuid + f.champ })));
+  const pool = state.players.filter((p) => p.pool.length).map((p) => p.gameName);
+  const x = (n: number) => `×${String(n).replace(".", ",")}`;
+  return (
+    <section className="blk wide">
+      <Title icon="hourglass">Fatigue des champions</Title>
+      <Holo>
+        <p className="muted" style={{ marginTop: 0 }}>
+          Rejouer un champion que tu as joué dans tes {F.window} dernières games fatigue : l&apos;Elo de cette game est multiplié par {x(F.mult[1])}
+          {F.mult.length > 2 && <> (et par {x(F.mult[2])} s&apos;il était sur les {F.window})</>}. Jouer d&apos;autres champions le repose.
+          Un champion imposé (coffre, draft, imposition) ne compte pas{pool.length > 0 && <>, et {pool.join(" et ")} n&apos;est jamais fatigué</>}.
+        </p>
+        {rows.length === 0 ? (
+          <p className="muted" style={{ marginBottom: 0 }}>Aucun champion fatigué en ce moment.</p>
+        ) : (
+          <div className="stack">
+            {rows.map((r) => (
+              <div key={r.key} className="ledger-row fatigue-row">
+                <span className="row" style={{ gap: 8 }}>
+                  <img src={icon(state.ddVersion, r.champ)} alt="" width={26} height={26} style={{ borderRadius: "50%" }} />
+                  <span>
+                    <b>{r.who}</b> · {champLabel(state, r.champ)}
+                    <small className="muted"> joué {r.games} fois sur ses {F.window} dernières games, reposé après {r.restIn} game{r.restIn > 1 ? "s" : ""} sur un autre champion</small>
+                  </span>
+                </span>
+                <b className="fatigue-mult">Prochaine game {x(r.mult)}</b>
+              </div>
+            ))}
+          </div>
+        )}
+      </Holo>
+    </section>
+  );
+}
+
 function CardTile({ state, card, onOpen }: { state: PublicState; card: CardT; onOpen: () => void }) {
   const tier = state.rules.tiers[card.tier] ?? "";
   return (
@@ -1108,8 +1146,8 @@ function CardTile({ state, card, onOpen }: { state: PublicState; card: CardT; on
         {card.from === "starter" && <span className="card-from">Départ</span>}
         <span className="card-lvl" aria-label={`Maîtrise ${card.level.level}`}><i>{card.level.level}</i></span>
         {card.fatigue.mult < 1 && (
-          <span className="card-fatigue" title={`Joué ${card.fatigue.games} fois sur tes ${state.rules.fatigue.window} dernières games : Elo de la prochaine game ×${String(card.fatigue.mult).replace(".", ",")}`}>
-            <Icon name="hourglass" size={12} /> Fatigué ×{String(card.fatigue.mult).replace(".", ",")}
+          <span className="card-fatigue" title={`Joué ${card.fatigue.games} fois sur tes ${state.rules.fatigue.window} dernières games : si tu le rejoues à la prochaine game, Elo ×${String(card.fatigue.mult).replace(".", ",")}`}>
+            <Icon name="hourglass" size={12} /> Prochaine game ×{String(card.fatigue.mult).replace(".", ",")}
           </span>
         )}
       </div>
@@ -1444,6 +1482,7 @@ function CollectionTab(ctx: Ctx) {
               {col?.region && state.regions[col.region] ? <> (en ce moment <b>{state.regions[col.region].name}</b>)</> : null}, et sur tes séries de kills sans mourir
               {" "}({R.streaks.map((x) => `${x.at} kills ×${String(x.mult).replace(".", ",")}`).join(", ")}).
               {isPool ? ` Avec un pool fixe : chances ×${String(R.capture.poolOdds).replace(".", ",")} et ${R.capture.poolPerGame} capture max par game.` : ` Au plus ${R.capture.perGame} captures par game.`}
+              {` Capture sauvage : ${Math.round(R.capture.wild * 100)} % de chances qu'un champion au hasard réponde à la place de celui tué.`}
             </p>
             {(() => {
               const next = state.mapSpots.find((sp) => !col?.spots.includes(sp.id) && sp.elo > (col?.elo ?? state.elo.base));
@@ -1553,6 +1592,8 @@ function CollectionTab(ctx: Ctx) {
           )}
         </section>
       )}
+
+      <FatiguePanel state={state} />
 
       {sheet && (() => {
         const owner = state.players.find((p) => p.puuid === sheet.puuid);

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addCapture, addXp, allowedChamps, themeLoans, champLevel, CAPTURE, FATIGUE, fatigueOf, captureMods, captureOdds, gameCounts, goalResults, involvements, rollCaptures, XP, XP_PER_POINT } from "../lib/collection";
+import { addCapture, addXp, allowedChamps, themeLoans, champLevel, CAPTURE, FATIGUE, fatigueList, fatigueOf, captureMods, captureOdds, gameCounts, goalResults, involvements, rollCaptures, XP, XP_PER_POINT } from "../lib/collection";
 import { processMatch, totals } from "../lib/challenges";
 import { ELO_BASE, eloOf, rankOf, xpForElo } from "../lib/elo";
 import { defaultState } from "../lib/state";
@@ -222,5 +222,31 @@ describe("captures per game", () => {
     // A roll at 0.05 captures for everyone else (8 %) but not for him (4 %).
     expect(rollCaptures([{ kind: "kill", n: 1, victim: "Zed" }], 0, () => 0.05, [], pal).rolls[0].captured).toBe(false);
     expect(rollCaptures([{ kind: "kill", n: 1, victim: "Zed" }], 0, () => 0.05, [], captureMods(s.players[0])).rolls[0].captured).toBe(true);
+  });
+});
+
+describe("wild captures and fatigue panel", () => {
+  it("sometimes captures a random champion instead of the one killed", () => {
+    const s = setup();
+    const m = match([part({ puuid: "a", champion: "Garen", kills: 1 }), part({ puuid: "z", champion: "Zed", teamId: 200 })]);
+    // rnd 0: the kill captures, the wild roll hits (0 < 10 %), and the first other champion answers.
+    processMatch(s, m, () => undefined, always, { kills: [{ t: 1, killer: "a", victim: "z", assisters: [] }], champions: ["Zed", "Teemo", "Lux"] });
+    const cards = s.players[0].collection!.cards.map((c) => c.champ);
+    expect(cards).toContain("Teemo");
+    expect(cards).not.toContain("Zed");
+    expect(s.matches[0].notes.some((n) => n.includes("Capture sauvage"))).toBe(true);
+  });
+
+  it("lists the tired champions with the games needed to rest", () => {
+    const s = setup();
+    const solo = (champion: string, start: number) =>
+      processMatch(s, { ...match([part({ puuid: "a", champion, win: false, items: [] })]), id: `G${start}`, start }, () => undefined, never, { kills: [] });
+    solo("Garen", 10_000);
+    // One game on Garen: playing it again next is the 2nd out of 3.
+    expect(fatigueList(s, s.players[0])).toEqual([{ champ: "Garen", games: 1, mult: FATIGUE.mult[1], restIn: 2 }]);
+    s.players[0].collection!.cards.push({ champ: "Darius", tier: 1, builds: [], from: "capture", at: 0 });
+    solo("Darius", 20_000);
+    expect(fatigueList(s, s.players[0]).find((f) => f.champ === "Garen")?.restIn).toBe(1);
+    expect(fatigueList(s, s.players[2])).toEqual([]);
   });
 });

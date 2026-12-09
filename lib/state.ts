@@ -1,5 +1,5 @@
 import { totals, contractDef, THEMES, POINTS, ROLES, ACTIVITIES, REROLL_MAX } from "./challenges";
-import { allowedChamps, CAPTURE, FATIGUE, fatigueOf, captureMods, ENCOUNTER_XP, REGION_BONUS, STREAKS, CHAMP_LEVELS, champLevel, goalsFor, MODE_EVERY, ROLE_GOALS, TEAM_MILESTONES, teamDex, TIERS, XP, XP_PER_POINT } from "./collection";
+import { allowedChamps, CAPTURE, FATIGUE, fatigueList, fatigueOf, captureMods, ENCOUNTER_XP, REGION_BONUS, STREAKS, CHAMP_LEVELS, champLevel, goalsFor, MODE_EVERY, ROLE_GOALS, TEAM_MILESTONES, teamDex, TIERS, XP, XP_PER_POINT } from "./collection";
 import { EGG_REWARDS } from "./eggs";
 import { mapSpotsView } from "./spots";
 import { championsOf, REGION_NAMES, roadRange, type RegionId } from "./regions";
@@ -78,6 +78,7 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
         spots: p.collection.eventsSeen ?? [],
         region: captureMods(p).region,
       },
+      fatigue: s.collectionOn ? fatigueList(s, p) : [],
       allowed: s.collectionOn && !p.pool?.length ? allowedChamps(s, p, Date.now()) : undefined,
       hasContract: !!p.contract,
       contract:

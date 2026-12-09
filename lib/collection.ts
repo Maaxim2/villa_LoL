@@ -11,8 +11,9 @@ import type { ActivityKey, Card, Collection, MatchSummary, PartSummary, Player, 
  * Chance to capture the enemy champion: per kill, per assist. Guaranteed after `pity` kills without one.
  * At most `perGame` captures in one game. Fixed-pool players (LePalouf) have their odds multiplied
  * by `poolOdds` and at most `poolPerGame` capture per game.
+ * `wild`: chance that a capture brings a random champion instead of the one killed.
  */
-export const CAPTURE = { kill: 0.08, assist: 0.03, pity: 15, perGame: 3, poolOdds: 0.5, poolPerGame: 1 };
+export const CAPTURE = { kill: 0.08, assist: 0.03, pity: 15, perGame: 3, poolOdds: 0.5, poolPerGame: 1, wild: 0.1 };
 /** Capture odds are multiplied by this for champions of the region where the player stands on the map. */
 export const REGION_BONUS = 2;
 /** Kill streaks (kills without dying in the game) multiply the kill capture odds. */
@@ -81,6 +82,36 @@ export function fatigueOf(state: Pick<State, "matches">, pl: Player, champ: stri
     .slice(0, FATIGUE.window);
   const games = recent.filter((x) => same(x.t!.champion, champ)).length;
   return { games, mult: FATIGUE.mult[Math.min(games, FATIGUE.mult.length - 1)] };
+}
+
+/** A random champion for a wild capture, never the one killed. */
+export function wildChamp(champions: string[], victim: string, rnd = Math.random) {
+  const list = champions.filter((c) => !same(c, victim));
+  return list.length ? list[Math.floor(rnd() * list.length)] : undefined;
+}
+
+/**
+ * Fatigue of every champion a player played lately, for the fatigue panel: how many of the
+ * last games were on it, the multiplier of the next game on it, and the games on other
+ * champions needed before it is fresh again.
+ */
+export function fatigueList(state: Pick<State, "matches">, pl: Player) {
+  if (isPoolPlayer(pl)) return [];
+  const recent = state.matches
+    .map((m) => ({ start: m.start, t: m.tracked.find((t) => t.puuid === pl.puuid) }))
+    .filter((x) => x.t && x.t.counted !== false)
+    .sort((a, b) => b.start - a.start)
+    .slice(0, FATIGUE.window)
+    .map((x) => x.t!.champion);
+  const out: { champ: string; games: number; mult: number; restIn: number }[] = [];
+  recent.forEach((champ, i) => {
+    if (out.some((o) => same(o.champ, champ))) return;
+    const games = recent.filter((c) => same(c, champ)).length;
+    const mult = FATIGUE.mult[Math.min(games, FATIGUE.mult.length - 1)];
+    // The newest game on it (index i) leaves the window after window - i games on other champions.
+    if (mult < 1) out.push({ champ, games, mult, restIn: FATIGUE.window - i });
+  });
+  return out;
 }
 
 /** Was this champion given to the player for the game (chest, reverse draft, imposition, theme loan)? */
@@ -344,6 +375,8 @@ export interface CollectionInput {
   presets?: Record<string, CaptureRoll[]>;
   /** XP won through the challenges of this game (contracts, theme, bingo...), per player. */
   bonusXp?: Record<string, number>;
+  /** Every champion id (Data Dragon), for the wild captures. */
+  champions?: string[];
   /** Players whose champion was given for this game (chest, draft, imposition, loan): no fatigue. */
   given?: Set<string>;
 }
@@ -398,9 +431,16 @@ export function applyCollection(
       const best = streakOf(Math.max(0, ...inv.map((x) => x.streak ?? 0)));
       if (best) notes.push(`[streak] ${pl.gameName} : ${best.label} (captures ×${String(best.mult).replace(".", ",")})`);
       for (const r of rolls.filter((x) => x.captured)) {
+        // Wild capture: now and then, a random champion answers instead of the one killed.
+        const aimed = r.victim;
+        const wild = input.champions?.length && rnd() < CAPTURE.wild ? wildChamp(input.champions, r.victim, rnd) : undefined;
+        if (wild) {
+          notes.push(`[capture] Capture sauvage : ${pl.gameName} visait ${r.victim}, c'est ${wild} qui répond`);
+          r.victim = wild;
+        }
         const what = addCapture(pl, r.victim, m.start);
         xp += XP.capture;
-        if (mods.region && champRegion(r.victim) === mods.region) notes.push(`[map] Capture en terre natale (${REGION_NAMES[mods.region]}) : chances ×${REGION_BONUS}`);
+        if (!wild && mods.region && champRegion(aimed) === mods.region) notes.push(`[map] Capture en terre natale (${REGION_NAMES[mods.region]}) : chances ×${REGION_BONUS}`);
         notes.push(
           what === "gift" ? `[capture] ${pl.gameName} capture ${r.victim} (carte à offrir)`
           : what === "new" ? `[capture] ${pl.gameName} capture ${r.victim} !`
