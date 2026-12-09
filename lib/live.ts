@@ -190,10 +190,12 @@ export function liveView(state: State, pl: Player, data: LiveData): LiveView | u
     const bonus: string[] = [];
     if (mods.region) bonus.push(`Champions de ${REGION_NAMES[mods.region]} : chances ×${REGION_BONUS}`);
     if (st) bonus.push(`${st.label} (${streak} kills) : kills ×${String(st.mult).replace(".", ",")}`);
+    if (mods.odds != null && mods.odds !== 1) bonus.push(`Pool fixe : chances ×${String(mods.odds).replace(".", ",")}`);
+    if (mods.max != null) bonus.push(`${mods.max} capture${mods.max > 1 ? "s" : ""} max par game`);
     collection = {
       counts: gameCounts(state, pl, p.champion, Date.now()),
-      kill: captureOdds({ kind: "kill", victim: "", streak: streak + 1 }),
-      assist: captureOdds({ kind: "assist", victim: "" }),
+      kill: captureOdds({ kind: "kill", victim: "", streak: streak + 1 }, { odds: mods.odds }),
+      assist: captureOdds({ kind: "assist", victim: "" }, { odds: mods.odds }),
       bonus,
       pityLeft: Math.max(1, CAPTURE.pity - (pl.collection?.pity ?? 0)),
       card: card && { tier: card.tier, builds: card.builds },

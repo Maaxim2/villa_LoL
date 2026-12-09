@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addCapture, addXp, allowedChamps, themeLoans, champLevel, CAPTURE, FATIGUE, fatigueOf, gameCounts, goalResults, involvements, rollCaptures, XP, XP_PER_POINT } from "../lib/collection";
+import { addCapture, addXp, allowedChamps, themeLoans, champLevel, CAPTURE, FATIGUE, fatigueOf, captureMods, captureOdds, gameCounts, goalResults, involvements, rollCaptures, XP, XP_PER_POINT } from "../lib/collection";
 import { processMatch, totals } from "../lib/challenges";
 import { ELO_BASE, eloOf, rankOf, xpForElo } from "../lib/elo";
 import { defaultState } from "../lib/state";
@@ -172,17 +172,18 @@ describe("champion fatigue", () => {
     for (let i = 1; i <= 6; i++) solo(s, "a", "Garen", i * 10_000);
     const gains = [1, 2, 3, 4, 5, 6].map((i) => gainOf(s, `G${i * 10_000}`, "a"));
     const full = XP.game;
-    expect(gains).toEqual([full, full, ...[2, 3, 4, 4].map((n) => Math.round(full * FATIGUE.mult[n]))]);
+    // From the 2nd game out of the last 3 on the same champion.
+    expect(gains).toEqual([full, ...[1, 2, 2, 2, 2].map((n) => Math.round(full * FATIGUE.mult[n]))]);
     expect(s.matches[0].notes.some((n) => n.startsWith("[fatigue] Garen est fatigué pour A"))).toBe(true);
-    expect(fatigueOf(s, s.players[0], "Garen")).toEqual({ games: 4, mult: FATIGUE.mult[4] });
+    expect(fatigueOf(s, s.players[0], "Garen")).toEqual({ games: 2, mult: FATIGUE.mult[2] });
   });
 
   it("wears off when other champions are played", () => {
     const s = setup();
     s.players[0].collection!.cards.push({ champ: "Darius", tier: 1, builds: [], from: "capture", at: 0 });
-    ["Garen", "Garen", "Darius", "Darius", "Darius"].forEach((c, i) => solo(s, "a", c, (i + 1) * 10_000));
-    expect(fatigueOf(s, s.players[0], "Garen").mult).toBe(1); // 1 Garen in the last 4
-    expect(fatigueOf(s, s.players[0], "Darius").mult).toBe(FATIGUE.mult[3]);
+    ["Garen", "Garen", "Darius", "Darius"].forEach((c, i) => solo(s, "a", c, (i + 1) * 10_000));
+    expect(fatigueOf(s, s.players[0], "Garen").mult).toBe(1); // no Garen in the last 2
+    expect(fatigueOf(s, s.players[0], "Darius").mult).toBe(FATIGUE.mult[2]);
   });
 
   it("spares LePalouf and the champions you did not choose", () => {
@@ -198,3 +199,28 @@ describe("champion fatigue", () => {
   });
 });
 const POINTS_ROULETTE_XP = 2 * XP_PER_POINT; // roulettePlayed, lost game
+
+describe("captures per game", () => {
+  const many = (killer: string, n: number): KillEvent[] => Array.from({ length: n }, (_, i) => ({ t: i + 1, killer, victim: i % 2 ? "z" : "y", assisters: [] }));
+  const game = (puuid: string, champion: string) =>
+    match([part({ puuid, champion, kills: 6 }), part({ puuid: "z", champion: "Zed", teamId: 200 }), part({ puuid: "y", champion: "Ahri", teamId: 200 })]);
+
+  it("caps the captures at 3 per game", () => {
+    const s = setup();
+    processMatch(s, game("a", "Garen"), () => undefined, always, { kills: many("a", 6) });
+    const t = s.matches[0].tracked.find((x) => x.puuid === "a")!;
+    expect(s.matches[0].notes.filter((n) => n.startsWith("[capture] A ")).length).toBe(CAPTURE.perGame);
+    expect(t.captures?.length ?? 0).toBeLessThanOrEqual(CAPTURE.perGame);
+  });
+
+  it("gives LePalouf lower odds and 1 capture per game", () => {
+    const s = setup();
+    processMatch(s, game("p", "Veigar"), () => undefined, always, { kills: many("p", 6) });
+    expect(s.players[2].collection!.gifts).toHaveLength(CAPTURE.poolPerGame);
+    const pal = captureMods(s.players[2]);
+    expect(captureOdds({ kind: "kill", victim: "Zed" }, pal)).toBeCloseTo(CAPTURE.kill * CAPTURE.poolOdds);
+    // A roll at 0.05 captures for everyone else (8 %) but not for him (4 %).
+    expect(rollCaptures([{ kind: "kill", n: 1, victim: "Zed" }], 0, () => 0.05, [], pal).rolls[0].captured).toBe(false);
+    expect(rollCaptures([{ kind: "kill", n: 1, victim: "Zed" }], 0, () => 0.05, [], captureMods(s.players[0])).rolls[0].captured).toBe(true);
+  });
+});
