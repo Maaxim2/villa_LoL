@@ -47,10 +47,47 @@ export function spotChampion(state: Pick<State, "config">, spot: Pick<MapSpot, "
   return list[(h >>> 0) % list.length];
 }
 
-/** XP per game event; Elo = XP / 5 (see lib/elo.ts). A game is worth about 50 Elo. */
-export const XP = { game: 100, win: 50, kill: 10, assist: 5, capture: 40, build: 120, mvp: 60, goal: 60 };
+/**
+ * XP per game event; Elo = XP / 5 (see lib/elo.ts). A game is worth about 50 Elo.
+ * `goal` is LePalouf's reward per role goal met. He has no cards, so no card build to respect:
+ * his 4 goals together are worth one build respected (4 x 30 = 120 XP = +24 Elo). It was 60 per
+ * goal, which gave him up to +48 Elo per game on top of the same base as everyone.
+ */
+export const XP = { game: 100, win: 50, kill: 10, assist: 5, capture: 40, build: 120, mvp: 60, goal: 30 };
 /** XP for each challenge point (contract, theme, draft...): 1 point = +5 Elo. */
 export const XP_PER_POINT = 25;
+
+/**
+ * Champion fatigue: playing the same champion again and again wears it out. Among your last
+ * `window` games that counted, the more were on this champion, the less Elo a new game on it
+ * brings: `mult[n]` for n previous games on it (the 2nd game in a row is still free).
+ * Not for fixed-pool players (LePalouf), nor for a champion you did not choose (chest, reverse
+ * draft, imposition, theme loan).
+ */
+export const FATIGUE = { window: 4, mult: [1, 1, 0.85, 0.7, 0.55] };
+
+/** Fatigue of a champion for a player, from the games that counted before `before`. */
+export function fatigueOf(state: Pick<State, "matches">, pl: Player, champ: string, before = Infinity) {
+  if (isPoolPlayer(pl)) return { games: 0, mult: 1 };
+  const recent = state.matches
+    .filter((m) => m.start < before)
+    .map((m) => ({ start: m.start, t: m.tracked.find((t) => t.puuid === pl.puuid) }))
+    .filter((x) => x.t && x.t.counted !== false)
+    .sort((a, b) => b.start - a.start)
+    .slice(0, FATIGUE.window);
+  const games = recent.filter((x) => same(x.t!.champion, champ)).length;
+  return { games, mult: FATIGUE.mult[Math.min(games, FATIGUE.mult.length - 1)] };
+}
+
+/** Was this champion given to the player for the game (chest, reverse draft, imposition, theme loan)? */
+export function isGivenChamp(state: State, pl: Player, champ: string, start: number) {
+  if (pl.roulette && start >= pl.roulette.createdAt && same(pl.roulette.key, champ)) return true;
+  const dp = state.draft?.picks[pl.puuid];
+  if (dp?.champ && dp.at != null && start >= dp.at && same(dp.champ, champ)) return true;
+  if ((state.imposed ?? []).some((x) => x.target === pl.puuid && x.champ && start >= x.at && same(x.champ, champ))) return true;
+  const loan = state.theme?.loans?.[pl.puuid];
+  return !!loan && start >= state.theme!.createdAt && same(loan, champ);
+}
 
 /** Champion level (1 to 7) from the XP earned while playing it. */
 export const CHAMP_LEVELS = [0, 200, 500, 900, 1400, 2000, 2800];
@@ -288,6 +325,8 @@ export interface CollectionInput {
   presets?: Record<string, CaptureRoll[]>;
   /** XP won through the challenges of this game (contracts, theme, bingo...), per player. */
   bonusXp?: Record<string, number>;
+  /** Players whose champion was given for this game (chest, draft, imposition, loan): no fatigue. */
+  given?: Set<string>;
 }
 
 /**
@@ -359,6 +398,14 @@ export function applyCollection(
         c.tokens.mode++;
         notes.push(`[mode] ${pl.gameName} a ${c.mvps} MVP : jeton « Choix du mode » gagné`);
       }
+    }
+
+    // Champion fatigue: the same champion too often brings less.
+    const tired = (input.given ? input.given.has(p.puuid) : isGivenChamp(state, pl, p.champion, m.start)) ? undefined : fatigueOf(state, pl, p.champion, m.start);
+    if (tired && tired.mult < 1) {
+      const kept = Math.round(xp * tired.mult);
+      notes.push(`[fatigue] ${p.champion} est fatigué pour ${pl.gameName} (${tired.games + 1}e game sur les ${FATIGUE.window + 1} dernières) : Elo ×${String(tired.mult).replace(".", ",")}, ${eloGain(kept - xp)}`);
+      xp = kept;
     }
 
     // Champion level: what this game brought on the champion played.

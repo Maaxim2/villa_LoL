@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addCapture, addXp, allowedChamps, themeLoans, champLevel, CAPTURE, gameCounts, goalResults, involvements, rollCaptures, XP, XP_PER_POINT } from "../lib/collection";
+import { addCapture, addXp, allowedChamps, themeLoans, champLevel, CAPTURE, FATIGUE, fatigueOf, gameCounts, goalResults, involvements, rollCaptures, XP, XP_PER_POINT } from "../lib/collection";
 import { processMatch, totals } from "../lib/challenges";
 import { ELO_BASE, eloOf, rankOf, xpForElo } from "../lib/elo";
 import { defaultState } from "../lib/state";
@@ -160,3 +160,41 @@ describe("theme loans and chest", () => {
     expect(s.players[1].collection!.cards.find((c) => c.champ === "Lux")!.tier).toBe(2);
   });
 });
+
+describe("champion fatigue", () => {
+  // Solo games (no MVP, no challenges): only the game XP moves, so the fatigue is easy to read.
+  const solo = (s: State, puuid: string, champion: string, start: number) =>
+    processMatch(s, { ...match([part({ puuid, champion, kills: 0, assists: 0, win: false, items: [] })]), id: `G${start}`, start }, () => undefined, never, { kills: [] });
+  const gainOf = (s: State, id: string, puuid: string) => s.matches.find((m) => m.id === id)!.tracked.find((t) => t.puuid === puuid)!.xp ?? 0;
+
+  it("lowers the Elo of a champion played again and again", () => {
+    const s = setup();
+    for (let i = 1; i <= 6; i++) solo(s, "a", "Garen", i * 10_000);
+    const gains = [1, 2, 3, 4, 5, 6].map((i) => gainOf(s, `G${i * 10_000}`, "a"));
+    const full = XP.game;
+    expect(gains).toEqual([full, full, ...[2, 3, 4, 4].map((n) => Math.round(full * FATIGUE.mult[n]))]);
+    expect(s.matches[0].notes.some((n) => n.startsWith("[fatigue] Garen est fatigué pour A"))).toBe(true);
+    expect(fatigueOf(s, s.players[0], "Garen")).toEqual({ games: 4, mult: FATIGUE.mult[4] });
+  });
+
+  it("wears off when other champions are played", () => {
+    const s = setup();
+    s.players[0].collection!.cards.push({ champ: "Darius", tier: 1, builds: [], from: "capture", at: 0 });
+    ["Garen", "Garen", "Darius", "Darius", "Darius"].forEach((c, i) => solo(s, "a", c, (i + 1) * 10_000));
+    expect(fatigueOf(s, s.players[0], "Garen").mult).toBe(1); // 1 Garen in the last 4
+    expect(fatigueOf(s, s.players[0], "Darius").mult).toBe(FATIGUE.mult[3]);
+  });
+
+  it("spares LePalouf and the champions you did not choose", () => {
+    const s = setup();
+    for (let i = 1; i <= 5; i++) solo(s, "p", "Veigar", i * 10_000);
+    expect(gainOf(s, "G50000", "p")).toBeGreaterThanOrEqual(XP.game);
+    expect(s.matches.some((m) => m.notes.some((n) => n.startsWith("[fatigue]")))).toBe(false);
+
+    for (let i = 1; i <= 4; i++) solo(s, "a", "Garen", 100_000 + i * 10_000);
+    s.players[0].roulette = { key: "Garen", createdAt: 150_000 } as Player["roulette"];
+    solo(s, "a", "Garen", 160_000);
+    expect(gainOf(s, "G160000", "a")).toBe(XP.game + POINTS_ROULETTE_XP);
+  });
+});
+const POINTS_ROULETTE_XP = 2 * XP_PER_POINT; // roulettePlayed, lost game

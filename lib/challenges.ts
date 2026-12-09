@@ -1,5 +1,5 @@
 import { eloOf, rankOf } from "./elo";
-import { addCapture, applyCollection, gameCounts, XP_PER_POINT, type CollectionInput } from "./collection";
+import { addCapture, applyCollection, gameCounts, isGivenChamp, XP_PER_POINT, type CollectionInput } from "./collection";
 import type {
   ChampInfo,
   LedgerEntry,
@@ -397,6 +397,8 @@ export function processMatch(
   // Collection rule: a game played outside your collection gives neither points nor captures.
   const countsMap = new Map(tracked.map((p) => [p.puuid, gameCounts(state, byPuuid.get(p.puuid)!, p.champion, m.start)]));
   const counts = (puuid: string) => countsMap.get(puuid) !== false;
+  // Champions given for this game (read now: the chest and the draft are cleared below).
+  const given = new Set(tracked.filter((p) => isGivenChamp(state, byPuuid.get(p.puuid)!, p.champion, m.start)).map((p) => p.puuid));
 
   for (const p of tracked) {
     const pl = byPuuid.get(p.puuid)!;
@@ -495,7 +497,7 @@ export function processMatch(
     if (!counts(e.puuid) || e.label === "Victoire" || e.label === "MVP de la game") continue;
     bonusXp[e.puuid] = (bonusXp[e.puuid] ?? 0) + e.points * XP_PER_POINT;
   }
-  applyCollection(state, m, tracked, counts, rec.mvp, notes, { ...input, bonusXp }, rnd);
+  applyCollection(state, m, tracked, counts, rec.mvp, notes, { ...input, bonusXp, given }, rnd);
 
   // The MVP picks the boulet's champion and role for the next game.
   if (rec.mvp && rec.boulet && rec.mvp !== rec.boulet && state.collectionOn) {

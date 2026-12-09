@@ -373,7 +373,7 @@ function Title({ icon, children }: { icon: IconName; children: React.ReactNode }
 const NOTE_ICON: Record<NoteIcon, IconName> = {
   penta: "penta", multikill: "bolt", capture: "card", build: "hammer", goal: "target", map: "map", streak: "flame",
   mvp: "star", rank: "climb", mastery: "crest", impose: "scroll", chest: "chest", ticket: "ticket", theme: "mask",
-  bet: "coin", draft: "users", king: "crown", contract: "eye", ban: "ban", order: "compass", villa: "trophy", mode: "crystal",
+  bet: "coin", draft: "users", king: "crown", contract: "eye", ban: "ban", order: "compass", villa: "trophy", mode: "crystal", fatigue: "hourglass",
 };
 function NoteLine({ note }: { note: string }) {
   const { icon, text } = parseNote(note);
@@ -534,6 +534,8 @@ function EloLadder({ state }: { state: PublicState }) {
     ["scroll", "Défis (contrat, thème, draft…)", `+${g(E.pointXp)} par point`],
     ["map", "Secret trouvé sur la carte", `+${g(state.eggRewards.xp)}`],
   ];
+  const F = R.fatigue;
+  const pool = state.players.filter((p) => p.pool.length).map((p) => p.gameName);
   const by = new Map<string, string[]>();
   for (const p of state.leaderboard) by.set(p.rank.id, [...(by.get(p.rank.id) ?? []), p.name]);
   return (
@@ -547,6 +549,10 @@ function EloLadder({ state }: { state: PublicState }) {
           <div key={label} className="elo-gain"><Icon name={ic} size={16} /><span>{label}</span><b>{v}</b></div>
         ))}
       </div>
+      <p className="muted small-note">
+        <Icon name="hourglass" size={14} /> Fatigue de champion : sur tes {F.window} dernières games, à partir de la 3e sur le même champion, l&apos;Elo de la game est multiplié par{" "}
+        {F.mult.slice(2).map((x) => `×${String(x).replace(".", ",")}`).join(", ")}. Un champion imposé (coffre, draft, imposition) ne fatigue pas.{pool.length > 0 && ` Pas de fatigue pour ${pool.join(" et ")}.`}
+      </p>
       <div className="elo-ranks">
         {[...E.ranks].reverse().map((r) => (
           <div key={r.id} className={`elo-rank rk-${r.id} ${by.has(r.id) ? "here" : ""}`}>
@@ -1101,6 +1107,11 @@ function CardTile({ state, card, onOpen }: { state: PublicState; card: CardT; on
         <span className="card-tier">{tier}</span>
         {card.from === "starter" && <span className="card-from">Départ</span>}
         <span className="card-lvl" aria-label={`Maîtrise ${card.level.level}`}><i>{card.level.level}</i></span>
+        {card.fatigue.mult < 1 && (
+          <span className="card-fatigue" title={`Joué ${card.fatigue.games} fois sur tes ${state.rules.fatigue.window} dernières games : Elo de la prochaine game ×${String(card.fatigue.mult).replace(".", ",")}`}>
+            <Icon name="hourglass" size={12} /> Fatigué ×{String(card.fatigue.mult).replace(".", ",")}
+          </span>
+        )}
       </div>
       <b>{champLabel(state, card.champ)}</b>
       <div className="card-builds">
