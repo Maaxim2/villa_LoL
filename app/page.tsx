@@ -669,7 +669,7 @@ function Chest({ state, me, send, busy }: Ctx) {
           ? `Un de tes champions (${mine.pool.join(" ou ")}) et un poste au hasard pour ta prochaine game.`
           : "Un champion au hasard pour ta prochaine game."}{" "}
         Joué = +{state.points.roulettePlayed * 5} Elo, gagné avec = +{state.points.rouletteWin * 5} Elo en plus.
-        {state.collectionOn && !mine?.pool.length && " Il compte pour ta collection, et une victoire avec lui capture sa carte (ou l'améliore si tu l'as déjà)."}
+        {state.collectionOn && !mine?.pool.length && " Il compte pour ta collection, et une victoire avec lui capture sa carte (si tu l'as déjà, c'est un champion au hasard que tu n'as pas)."}
       </p>
       <button className={`chest ${phase} ${locked ? "locked" : ""}`} onClick={open} disabled={!mine || locked} aria-label={locked ? `Coffre fermé jusqu'à ta prochaine game (actuel : ${current})` : current ? `Relancer le coffre avec une relance (actuel : ${current})` : "Ouvrir le coffre"}>
         <Dial size={190} />
@@ -684,7 +684,7 @@ function Chest({ state, me, send, busy }: Ctx) {
       {showPortrait && role && <div className="role-tag"><Icon name="globe" size={14} />Poste : {roleName(role)}</div>}
       {showPortrait && state.collectionOn && !mine?.pool.length && (
         <div className="role-tag"><Icon name="scroll" size={14} />
-          {mine?.collection?.cards.some((c) => c.champ.toLowerCase() === current!.toLowerCase()) ? "Déjà dans ta collection : gagne pour améliorer sa carte" : "Pas encore dans ta collection : gagne pour le capturer"}
+          {mine?.collection?.cards.some((c) => c.champ.toLowerCase() === current!.toLowerCase()) ? "Déjà dans ta collection : gagne pour capturer un champion au hasard que tu n'as pas" : "Pas encore dans ta collection : gagne pour le capturer"}
         </div>
       )}
       <div className="muted">
@@ -1319,7 +1319,7 @@ function ChampSheet({ state, card, mine, plans, send, busy, onClose }: { state: 
               {mine && plans > 0 && locked.length > 0 && (
                 <button className="btn small" disabled={busy} onClick={() => send("useBuildPlan", { champ: card.champ })}>Débloquer un stuff au hasard (1 plan)</button>
               )}
-              {mine && !plans && locked.length > 0 && <p className="muted small-note">Monte en Elo pour gagner des plans de stuff, ou recapture ce champion.</p>}
+              {mine && !plans && locked.length > 0 && <p className="muted small-note">Monte en Elo pour gagner des plans de stuff.</p>}
             </>
           )}
           {!top && <p className="muted">Chargement des stuffs les plus joués…</p>}
@@ -1483,6 +1483,7 @@ function CollectionTab(ctx: Ctx) {
               {" "}({R.streaks.map((x) => `${x.at} kills ×${String(x.mult).replace(".", ",")}`).join(", ")}).
               {isPool ? ` Avec un pool fixe : chances ×${String(R.capture.poolOdds).replace(".", ",")} et ${R.capture.poolPerGame} capture max par game.` : ` Au plus ${R.capture.perGame} captures par game.`}
               {` Capture sauvage : ${Math.round(R.capture.wild * 100)} % de chances qu'un champion au hasard réponde à la place de celui tué.`}
+              {" Si tu captures un champion que tu as déjà, c'est un champion au hasard que tu n'as pas qui le remplace."}
             </p>
             {(() => {
               const next = state.mapSpots.find((sp) => !col?.spots.includes(sp.id) && sp.elo > (col?.elo ?? state.elo.base));

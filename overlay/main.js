@@ -121,7 +121,7 @@ async function tick() {
     lastQuests = new Map(view.quests.map((q) => [q.label, q.status]));
     const dd = "https://ddragon.leagueoflegends.com/cdn/" + view.ddVersion;
     notify([
-      ...(view.captures ?? []).filter((x) => x.fresh).map((x) => ({ type: "capture", champ: x.champ, kind: x.kind, icon: `${dd}/img/champion/${x.champ}.png` })),
+      ...(view.captures ?? []).filter((x) => x.fresh).map((x) => ({ type: "capture", champ: x.champ, kind: x.kind, aimed: x.aimed, why: x.why, icon: `${dd}/img/champion/${x.champ}.png` })),
       ...fresh.map((q) => ({ type: "quest", kind: q.kind, label: q.label })),
     ]);
     send("view", view);

@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { liveInvolvements, liveView, type LiveData, type LiveView } from "@/lib/live";
-import { captureMods, rollCaptures } from "@/lib/collection";
-import { liveCapKey, type LiveCaptures } from "@/lib/collection-server";
+import { captureMods, captureTarget, rollCaptures } from "@/lib/collection";
+import { findLiveGame, liveCapKey, liveGames, storeLiveGame, type LiveCaptures } from "@/lib/collection-server";
 import { getChampions } from "@/lib/ddragon";
 import { loadState } from "@/lib/state";
 import { kvGet, kvSet } from "@/lib/store";
@@ -31,25 +31,33 @@ export async function POST(req: NextRequest) {
   const state = await loadState();
   const pl = state.players.find((p) => p.puuid === body.me);
   if (!pl) return cors(NextResponse.json({ error: "Joueur inconnu : choisis-le dans les réglages de l'overlay" }, { status: 404 }));
-  const view = body.data ? liveView(state, pl, body.data) : undefined;
+  const { version, champs } = await getChampions();
+  const ids = champs.map((c) => c.id);
+  const view = body.data ? liveView(state, pl, body.data, ids) : undefined;
   if (!view) return cors(NextResponse.json({ error: "Invocateur introuvable dans la partie" }, { status: 409 }));
 
   // Captures drawn live, so the overlay can show them right away; the Synchro reuses these rolls.
-  const { version, champs } = await getChampions();
+  // Every game is kept until it is synced, even when the next one has started.
   view.ddVersion = version;
   if (view.collection?.counts) {
     const start = Date.now() - view.gameTime * 1000;
-    let lc = await kvGet<LiveCaptures>(liveCapKey(pl.puuid));
-    if (!lc || lc.champion !== view.champion || Math.abs(lc.start - start) > 5 * 60_000 || view.gameTime + 5 < lc.gameTime) {
-      lc = { start, champion: view.champion, gameTime: view.gameTime, rolls: [] };
-    }
-    const inv = liveInvolvements(body.data!, champs.map((c) => c.id));
+    const games = await liveGames(pl.puuid);
+    let lc = findLiveGame(games, view.champion, start);
+    if (!lc || view.gameTime + 5 < lc.gameTime) lc = { start, champion: view.champion, gameTime: view.gameTime, rolls: [] };
+    const inv = liveInvolvements(body.data!, ids);
     const { rolls } = rollCaptures(inv, pl.collection?.pity ?? 0, Math.random, lc.rolls, captureMods(pl));
     const known = new Set(lc.rolls.map((r) => `${r.kind}${r.n}`));
+    // The champion each new capture brings is decided now, so the overlay and the app agree.
+    const taken: string[] = [];
+    for (const r of rolls) {
+      if (!r.captured) continue;
+      if (!r.champ) Object.assign(r, captureTarget(pl, r.victim, ids, Math.random, taken));
+      taken.push(r.champ!);
+    }
     lc.rolls = rolls.map((r) => ({ ...r, t: lc!.rolls.find((x) => x.kind === r.kind && x.n === r.n)?.t ?? Date.now() }));
     lc.gameTime = view.gameTime;
-    await kvSet(liveCapKey(pl.puuid), lc);
-    view.captures = rolls.filter((r) => r.captured).map((r) => ({ champ: r.victim, kind: r.kind, fresh: !known.has(`${r.kind}${r.n}`) }));
+    await kvSet(liveCapKey(pl.puuid), storeLiveGame(games, lc));
+    view.captures = rolls.filter((r) => r.captured).map((r) => ({ champ: r.champ ?? r.victim, kind: r.kind, fresh: !known.has(`${r.kind}${r.n}`), ...(r.champ && r.champ !== r.victim ? { aimed: r.victim, why: r.wild ? "wild" as const : "dup" as const } : {}) }));
   }
   await kvSet(key(pl.puuid), view);
   return cors(NextResponse.json(view));

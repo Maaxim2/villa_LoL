@@ -90,6 +90,34 @@ export function wildChamp(champions: string[], victim: string, rnd = Math.random
   return list.length ? list[Math.floor(rnd() * list.length)] : undefined;
 }
 
+/** Does the player already have this champion (a card, or a gift for fixed-pool players)? */
+export function owns(pl: Player, champ: string) {
+  return isPoolPlayer(pl) ? (pl.collection?.gifts ?? []).some((g) => same(g, champ)) : !!cardOf(pl, champ);
+}
+
+/** A random champion the player does not have yet (and not in `exclude`). */
+export function randomUnowned(pl: Player, champions: string[], rnd = Math.random, exclude: string[] = []) {
+  const list = champions.filter((c) => !owns(pl, c) && !exclude.some((x) => same(x, c)));
+  return list.length ? list[Math.floor(rnd() * list.length)] : undefined;
+}
+
+/**
+ * The champion a capture actually brings. Now and then a wild one answers instead of the one
+ * killed; and capturing a champion you already have brings a random one you do not have.
+ * `taken` = champions already captured earlier in the same game, not yet added.
+ */
+export function captureTarget(pl: Player, victim: string, champions: string[] = [], rnd = Math.random, taken: string[] = []) {
+  if (champions.length && rnd() < CAPTURE.wild) {
+    const wild = randomUnowned(pl, champions, rnd, [victim, ...taken]);
+    if (wild) return { champ: wild, wild: true };
+  }
+  if (owns(pl, victim) || taken.some((t) => same(t, victim))) {
+    const other = randomUnowned(pl, champions, rnd, taken);
+    if (other) return { champ: other, dup: true };
+  }
+  return { champ: victim };
+}
+
 /**
  * Fatigue of every champion a player played lately, for the fatigue panel: how many of the
  * last games were on it, the multiplier of the next game on it, and the games on other
@@ -198,7 +226,9 @@ export function addXp(pl: Player, n: number) {
   return r1.index > r0.index ? r1 : undefined;
 }
 
-const same = (a?: string, b?: string) => !!a && !!b && a.toLowerCase() === b.toLowerCase();
+/** Champion names compared on letters and digits only: "Kai'Sa" = "Kaisa", "FiddleSticks" = "Fiddlesticks". */
+export const champKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
+const same = (a?: string, b?: string) => !!a && !!b && champKey(a) === champKey(b);
 export const cardOf = (pl: Player, champ: string) => pl.collection?.cards.find((c) => same(c.champ, champ));
 
 /** Fixed-pool players (LePalouf) are outside the collection rule. */
@@ -249,6 +279,10 @@ export interface CaptureRoll {
   n: number;
   victim: string;
   captured: boolean;
+  /** Champion actually obtained, when decided live (wild capture or one already owned). */
+  champ?: string;
+  wild?: boolean;
+  dup?: boolean;
 }
 
 /** A kill or assist of the player on an enemy champion. */
@@ -305,12 +339,13 @@ export function rollCaptures(inv: Involvement[], pity: number, rnd = Math.random
     }
     const done = preset.find((r) => r.kind === x.kind && r.n === x.n && same(r.victim, x.victim));
     let captured: boolean;
+    const extra = done?.captured && done.champ ? { champ: done.champ, ...(done.wild ? { wild: true } : {}), ...(done.dup ? { dup: true } : {}) } : {};
     if (done) captured = done.captured;
     else if (x.kind === "kill" && pity + 1 >= CAPTURE.pity) captured = true;
     else captured = rnd() < captureOdds(x, mods);
     if (captured) { pity = 0; got++; }
     else if (x.kind === "kill") pity++;
-    rolls.push({ kind: x.kind, n: x.n, victim: x.victim, captured });
+    rolls.push({ kind: x.kind, n: x.n, victim: x.victim, captured, ...(captured ? extra : {}) });
   }
   return { rolls, pity };
 }
@@ -333,22 +368,32 @@ export function involvements(kills: KillEvent[], puuid: string, m: MatchSummary)
   return out;
 }
 
-/** Adds a captured champion: a new card, a card upgrade, or a gift for fixed-pool players. */
-export function addCapture(pl: Player, champ: string, at: number): "new" | "upgrade" | "max" | "gift" {
+/**
+ * Adds a captured champion: a new card, or a gift for fixed-pool players. A champion the player
+ * already has brings a random one they do not have instead (`dup`). Only when there is no
+ * champion list (or none left) does it fall back to upgrading the card.
+ */
+export function addCapture(pl: Player, champ: string, at: number, champions: string[] = [], rnd = Math.random): { result: "new" | "upgrade" | "max" | "gift"; champ: string; dup?: string } {
   const c = collectionOf(pl);
+  let dup: string | undefined;
+  if (owns(pl, champ)) {
+    const other = randomUnowned(pl, champions, rnd);
+    if (other) { dup = champ; champ = other; }
+  }
+  const extra = dup ? { dup } : {};
   if (isPoolPlayer(pl)) {
     (c.gifts ??= []).push(champ);
-    return "gift";
+    return { result: "gift", champ, ...extra };
   }
   const card = cardOf(pl, champ);
   if (!card) {
     c.cards.push({ champ, tier: 1, builds: [], pendingBuilds: 1, from: "capture", at });
-    return "new";
+    return { result: "new", champ, ...extra };
   }
-  if (card.tier >= MAX_TIER) return "max";
+  if (card.tier >= MAX_TIER) return { result: "max", champ };
   card.tier++;
   card.pendingBuilds = (card.pendingBuilds ?? 0) + 1;
-  return "upgrade";
+  return { result: "upgrade", champ };
 }
 
 export function newCard(champ: string, from: Card["from"], at: number): Card {
@@ -423,29 +468,31 @@ export function applyCollection(
       notes.push(`[goal] Objectifs de ${pl.gameName} : ${ok.length}/4${ok.length ? ` (${ok.map((r) => r.label).join(", ")})` : ""}`);
     }
 
-    // Captures.
-    if (input.kills) {
-      const inv = involvements(input.kills, p.puuid, m);
-      const { rolls, pity } = rollCaptures(inv, c.pity, rnd, input.presets?.[p.puuid], mods);
+    // Captures. Without the timeline (Riot did not give it), the rolls drawn live by the overlay
+    // still count.
+    const preset = input.presets?.[p.puuid];
+    if (input.kills || preset?.length) {
+      const inv = input.kills ? involvements(input.kills, p.puuid, m) : [];
+      const { rolls, pity } = input.kills ? rollCaptures(inv, c.pity, rnd, preset, mods) : { rolls: preset!, pity: preset!.some((r) => r.captured) ? 0 : c.pity };
       c.pity = pity;
       const best = streakOf(Math.max(0, ...inv.map((x) => x.streak ?? 0)));
       if (best) notes.push(`[streak] ${pl.gameName} : ${best.label} (captures ×${String(best.mult).replace(".", ",")})`);
+      const taken: string[] = [];
       for (const r of rolls.filter((x) => x.captured)) {
-        // Wild capture: now and then, a random champion answers instead of the one killed.
         const aimed = r.victim;
-        const wild = input.champions?.length && rnd() < CAPTURE.wild ? wildChamp(input.champions, r.victim, rnd) : undefined;
-        if (wild) {
-          notes.push(`[capture] Capture sauvage : ${pl.gameName} visait ${r.victim}, c'est ${wild} qui répond`);
-          r.victim = wild;
-        }
-        const what = addCapture(pl, r.victim, m.start);
+        // Decided live by the overlay, or now: a wild champion now and then, a new one for a double.
+        const t = r.champ ? { champ: r.champ, wild: r.wild, dup: r.dup } : captureTarget(pl, aimed, input.champions, rnd, taken);
+        const got = addCapture(pl, t.champ, m.start, input.champions, rnd);
+        taken.push(got.champ);
         xp += XP.capture;
-        if (!wild && mods.region && champRegion(aimed) === mods.region) notes.push(`[map] Capture en terre natale (${REGION_NAMES[mods.region]}) : chances ×${REGION_BONUS}`);
+        if (t.wild) notes.push(`[capture] Capture sauvage : ${pl.gameName} visait ${aimed}, c'est ${got.champ} qui répond`);
+        else if (t.dup || got.dup || !same(got.champ, aimed)) notes.push(`[capture] ${pl.gameName} a déjà ${aimed} : ${got.champ} le remplace`);
+        else if (mods.region && champRegion(aimed) === mods.region) notes.push(`[map] Capture en terre natale (${REGION_NAMES[mods.region]}) : chances ×${REGION_BONUS}`);
         notes.push(
-          what === "gift" ? `[capture] ${pl.gameName} capture ${r.victim} (carte à offrir)`
-          : what === "new" ? `[capture] ${pl.gameName} capture ${r.victim} !`
-          : what === "upgrade" ? `[capture] ${pl.gameName} recapture ${r.victim} : carte ${TIERS[cardOf(pl, r.victim)!.tier]}`
-          : `[capture] ${pl.gameName} recapture ${r.victim} (carte déjà en or)`,
+          got.result === "gift" ? `[capture] ${pl.gameName} capture ${got.champ} (carte à offrir)`
+          : got.result === "new" ? `[capture] ${pl.gameName} capture ${got.champ} !`
+          : got.result === "upgrade" ? `[capture] ${pl.gameName} recapture ${got.champ} : carte ${TIERS[cardOf(pl, got.champ)!.tier]}`
+          : `[capture] ${pl.gameName} recapture ${got.champ} (carte déjà en or)`,
         );
       }
     }

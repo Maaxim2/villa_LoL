@@ -427,9 +427,9 @@ export function processMatch(
         if (p.win) reroll(p.puuid, "victoire avec le coffre");
         // Collection: winning with the chest champion captures it (or upgrades the card).
         if (p.win && state.collectionOn && !pl.pool?.length) {
-          const res = addCapture(pl, pl.roulette.key, m.start);
-          const what = res === "new" ? "capture sa carte" : res === "upgrade" ? "améliore sa carte" : "a déjà sa carte au max";
-          notes.push(`[capture] Coffre gagné : ${pl.gameName} ${what} ${pl.roulette.key}`);
+          const res = addCapture(pl, pl.roulette.key, m.start, input.champions, rnd);
+          const what = res.dup ? `a déjà ${res.dup} : capture ${res.champ} à la place` : res.result === "new" ? `capture sa carte ${res.champ}` : res.result === "upgrade" ? `améliore sa carte ${res.champ}` : `a déjà sa carte ${res.champ} au max`;
+          notes.push(`[capture] Coffre gagné : ${pl.gameName} ${what}`);
         }
       } else {
         notes.push(`[chest] ${pl.gameName} n'a pas joué ${wanted} (roulette ratée)`);
