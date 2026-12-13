@@ -78,12 +78,25 @@ describe("captures", () => {
     expect(involvements(kills, "a", m)).toEqual([{ kind: "kill", n: 1, victim: "Zed", streak: 1 }, { kind: "kill", n: 2, victim: "Ahri", streak: 2 }]);
     expect(involvements(kills, "b", m)).toEqual([{ kind: "assist", n: 1, victim: "Zed" }]);
   });
-  it("upgrades owned cards and keeps gifts for fixed-pool players", () => {
+  it("gives a random champion you do not have when you capture one you have", () => {
     const s = setup();
-    expect(addCapture(s.players[0], "Garen", 0)).toBe("upgrade");
-    expect(s.players[0].collection!.cards[0]).toMatchObject({ tier: 2, pendingBuilds: 1 });
-    expect(addCapture(s.players[2], "Zed", 0)).toBe("gift");
-    expect(s.players[2].collection!.gifts).toEqual(["Zed"]);
+    expect(addCapture(s.players[0], "Garen", 0, ["Garen", "Lux", "Teemo"], () => 0)).toEqual({ result: "new", champ: "Lux", dup: "Garen" });
+    expect(s.players[0].collection!.cards.map((c) => [c.champ, c.tier])).toEqual([["Garen", 1], ["Lux", 1]]);
+    // Without a champion list, the old card upgrade is the fallback.
+    expect(addCapture(s.players[0], "Garen", 0)).toEqual({ result: "upgrade", champ: "Garen" });
+  });
+  it("keeps gifts for fixed-pool players, a new one for a double", () => {
+    const s = setup();
+    expect(addCapture(s.players[2], "Zed", 0, ["Zed", "Ahri"])).toEqual({ result: "gift", champ: "Zed" });
+    expect(addCapture(s.players[2], "Zed", 0, ["Zed", "Ahri"])).toEqual({ result: "gift", champ: "Ahri", dup: "Zed" });
+    expect(s.players[2].collection!.gifts).toEqual(["Zed", "Ahri"]);
+  });
+  it("matches champion names whatever their spelling", () => {
+    const s = setup();
+    s.players[0].collection!.cards.push({ champ: "Kaisa", tier: 1, builds: [], from: "capture", at: 0 });
+    expect(gameCounts(s, s.players[0], "Kai'Sa", 0)).toBe(true);
+    const pre = [{ kind: "kill" as const, n: 1, victim: "FiddleSticks", captured: true, champ: "Teemo" }];
+    expect(rollCaptures([{ kind: "kill", n: 1, victim: "Fiddlesticks" }], 0, never, pre).rolls[0]).toMatchObject({ captured: true, champ: "Teemo" });
   });
 });
 
@@ -151,13 +164,16 @@ describe("theme loans and chest", () => {
     expect(themeLoans(s, ["Chogath"], () => 0)).toEqual({});
   });
 
-  it("winning with the chest champion captures or upgrades its card", () => {
+  it("winning with the chest champion captures it, or a new one when you have it", () => {
     const s = setup();
     s.players[0].roulette = { key: "Teemo", createdAt: 4000 };
     s.players[1].roulette = { key: "Lux", createdAt: 4000 };
-    processMatch(s, match([part({ puuid: "a", champion: "Teemo" }), part({ puuid: "b", champion: "Lux" })]), () => undefined, never, { kills: [] });
+    processMatch(s, match([part({ puuid: "a", champion: "Teemo" }), part({ puuid: "b", champion: "Lux" })]), () => undefined, never, { kills: [], champions: ["Lux", "Teemo", "Zed"] });
     expect(s.players[0].collection!.cards.some((c) => c.champ === "Teemo")).toBe(true);
-    expect(s.players[1].collection!.cards.find((c) => c.champ === "Lux")!.tier).toBe(2);
+    const b = s.players[1].collection!.cards;
+    expect(b.find((c) => c.champ === "Lux")!.tier).toBe(1);
+    expect(b.length).toBe(2);
+    expect(s.matches[0].notes.some((n) => n.includes("a déjà Lux"))).toBe(true);
   });
 });
 
@@ -222,6 +238,26 @@ describe("captures per game", () => {
     // A roll at 0.05 captures for everyone else (8 %) but not for him (4 %).
     expect(rollCaptures([{ kind: "kill", n: 1, victim: "Zed" }], 0, () => 0.05, [], pal).rolls[0].captured).toBe(false);
     expect(rollCaptures([{ kind: "kill", n: 1, victim: "Zed" }], 0, () => 0.05, [], captureMods(s.players[0])).rolls[0].captured).toBe(true);
+  });
+});
+
+describe("captures drawn live by the overlay", () => {
+  const solo = () => match([part({ puuid: "a", champion: "Garen", kills: 1 }), part({ puuid: "z", champion: "Zed", teamId: 200 })]);
+  it("keeps the champion decided live, even without the timeline", () => {
+    const s = setup();
+    const presets = { a: [{ kind: "kill" as const, n: 1, victim: "Zed", captured: true, champ: "Zed" }] };
+    processMatch(s, solo(), () => undefined, never, { presets, champions: ["Zed", "Teemo"] });
+    expect(s.players[0].collection!.cards.map((c) => c.champ)).toContain("Zed");
+    expect(s.matches[0].tracked[0].captures).toEqual([{ champ: "Zed", result: "new" }]);
+  });
+  it("turns a capture of a champion you have into a new one", () => {
+    const s = setup();
+    const m = match([part({ puuid: "a", champion: "Garen", kills: 1 }), part({ puuid: "z", champion: "Garen", teamId: 200 })]);
+    // Rolls in order: capture (0.01 < 8 %), no wild capture (0.5), then the random new champion.
+    const seq = [0.01, 0.5, 0];
+    processMatch(s, m, () => undefined, () => seq.shift() ?? 0.99, { kills: [{ t: 1, killer: "a", victim: "z", assisters: [] }], champions: ["Garen", "Teemo"] });
+    expect(s.players[0].collection!.cards.map((c) => [c.champ, c.tier])).toEqual([["Garen", 1], ["Teemo", 1]]);
+    expect(s.matches[0].notes.some((n) => n.includes("a déjà Garen : Teemo le remplace"))).toBe(true);
   });
 });
 

@@ -68,7 +68,8 @@ export interface LiveView {
     card?: { tier: number; builds: CardBuild[] };
     goals?: { label: string; value: number | string; ok: boolean | null }[];
   };
-  captures?: { champ: string; kind: "kill" | "assist"; fresh?: boolean }[];
+  /** `aimed` = the champion killed, when another one came (wild capture, or one already owned). */
+  captures?: { champ: string; kind: "kill" | "assist"; fresh?: boolean; aimed?: string; why?: "wild" | "dup" }[];
   ddVersion?: string;
 }
 
@@ -81,7 +82,7 @@ const UNKNOWN_LOW: Partial<PartSummary> = { win: false, damage: 0, damageTaken: 
 const UNKNOWN_HIGH: Partial<PartSummary> = { win: true, damage: 1e6, damageTaken: 1e6, heal: 1e6, ccTime: 1e4, gold: 1e6, pinks: 99, wardsKilled: 99 };
 
 /** Builds a match summary from live data, as far as the live API allows. */
-export function liveMatch(data: LiveData, me: string): { p: PartSummary; m: MatchSummary } | undefined {
+export function liveMatch(data: LiveData, me: string, ids: string[] = []): { p: PartSummary; m: MatchSummary } | undefined {
   const players = data.allPlayers ?? [];
   const mine = idsOf(data.activePlayer ?? {});
   const self = players.find((x) => [...idsOf(x)].some((n) => mine.has(n)));
@@ -98,7 +99,8 @@ export function liveMatch(data: LiveData, me: string): { p: PartSummary; m: Matc
   const part = (x: LivePlayer, own: boolean): PartSummary => ({
     puuid: own ? me : `live:${norm(x.riotId ?? x.summonerName)}`,
     name: x.riotIdGameName ?? x.summonerName ?? "",
-    champion: x.championName,
+    // The live API gives the client's display name ("Maître Yi", "Kai'Sa"): use the Data Dragon id.
+    champion: liveChampId(x, ids),
     teamId: teamOf(x.team),
     win: false,
     kills: x.scores.kills,
@@ -153,8 +155,8 @@ export function liveStatus(test: (p: PartSummary, m: MatchSummary) => boolean, p
 }
 
 /** The overlay's view: your running challenges checked against the live game. */
-export function liveView(state: State, pl: Player, data: LiveData): LiveView | undefined {
-  const lm = liveMatch(data, pl.puuid);
+export function liveView(state: State, pl: Player, data: LiveData, ids: string[] = []): LiveView | undefined {
+  const lm = liveMatch(data, pl.puuid, ids);
   if (!lm) return undefined;
   const { p, m } = lm;
   const quests: Quest[] = [];
@@ -220,7 +222,7 @@ export function liveView(state: State, pl: Player, data: LiveData): LiveView | u
 export function liveChampId(x: LivePlayer, ids: string[]) {
   const raw = x.rawChampionName?.replace(/^game_character_displayname_/, "");
   const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");
-  return ids.find((id) => raw && norm(id) === norm(raw)) ?? ids.find((id) => norm(id) === norm(x.championName)) ?? x.championName;
+  return ids.find((id) => raw && norm(id) === norm(raw)) ?? ids.find((id) => norm(id) === norm(x.championName)) ?? raw ?? x.championName;
 }
 
 /** The active player's current kill streak (kills since their last death). */

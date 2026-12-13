@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { liveMatch, liveStatus, liveView, type LiveData } from "../lib/live";
 import { CONTRACTS } from "../lib/challenges";
+import { findLiveGame, LIVE_GAMES_KEPT, storeLiveGame } from "../lib/collection-server";
 import type { PartSummary } from "../lib/types";
 
 // A few challenge tests, to check what the live data can tell.
@@ -49,6 +50,24 @@ describe("live", () => {
     const v = liveView(s, s.players[0], data)!;
     expect(v.quests.map((q) => [q.kind, q.status])).toEqual([["roulette", "done"], ["contrat", "done"]]);
     expect(v.stats.csMin).toBe(12);
+  });
+  it("uses the Data Dragon id, not the client's display name", () => {
+    const yi = { ...data, allPlayers: [{ ...pl("Max", "ORDER", "Maître Yi", 0, 0, 0), rawChampionName: "game_character_displayname_MasterYi" }, ...data.allPlayers!.slice(1)] };
+    expect(liveMatch(yi, "me", ["MasterYi", "Garen"])!.p.champion).toBe("MasterYi");
+    expect(liveMatch(yi, "me")!.p.champion).toBe("MasterYi");
+  });
+  it("keeps several live games until they are synced", () => {
+    const g = (start: number, champion: string) => ({ start, champion, gameTime: 0, rolls: [] });
+    let games = storeLiveGame([], g(0, "Garen"));
+    games = storeLiveGame(games, g(40 * 60_000, "Ahri"));
+    expect(games.map((x) => x.champion)).toEqual(["Garen", "Ahri"]);
+    expect(findLiveGame(games, "Garen", 2 * 60_000)?.champion).toBe("Garen");
+    expect(findLiveGame(games, "Garen", 40 * 60_000)).toBeUndefined();
+    // The same game again replaces its older copy.
+    games = storeLiveGame(games, { ...g(60_000, "garen"), gameTime: 900 });
+    expect(games.map((x) => [x.champion, x.gameTime])).toEqual([["garen", 900], ["Ahri", 0]]);
+    for (let i = 0; i < 12; i++) games = storeLiveGame(games, g((i + 2) * 3_600_000, "Lux"));
+    expect(games.length).toBe(LIVE_GAMES_KEPT);
   });
   it("returns nothing when the player is not in the game", () => {
     expect(liveMatch({ ...data, activePlayer: { riotIdGameName: "Nope" } }, "me")).toBeUndefined();

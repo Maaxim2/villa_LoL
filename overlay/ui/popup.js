@@ -17,7 +17,8 @@ function show(p) {
     art.append(img, ring);
     $("kicker").textContent = "Capture !";
     $("main").textContent = `${p.champ} rejoint ta collection`;
-    $("sub").textContent = `${p.kind === "assist" ? "Sur une assist · " : ""}Confirmée à la Synchro`;
+    const swap = p.aimed ? (p.why === "wild" ? `Capture sauvage à la place de ${p.aimed} · ` : `${p.aimed} déjà possédé · `) : "";
+    $("sub").textContent = `${swap}${p.kind === "assist" ? "Sur une assist · " : ""}Confirmée à la Synchro`;
   } else {
     const gem = document.createElement("span");
     gem.className = "gem";

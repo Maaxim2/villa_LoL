@@ -7,6 +7,12 @@ import { loadState, riotKey, saveState } from "./state";
 import { kvLock, kvUnlock } from "./store";
 
 const MAX_NEW_MATCHES = 15;
+/**
+ * Riot publishes a game's timeline (who killed whom) a little after the game itself. Until this
+ * long after the end, a game without its timeline waits for the next Synchro rather than losing
+ * its captures; after that, only the captures drawn live by the overlays count.
+ */
+const TIMELINE_WAIT_MS = 45 * 60_000;
 
 /** Pull new games for every player and apply the challenges. */
 export async function syncAll(force = false) {
@@ -30,10 +36,23 @@ export async function syncAll(force = false) {
 
     // Collection: who killed whom (timeline), and the captures already drawn live by the overlays.
     const extra = new Map<string, { kills?: KillEvent[]; presets: Record<string, CaptureRoll[]> }>();
+    let waiting: string | undefined;
     if (state.collectionOn) {
       const ours = new Set(state.players.flatMap((p) => [p.puuid, ...(p.alts ?? []).map((a) => a.puuid)]));
-      for (const m of matches) {
-        const kills = await getKills(regional, m.id, key).catch(() => undefined);
+      for (const [i, m] of matches.entries()) {
+        let kills: KillEvent[] | undefined;
+        let why = "";
+        try {
+          kills = await getKills(regional, m.id, key);
+        } catch (e) {
+          why = e instanceof RiotError ? e.message : String(e);
+        }
+        if (!kills && Date.now() - (m.start + m.duration * 1000) < TIMELINE_WAIT_MS) {
+          // This game and the next ones wait for the next Synchro, in order.
+          waiting = `Détail des kills pas encore disponible chez Riot (${why}) : relance la Synchro dans quelques minutes pour les captures`;
+          matches.splice(i);
+          break;
+        }
         const presets: Record<string, CaptureRoll[]> = {};
         for (const p of m.participants.filter((x) => ours.has(x.puuid))) {
           const main = state.players.find((pl) => pl.puuid === p.puuid || pl.alts?.some((a) => a.puuid === p.puuid))!;
@@ -64,7 +83,7 @@ export async function syncAll(force = false) {
       p.profileIcon = await getProfileIcon(regional, p.puuid, key, platform).catch(() => undefined);
     }
     state.lastSync = Date.now();
-    state.lastSyncError = undefined;
+    state.lastSyncError = waiting;
     await saveState(state);
   } catch (e) {
     state = await loadState();

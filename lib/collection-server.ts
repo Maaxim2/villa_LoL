@@ -1,7 +1,7 @@
 import { getBuilds } from "./builds";
 import { startActivity } from "./activities";
 import { ACTIVITIES } from "./challenges";
-import { collectionOf, isPoolPlayer, MAP_SPOTS, newCard, spotChampion, TEAM_MILESTONES, teamDex, type CaptureRoll } from "./collection";
+import { champKey, collectionOf, isPoolPlayer, MAP_SPOTS, newCard, spotChampion, TEAM_MILESTONES, teamDex, type CaptureRoll } from "./collection";
 import { getChampions } from "./ddragon";
 import { pick } from "./challenges";
 import { kvGet } from "./store";
@@ -16,12 +16,32 @@ export interface LiveCaptures {
   rolls: (CaptureRoll & { t: number })[];
 }
 export const liveCapKey = (puuid: string) => `villa:livecap:${puuid}`;
+/** Live games kept per player, so a game not synced yet keeps its rolls while the next one is played. */
+export const LIVE_GAMES_KEPT = 8;
+const SAME_GAME_MS = 5 * 60_000;
 
-/** Live rolls of a player that belong to this game (same champion, start within 5 minutes). */
+/** The live games of a player, newest last (older versions stored a single game). */
+export async function liveGames(puuid: string): Promise<LiveCaptures[]> {
+  const v = await kvGet<LiveCaptures | LiveCaptures[]>(liveCapKey(puuid));
+  return !v ? [] : Array.isArray(v) ? v : [v];
+}
+
+/** The live game in `games` that is this one (same champion, start within 5 minutes). */
+export function findLiveGame(games: LiveCaptures[], champion: string, start: number) {
+  return games
+    .filter((g) => champKey(g.champion) === champKey(champion) && Math.abs(g.start - start) <= SAME_GAME_MS)
+    .sort((a, b) => Math.abs(a.start - start) - Math.abs(b.start - start))[0];
+}
+
+/** Puts a live game back in the list (replacing its older copy) and keeps the newest ones. */
+export function storeLiveGame(games: LiveCaptures[], lc: LiveCaptures) {
+  const rest = games.filter((g) => g !== lc && !(champKey(g.champion) === champKey(lc.champion) && Math.abs(g.start - lc.start) <= SAME_GAME_MS));
+  return [...rest, lc].sort((a, b) => a.start - b.start).slice(-LIVE_GAMES_KEPT);
+}
+
+/** Live rolls of a player that belong to this game. */
 export async function presetFor(puuid: string, champion: string, start: number) {
-  const lc = await kvGet<LiveCaptures>(liveCapKey(puuid));
-  if (!lc || lc.champion.toLowerCase() !== champion.toLowerCase() || Math.abs(lc.start - start) > 5 * 60_000) return undefined;
-  return lc.rolls;
+  return findLiveGame(await liveGames(puuid), champion, start)?.rolls;
 }
 
 /** Draws the builds still owed on cards (new captures, upgrades, level plans are chosen by hand). */
