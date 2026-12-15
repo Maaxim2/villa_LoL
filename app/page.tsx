@@ -10,6 +10,7 @@ import { CircuitBackground, useTheme } from "./theme";
 import { CityEmblem, ChemCore } from "./city-emblem";
 import { examples, previewAtLevel } from "./card-preview";
 import { CARD_RANKS, CHALLENGER_WINS, MAX_MARKS, type CardRankGain } from "@/lib/card-rank";
+import { champKey } from "@/lib/collection";
 import { RankChange, RankPanel } from "./card-progression";
 import { CardFrame, MasteryLight, MasterySeal, SheetFrame } from "./card-ornaments";
 import { Atlas } from "./map/Atlas";
@@ -120,6 +121,7 @@ export default function Home() {
   const [reveal, setReveal] = useState<Match>();
   const [ready, setReady] = useState(false);
   const [offline, setOffline] = useState(false);
+  const loadId = useRef(0);
 
   useEffect(() => {
     // Halo ripple on every button press
@@ -187,10 +189,13 @@ export default function Home() {
   );
 
   const load = useCallback(async () => {
+    const request = ++loadId.current;
     const r = await fetch(`/api/state${me ? `?me=${me}` : ""}`, { cache: "no-store" }).catch(() => undefined);
+    if (request !== loadId.current) return;
     setOffline(!r?.ok);
     if (!r?.ok) return;
     const s: PublicState = await r.json();
+    if (request !== loadId.current) return;
     setState(s);
     checkNewGame(s);
   }, [me, checkNewGame]);
@@ -222,11 +227,19 @@ export default function Home() {
         setMsg({ ok: false, text: j.error ?? "Erreur" });
         return undefined;
       }
+      loadId.current++; // Ignore a poll started before the gift or sync was saved.
       setState(j);
       checkNewGame(j);
+      if (type === "giftCard") {
+        const target = name(j, String(extra.target));
+        const champ = champLabel(j, String(extra.champ));
+        setMsg({ ok: true, text: j.giftResult === "plan" ? `${target} avait déjà ${champ} et reçoit un plan de stuff.` : `${target} a reçu la carte de ${champ}.` });
+      }
       if (type === "sync" && !j.lastSyncError) {
         const fresh = j.matches.filter((m: Match) => !state?.matches.some((prev) => prev.id === m.id)).length;
-        setMsg({ ok: true, text: fresh ? `${fresh} nouvelle${fresh > 1 ? "s" : ""} partie${fresh > 1 ? "s" : ""}` : "Aucune nouvelle partie" });
+        const pending = (j as PublicState).players.find(p => p.puuid === me)?.pendingCaptures?.length;
+        setMsg({ ok: true, text: fresh ? `${fresh} nouvelle${fresh > 1 ? "s" : ""} partie${fresh > 1 ? "s" : ""}`
+          : pending ? "En attente de validation. Relance la synchro après la publication de la partie par Riot." : "Aucune nouvelle partie" });
       }
       return j as PublicState;
     } catch {
@@ -1413,12 +1426,52 @@ function CardPreview({ state, compare, onCompare }: {
   );
 }
 
+function GiftPanel({ state, me, busy, send, gifts }: Ctx & { gifts: string[] }) {
+  const [picked, pick] = useState("");
+  const [target, setTarget] = useState("");
+  const champ = gifts.includes(picked) ? picked : "";
+  const collectors = state.players.filter(p => p.puuid !== me && !p.pool.length);
+  const recipient = collectors.find(p => p.puuid === target);
+  const owns = (p: typeof collectors[number]) => p.collection?.cards.some(c => champKey(c.champ) === champKey(champ));
+  const offer = async () => {
+    if (await send("giftCard", { champ, target })) {
+      pick("");
+      setTarget("");
+    }
+  };
+  return <section className="blk">
+    <Title icon="card">Cartes à offrir ({gifts.length})</Title>
+    <Holo className="stack">
+      {!gifts.length ? <span className="muted">Tes captures apparaîtront ici après la synchro. Tu pourras les offrir à un coéquipier qui collectionne les champions.</span> : <>
+        <div className="row wrap">
+          {gifts.map((g, i) => <button key={g + i} className={`chip-btn row ${champ === g ? "on" : ""}`}
+            aria-pressed={champ === g} disabled={busy} onClick={() => pick(g)}>
+            <img src={icon(state.ddVersion, g)} alt="" width={28} height={28} style={{ borderRadius: "50%" }} /> {champLabel(state, g)}
+          </button>)}
+        </div>
+        {collectors.length ? <>
+          <div className="row">
+            <HexSelect label="À qui ?" placeholder="Coéquipier" value={target} onChange={setTarget}
+              options={collectors.map(p => ({ value: p.puuid, label: p.gameName, hint: champ && owns(p) ? "Déjà acquise" : undefined }))} />
+            <button className="btn" disabled={busy || !champ || !recipient} onClick={offer}>Offrir</button>
+          </div>
+          <span className="muted" aria-live="polite">
+            {champ && recipient
+              ? owns(recipient) ? `${recipient.gameName} possède déjà ${champLabel(state, champ)} et recevra un plan de stuff.`
+                : `${recipient.gameName} recevra la carte de ${champLabel(state, champ)}.`
+              : "Choisis une carte et un coéquipier. Un doublon donne un plan de stuff."}
+          </span>
+        </> : <span className="muted">Aucun coéquipier ne peut recevoir de carte pour le moment.</span>}
+      </>}
+    </Holo>
+  </section>;
+}
+
 function CollectionTab(ctx: Ctx) {
   const { state, me, send, busy } = ctx;
   const mine = state.players.find((p) => p.puuid === me);
   const col = mine?.collection;
   const [sheet, setSheet] = useState<{ puuid: string; champ: string }>();
-  const [gift, setGift] = useState({ champ: "", target: "" });
   const [compare, setCompare] = useState(false);
   const [showPreview, setShowPreview] = useState(false);
   useEffect(() => {
@@ -1471,12 +1524,23 @@ function CollectionTab(ctx: Ctx) {
         </Holo>
       )}
 
-      {!mine || !col?.cards.length ? preview : (
+      {!!mine?.pendingCaptures?.length && <Holo className="wide stack">
+        <div className="row wrap">
+          <Icon name="sync" size={18} />
+          <b>En attente de synchro</b>
+          {mine.pendingCaptures.map((champ,i) => <span className="chip row" key={i}>
+            <img src={icon(state.ddVersion, champ)} alt="" width={24} height={24} /> {champLabel(state, champ)}
+          </span>)}
+        </div>
+        <span className="muted">Après la partie, lance la synchro pour retrouver {mine.pendingCaptures.length === 1 ? "cette capture" : "ces captures"} {isPool ? "dans tes cartes à offrir" : "dans ta collection"}.</span>
+      </Holo>}
+      {!mine || (!col?.cards.length && !isPool && !col?.gifts.length) ? preview : (
         <details className="wide preview-toggle" open={showPreview} onToggle={e => setShowPreview(e.currentTarget.open)}>
           <summary>Voir des exemples de cartes</summary>
           {showPreview && preview}
         </details>
       )}
+      {mine && (isPool || !!col?.gifts.length) && <GiftPanel key={mine.puuid} {...ctx} gifts={col?.gifts ?? []} />}
       {!mine ? <div className="err wide">Choisis qui tu es (menu « Qui es-tu ? ») pour voir ta collection.</div> : (
         <section className="blk">
           <Title icon="climb">Mon Elo</Title>
@@ -1513,7 +1577,8 @@ function CollectionTab(ctx: Ctx) {
               {" "}({R.streaks.map((x) => `${x.at} kills ×${String(x.mult).replace(".", ",")}`).join(", ")}).
               {isPool ? ` Avec un pool fixe : chances ×${String(R.capture.poolOdds).replace(".", ",")} et ${R.capture.poolPerGame} capture max par game.` : ` Au plus ${R.capture.perGame} captures par game.`}
               {` Capture sauvage : ${Math.round(R.capture.wild * 100)} % de chances qu'un champion au hasard réponde à la place de celui tué.`}
-              {" Si tu captures un champion que tu as déjà, c'est un champion au hasard que tu n'as pas qui le remplace."}
+              {isPool ? " Tes captures vont dans les cartes à offrir. Seules les cartes en attente de don comptent comme doublons."
+                : " Un doublon donne en priorité un champion manquant, sinon un plan de stuff."}
             </p>
             {(() => {
               const next = state.mapSpots.find((sp) => !col?.spots.includes(sp.id) && sp.elo > (col?.elo ?? state.elo.base) && !(sp.kind === "mode" && state.mapModes.includes(sp.id)));
@@ -1585,24 +1650,6 @@ function CollectionTab(ctx: Ctx) {
                 <Fragment key={r}><b>{state.roles[r] ?? r}</b><span>{g.dmg}</span><span>{g.cs}</span><span>{g.deaths}</span><span>{g.vision}</span></Fragment>
               ))}
             </div>
-            {!!col?.gifts.length && (
-              <div className="stack" style={{ marginTop: 12 }}>
-                <b>Cartes à offrir</b>
-                <span className="muted">Si ton coéquipier possède déjà la carte, il reçoit un plan de stuff.</span>
-                <div className="row wrap">
-                  {col.gifts.map((g, i) => (
-                    <button key={g + i} className={`chip-btn ${gift.champ === g ? "on" : ""}`} onClick={() => setGift({ ...gift, champ: g })}>
-                      <img src={icon(state.ddVersion, g)} alt="" width={22} height={22} style={{ borderRadius: "50%" }} /> {champLabel(state, g)}
-                    </button>
-                  ))}
-                </div>
-                <div className="row">
-                  <HexSelect label="À qui ?" placeholder="Coéquipier" value={gift.target} onChange={(v) => setGift({ ...gift, target: v })}
-                    options={state.players.filter((p) => p.puuid !== me && !p.pool.length).map((p) => ({ value: p.puuid, label: p.gameName }))} />
-                  <button className="btn" disabled={busy || !gift.champ || !gift.target} onClick={async () => { if (await send("giftCard", gift)) setGift({ champ: "", target: "" }); }}>Offrir</button>
-                </div>
-              </div>
-            )}
           </Holo>
         </section>
       )}
@@ -1782,7 +1829,7 @@ function GameRow({ state, m, n, onOpen }: { state: PublicState; m: Match; n: num
   );
 }
 
-const CAPTURE_LABEL = { new: "Nouvelle carte", upgrade: "Carte améliorée", gift: "Carte à offrir" };
+const CAPTURE_LABEL = { new: "Nouvelle carte", upgrade: "Carte améliorée", gift: "Carte à offrir", plan: "Doublon · plan de stuff" };
 
 function GameSheet({ state, m, n, onClose, onReplay }: { state: PublicState; m: Match; n: number; onClose: () => void; onReplay: () => void }) {
   const names = useItemNames(state.ddVersion);

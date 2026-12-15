@@ -1,6 +1,7 @@
 import { neon } from "@neondatabase/serverless";
 import { Redis } from "@upstash/redis";
 import { promises as fs } from "fs";
+import { createHash, randomUUID } from "crypto";
 import path from "path";
 
 /**
@@ -36,8 +37,9 @@ function ensureTable() {
 async function readFile(): Promise<Record<string, unknown>> {
   try {
     return JSON.parse(await fs.readFile(FILE, "utf8"));
-  } catch {
-    return {};
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code === "ENOENT") return {};
+    throw e;
   }
 }
 
@@ -65,15 +67,24 @@ export async function kvSet<T>(key: string, value: T): Promise<void> {
     await redis.set(key, value);
     return;
   }
-  const all = await readFile();
-  all[key] = value;
+  // Live snapshots, build caches and actions share a single file across Next workers.
+  // Publish a complete snapshot atomically and never acknowledge a failed write.
+  const tmp = FILE + "." + randomUUID();
+  for (let attempt = 0; !(await kvLock("file", 30)); attempt++) {
+    if (attempt >= 100) throw new Error("Stockage local occupé");
+    await new Promise(resolve => setTimeout(resolve, 20));
+  }
   try {
-    await fs.mkdir(path.dirname(FILE), { recursive: true });
-    await fs.writeFile(FILE, JSON.stringify(all));
-  } catch {
-    // Read-only disk: nothing to keep, the app still answers.
+    const all = await readFile();
+    all[key] = value;
+    await fs.writeFile(tmp, JSON.stringify(all));
+    await fs.rename(tmp, FILE);
+  } finally {
+    await kvUnlock("file");
   }
 }
+
+const lockFile = (key: string) => FILE + "." + createHash("sha256").update(key).digest("hex") + ".lock";
 
 /** Returns true if the lock was acquired. */
 export async function kvLock(key: string, seconds: number): Promise<boolean> {
@@ -87,7 +98,18 @@ export async function kvLock(key: string, seconds: number): Promise<boolean> {
     return rows.length > 0;
   }
   if (redis) return (await redis.set(key, "1", { nx: true, ex: seconds })) === "OK";
-  return true;
+  await fs.mkdir(path.dirname(FILE), { recursive: true });
+  const file = lockFile(key);
+  try {
+    await fs.writeFile(file, "", { flag: "wx" });
+    return true;
+  } catch (e) {
+    if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e;
+    // Recover a lock left behind by a stopped dev server.
+    const stat = await fs.stat(file).catch(() => undefined);
+    if (stat && Date.now() - stat.mtimeMs > seconds * 1000) await fs.unlink(file).catch(() => undefined);
+    return false;
+  }
 }
 
 export async function kvUnlock(key: string): Promise<void> {
@@ -96,4 +118,5 @@ export async function kvUnlock(key: string): Promise<void> {
     return;
   }
   if (redis) await redis.del(key);
+  else await fs.unlink(lockFile(key));
 }

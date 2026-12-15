@@ -6,7 +6,8 @@ import { championsOf, REGION_NAMES, regionAtElo, roadRange, type RegionId } from
 import { BUILD_EVERY, ELO_BASE, ELO_SUMMIT, eloOf, IMPOSE_EVERY_ELO, RANKS, rankOf, XP_PER_ELO } from "./elo";
 import { trophiesView } from "./trophies";
 import { kvGet, kvSet, hasPersistentStore } from "./store";
-import { lookup } from "./ddragon";
+import { ddArgs, lookup } from "./ddragon";
+import { pendingCaptures } from "./collection-server";
 import type { ChampInfo, State } from "./types";
 
 const KEY = "villa:state";
@@ -39,8 +40,13 @@ export function riotKey(s: State) {
   return s.config.riotKey || process.env.RIOT_API_KEY || "";
 }
 
+export async function playerView(s: State, me?: string) {
+  const [dd, pending] = await Promise.all([ddArgs(), pendingCaptures(s, me)]);
+  return publicView(s, me, ...dd, pending);
+}
+
 /** What the phones receive: no API key, and only *your* secret contract. */
-export function publicView(s: State, me?: string, ddVersion = "15.1.1", champions: string[] = [], champInfo: ChampInfo[] = []) {
+export function publicView(s: State, me?: string, ddVersion = "15.1.1", champions: string[] = [], champInfo: ChampInfo[] = [], pending: string[] = []) {
   const info = lookup(champInfo);
   const byName = [...champInfo].sort((a, b) => a.name.localeCompare(b.name, "fr"));
   const key = riotKey(s);
@@ -61,6 +67,7 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
       alts: p.alts ?? [],
       profileIcon: p.profileIcon,
       pool: p.pool ?? [],
+      pendingCaptures: p.puuid === me ? pending : [],
       birthday: !!p.birthday,
       roulette: p.roulette,
       rerolls: p.rerolls ?? 0,

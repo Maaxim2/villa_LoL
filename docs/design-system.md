@@ -2,8 +2,8 @@
 
 Le thème par défaut **Piltover** place l’interface devant une [cité au crépuscule](../public/piltover.webp).
 Le laiton marque les récompenses. Les commandes actives et les réacteurs s’éclairent en cyan.
-Le thème **Zaun** associe un [panorama industriel](../public/zaun.webp) à un [réacteur à fiole](../app/city-emblem.tsx).
-Le rotor et les bulles accélèrent pendant une synchronisation. La fiole devient dorée en série
+Le thème **Zaun** associe un [panorama industriel](../public/zaun.webp) à un [masque de cuivre](../app/city-emblem.tsx).
+Les verres et les filtres pulsent plus vite pendant une synchronisation. Leur lueur devient dorée en série
 de victoires et rouge en série de défaites. Les tons de maîtrise évoluent du vert au violet.
 Le thème **Circuit** conserve le fond animé. La préférence locale `vl-theme` accepte les valeurs
 `dark` (Piltover), `zaun` et `bright` (Circuit). Le paramètre de lien `style` prévaut le temps

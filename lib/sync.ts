@@ -4,7 +4,6 @@ import { getKills, getMatch, getMatchIds, getProfileIcon, RiotError, type KillEv
 import { fillCards, presetFor, resolveSpots, teamRewards } from "./collection-server";
 import type { CaptureRoll } from "./collection";
 import { loadState, riotKey, saveState } from "./state";
-import { kvLock, kvUnlock } from "./store";
 
 const MAX_NEW_MATCHES = 15;
 /**
@@ -14,13 +13,12 @@ const MAX_NEW_MATCHES = 15;
  */
 const TIMELINE_WAIT_MS = 45 * 60_000;
 
-/** Pull new games for every player and apply the challenges. */
+/** Pull new games for every player under the same action lock as gifts and other mutations. */
 export async function syncAll(force = false) {
   let state = await loadState();
   if (!force && state.lastSync && Date.now() - state.lastSync < 90_000) return state;
   const key = riotKey(state);
   if (!key || state.players.length === 0) return state;
-  if (!(await kvLock("villa:sync-lock", 120))) return state;
 
   try {
     const { regional, startTime } = state.config;
@@ -47,17 +45,20 @@ export async function syncAll(force = false) {
         } catch (e) {
           why = e instanceof RiotError ? e.message : String(e);
         }
-        if (!kills && Date.now() - (m.start + m.duration * 1000) < TIMELINE_WAIT_MS) {
-          // This game and the next ones wait for the next Synchro, in order.
-          waiting = `Détail des kills pas encore disponible chez Riot (${why}) : relance la Synchro dans quelques minutes pour les captures`;
-          matches.splice(i);
-          break;
-        }
         const presets: Record<string, CaptureRoll[]> = {};
+        let missing = false;
         for (const p of m.participants.filter((x) => ours.has(x.puuid))) {
           const main = state.players.find((pl) => pl.puuid === p.puuid || pl.alts?.some((a) => a.puuid === p.puuid))!;
           const pre = await presetFor(main.puuid, p.champion, m.start);
           if (pre) presets[main.puuid] = pre;
+          if ((pre?.filter(r => r.kind === "kill").length ?? 0) < p.kills ||
+              (pre?.filter(r => r.kind === "assist").length ?? 0) < p.assists) missing = true;
+        }
+        // A complete overlay is enough even before Riot publishes its timeline.
+        if (!kills?.length && missing && m.duration >= 300 && Date.now() - (m.start + m.duration * 1000) < TIMELINE_WAIT_MS) {
+          waiting = `Détail des kills indisponible chez Riot${why ? " (" + why + ")" : ""}. Relance la Synchro dans quelques minutes pour les captures.`;
+          matches.splice(i);
+          break;
         }
         // Timeline puuids of linked accounts count for the main player.
         const alias = (x?: string) => state.players.find((pl) => pl.alts?.some((a) => a.puuid === x))?.puuid ?? x;
@@ -65,8 +66,6 @@ export async function syncAll(force = false) {
       }
     }
 
-    // Reload just before writing to keep actions made during the Riot calls.
-    state = await loadState();
     const { champs } = await getChampions();
     const info = lookup(champs);
     const champions = champs.map((c) => c.id);
@@ -90,8 +89,6 @@ export async function syncAll(force = false) {
     state.lastSync = Date.now();
     state.lastSyncError = e instanceof RiotError ? e.message : String(e);
     await saveState(state);
-  } finally {
-    await kvUnlock("villa:sync-lock");
   }
   return state;
 }

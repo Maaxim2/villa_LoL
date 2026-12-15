@@ -66,8 +66,9 @@ describe("live", () => {
     // The same game again replaces its older copy.
     games = storeLiveGame(games, { ...g(60_000, "garen"), gameTime: 900 });
     expect(games.map((x) => [x.champion, x.gameTime])).toEqual([["garen", 900], ["Ahri", 0]]);
-    for (let i = 0; i < 12; i++) games = storeLiveGame(games, g((i + 2) * 3_600_000, "Lux"));
+    for (let i = 0; i < LIVE_GAMES_KEPT; i++) games = storeLiveGame(games, g((i + 2) * 3_600_000, "Lux"));
     expect(games.length).toBe(LIVE_GAMES_KEPT);
+    expect(games[0].start).toBe(2 * 3_600_000);
   });
   it("returns nothing when the player is not in the game", () => {
     expect(liveMatch({ ...data, activePlayer: { riotIdGameName: "Nope" } }, "me")).toBeUndefined();
