@@ -160,7 +160,9 @@ export function addLandmarks(scene: THREE.Scene, placeRaw: Place, terrain: Terra
       p.setZ(i,p.getZ(i)*(.62+.38*v)*(1-Math.pow(u,4)*(u>0 ? .98 : .4)));
     }
     planks.computeVertexNormals();
-    g.add(at(new THREE.Mesh(planks,wood),0,1.1,0));
+      const hull = at(new THREE.Mesh(planks,wood),0,1.1,0);
+      hull.name = "deck";
+      g.add(hull);
     const lines:number[]=[];
     for(const sign of [-1,1]){
       for(const x of [-7,6]) {
@@ -184,13 +186,17 @@ export function addLandmarks(scene: THREE.Scene, placeRaw: Place, terrain: Terra
     const bowsprit=at(cyl(.19,.32,11,wood,6),21,1.7,0);
     bowsprit.rotation.z=-1.24;
     g.add(bowsprit);
-    g.add(at(box(7,3,8,wood),-14,4.7,0));
+      const cabin = at(box(7,3,8,wood),-14,4.7,0);
+      cabin.name = "deck";
+      g.add(cabin);
     g.add(windows(nightLights,3,1.1,6.1,4.1,6).translateX(-14));
     const canvas = lam(0xe4cfa1);
     canvas.side = THREE.DoubleSide;
     for (const x of [-7,6]) {
       const tall = x<0 ? 1 : .82;
-      g.add(at(cyl(.35,.65,28*tall,wood,6),x,4,0));
+        const mast = at(cyl(.35,.65,28*tall,wood,6),x,4,0);
+        mast.name = "deck";
+        g.add(mast);
       for(const row of [0,1]) {
         const w = 12.4-row*2, h = 9*tall;
         const cloth = new THREE.PlaneGeometry(w,h,9,7);

@@ -1,6 +1,6 @@
 import type * as THREE from "three";
 import { atelier, tau, type Atelier } from "./architecture";
-import { groundY, harbourFront, mulberry32, type Terrain } from "./terrain";
+import { bridges, bridgeDeck, groundY, harbourFront, mulberry32, type Terrain } from "./terrain";
 import { lands } from "./trail";
 
 function palace({put,drum,arcade,cupola}:Atelier, x:number,z:number,r:number,h:number,spire:boolean) {
@@ -108,8 +108,13 @@ function shrine(town:Atelier,x:number,y:number,z:number,size:number,count:number
       }
     }
     for(const dx of [-1,1]) for(const dz of [-1,1]) {
-      drum("gold",x+dx*w*.44,base+h*.63,z+dz*w*.44,.65,h*.61);
-      drum("fire",x+dx*w*.44,base+h*.6,z+dz*w*.44,w*.037,h*.23);
+      const lx=x+dx*w*.44, lz=z+dz*w*.44, r=w*.037;
+      drum("gold",lx,base+h*.63,lz,.65,h*.61);
+      drum("fire",lx,base+h*.6,lz,r,h*.23);
+      for (const f of [.59,.81]) drum("timber",lx,base+h*f,lz,r*1.04,h*.032);
+      for (const f of [.65,.76]) drum("gold",lx,base+h*f,lz,r*1.01,h*.01);
+      drum("red",lx,base+h*.49,lz,r*.14,h*.12);
+      put("jewel","gold",lx,base+h*.46,lz,r*.65,r,r*.65);
       put("spire","gold",x+dx*w*.66,base+h*1.34,z+dz*w*.66,1.8,h*.39,1.8);
     }
     put("eaves","gold",x,base+h-.94,z,w*1.28,h*.94,w*1.28);
@@ -160,6 +165,16 @@ export function districts(t: Terrain, lights: THREE.Mesh[]) {
     put("wall","brass",1124+i*12,64,531,12,1.6,17);
     put("wall","gold",1124+i*12,65,539,12,1,1);
   }
+  // Tie the bridge into the raised aqueduct, with a walkable landing.
+  const [ax,az,bx,bz] = bridges.piltover;
+  const deck = bridgeDeck(t,ax,az,bx,bz);
+  for (let i=0; i<5; i++) {
+    const x = 1104+i*3;
+    const z = az + (x-ax)*(bz-az)/(bx-ax);
+    const h = (65.6-deck)*(i+1)/5;
+    put("wall","brick",x,deck,z,3.2,h,11.8,.169);
+    put("wall","brass",x,deck+h-.38,z,3.25,.4,11.8,.169);
+  }
   // White terraces climbing from the western bridge towards the palace.
   for(let i=0;i<56;i++){
     const x=585+i*2, z=604+Math.sin(i*.074)*13;
@@ -183,9 +198,24 @@ export function districts(t: Terrain, lights: THREE.Mesh[]) {
     const x=683+i*13, z=300+25*Math.cos(i*.22);
     const yaw=Math.atan(.414*Math.sin(i*.22));
     put("arch","slate",x,3,z,14.2,60,11,yaw);
-    put("wall","iron",x,63,z,14.3,1.6,13,yaw);
+    put("wall","slate",x,63,z,14.3,1.6,13,yaw);
+    for (const s of [-1,1]) {
+      put("wall","brass",x+s*4.58*Math.sin(yaw),64.59,z+s*4.58*Math.cos(yaw),14.3,.055,.16,yaw);
+    }
+    put("wall","iron",x,64.59,z,2.7,.06,2.7,yaw+Math.PI/4);
+    put("wall","brass",x,64.65,z,2,.04,2,yaw+Math.PI/4);
+    put("wall","slate",x,64.69,z,1.65,.04,1.65,yaw+Math.PI/4);
+    put("wall","iron",x,64.5,z+6,14.3,.7,1.2,yaw);
     put("wall","brass",x,65,z+6,14.3,.8,1.1,yaw);
-    drum("fire",x,66,z+6,1,2.5);
+    drum("iron",x,65.6,z+6,1.32,.56);
+    drum("fire",x,66,z+6,1,2.55);
+    for(let j=0;j<6;j++) {
+      const a=j*tau/6;
+      drum("iron",x+Math.sin(a),66,z+6+Math.cos(a),.105,2.7);
+    }
+    drum("brass",x,68.42,z+6,1.23,.2);
+    put("spire","iron",x,68.6,z+6,2.6,1.47,2.6);
+    put("jewel","fire",x,69.84,z+6,.47,.94,.47);
   }
   return town.finish();
 }
@@ -245,7 +275,14 @@ export function harbour(t:Terrain,lights:THREE.Mesh[]) {
     if (!lamp) return;
     drum("brass",x,-base+15,z,1.5,1);
     drum("amber",x,-base+16,z,1.13,3.8);
+    for (let i=0; i<6; i++) {
+      const a=i*tau/6;
+      drum("brass",x+1.16*Math.sin(a),-base+16,z+1.16*Math.cos(a),.105,3.8);
+    }
+    for (const h of [16.4,19.35]) drum("brass",x,-base+h,z,1.24,.15);
+    drum("brass",x,-base+19.75,z,1.86,.22);
     put("spire","timber",x,-base+19.8,z,4,2,4);
+    drum("gold",x,-base+21.05,z,.26,1.38);
   }
   for(let i=0;i<32;i++) {
     const x=18+i*3,z=quay(x), yaw=x>66?.54:0;
@@ -259,16 +296,24 @@ export function harbour(t:Terrain,lights:THREE.Mesh[]) {
       put("wall","timber",x,-base+5.9,z,10,2.4,2.62);
       if(i%5===3) for(const side of [-5,5]) post(x+side,z,i===count-1);
     }
+    // The top five treads form a landing level with the hillside. Continuing
+    // the previous slope to the end left a drop higher than the traveller.
+    const landing = floor(x,quay(x)-49)+base;
+    const rise = (landing-8)/18;
     for(let i=0;i<23;i++){
       const z=quay(x)-3-i*2;
-      put("wall","stone",x,-base-3,z,14,11+i*1.43,2.06);
-      put("wall","brick",x,-base+8+i*1.43,z,14.4,.62,2.12);
+      const h = 8+Math.min(i,18)*rise;
+      put("wall","stone",x,-base-3,z,14,h+3,2.06);
+      put("wall","brick",x,-base+h,z,14.4,.62,2.12);
       if(i%4===0) for(const side of [-1,1]){
-        drum("timber",x+side*7,-base+7+i*1.43,z,1.08,6.6);
-        drum(i===20?"amber":"brass",x+side*7,-base+13.6+i*1.43,z,1.1,i===20?2.45:.62);
+        drum("timber",x+side*7,-base+h-1,z,1.08,6.6);
+        drum(i===20?"amber":"brass",x+side*7,-base+h+5.6,z,1.1,i===20?2.45:.62);
       }
     }
-    for(const side of [-1,1]) put("wall","timber",x+side*7,-base+27.77,quay(x)-25,1.28,1.08,54,0,.62);
+    for(const side of [-1,1]) {
+      put("wall","timber",x+side*7,-base+12.7+9*rise,quay(x)-21,1.28,1.08,18*Math.hypot(2,rise),0,Math.atan(rise/2));
+      put("wall","timber",x+side*7,-base+landing+4.7,quay(x)-42,1.28,1.08,7);
+    }
     for(const dx of [-13,-9,10]) {
       const z=quay(x+dx);
       drum("timber",x+dx,-base+8.4,z,1.99,4.35);

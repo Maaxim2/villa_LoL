@@ -76,6 +76,8 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
         sea += vec3(.54,.87,.96)*foam*mix(.92,.65,night);
         vec2 slope = vec2(dFdx(ripple),dFdy(ripple));
         vec3 view = normalize(vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z));
+        float distanceToEye = 1. / gl_FragCoord.w;
+        if (!isOrthographic) view = normalize(cameraPosition-vec3(at.x,0.,at.y));
         vec3 n = normalize(vec3(slope.x,1.,slope.y));
         vec3 light = normalize(vec3(mix(-.43,.44,night),.8,-.94));
         float spec = pow(max(0.,dot(n,normalize(light+view))),54.);
@@ -86,13 +88,28 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
         // Distorted, distance-faded reflections below the visible shoreline.
         vec2 size = vec2(textureSize(coast,0));
         vec2 screen = gl_FragCoord.xy / size;
-        float scale = projectionMatrix[1][1]*.5;
+        float scale = projectionMatrix[1][1]*.5/distanceToEye;
         float travel = (6.+(ripple+.21*foamNoise)*78.)*scale;
         vec2 lookup = screen+vec2((swellB+ripple-1.)*.15,1.)*travel;
         vec4 reflection = textureLod(coast,clamp(lookup,.0,1.),1.8);
         float weight = reflection.a * clamp(1.-travel/(scale*99.),0.,1.) * (1.-smoothstep(.92,1.,lookup.y));
         sea = mix(sea,reflection.rgb*.58,weight*.47);
         sea += reflection.rgb*weight*max(0.,ripple-.39)*1.5;
+        if (!isOrthographic) {
+          vec3 horizon = mix(vec3(.94,.724,.512),vec3(.118,.216,.337),night);
+          vec3 sun = normalize(vec3(mix(-.51,.42,night),.286,-1.));
+          // Short cross-waves only resolve near eye level. Their normals
+          // break up reflections and the edge of the surf along the quays.
+          vec2 crossUV = at*vec2(.57,1.43) + 1.6*ripple + swellA;
+          float chop = swell(crossUV-wind*1.72)*.67 + swell(crossUV*2.85+wind*2.43)*.33;
+          float local = 1.-smoothstep(42.,215.,distanceToEye);
+          sea *= 1.+(chop-.5)*local*.76;
+          sea += local*smoothstep(.71,.91,chop)*sky*(.16+.42*foam);
+          vec3 reflected = reflect(-view, normalize(vec3(swellB-.5,3.,ripple-.5+local*(chop-.5))));
+          float shine = pow(max(0.,dot(sun,reflected)),188.);
+          sea += mix(vec3(1.,.72,.38),vec3(.38,.72,1.),night)*shine*.76;
+          sea = mix(sea,horizon,clamp(.27*pow(1.-view.y,4.)+smoothstep(230.,1620.,distanceToEye),0.,1.));
+        }
         gl_FragColor = vec4(sea,1.);
         #include <colorspace_fragment>
       }`,
@@ -183,8 +200,8 @@ export function runningWater(scene:THREE.Scene,t:Terrain, coast:THREE.Texture) {
         float phase = fract(motion.x+elapsed*(2.5-.114*motion.z));
         vec3 p = position + vec3(phase*motion.y,4.*motion.z*phase*(1.-phase),phase*motion.w);
         opacity = (1.-phase*phase)*.72;
-        gl_PointSize = clamp(1.+projectionMatrix[1][1]*570.,1.4,8.);
         gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
+        gl_PointSize = clamp(1.+projectionMatrix[1][1]*570./gl_Position.w,1.4,8.);
       }`,
     fragmentShader:`
       varying float opacity;

@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { model } from "./model";
 import { WORLD } from "./trail";
 
 const tau=2*Math.PI;
@@ -9,35 +10,6 @@ export const channels = [
   [[1087,385],[1198,339],[1353,348],[1338,378],[1184,391]],
   [[1037,783],[1100,765],[1092,833],[984,876],[883,864],[966,854],[1025,828]],
 ].map(path=>new THREE.CatmullRomCurve3(path.map(([x,z])=>new THREE.Vector3(x-X,0,z-Z)),true));
-
-// Bake each vehicle's paint, spars and cabin into one mesh. Only the small
-// moving models are drawn each frame, never the whole world behind them.
-function model() {
-  const pos:number[]=[],normals:number[]=[],tints:number[]=[];
-  const tint=new THREE.Color();
-  function add(shape:THREE.BufferGeometry,paint:number,x:number,y:number,z:number){
-    const g=shape.translate(x,y,z);
-    const p=g.attributes.position, n=g.attributes.normal;
-    tint.setHex(paint);
-    for(let i=0;i<(g.index?.count??p.count);i++){
-      const v=g.index?.getX(i)??i;
-      pos.push(p.getX(v),p.getY(v),p.getZ(v));
-      normals.push(n.getX(v),n.getY(v),n.getZ(v));
-      tints.push(tint.r,tint.g,tint.b);
-    }
-    g.dispose();
-  }
-  const beam=(paint:number,x:number,y:number,z:number,w:number,h:number,d:number,angle=0)=>
-    add(new THREE.BoxGeometry(w,h,d).rotateZ(angle),paint,x,y,z);
-  const finish=()=>{
-    const g=new THREE.BufferGeometry();
-    g.setAttribute("position",new THREE.Float32BufferAttribute(pos,3));
-    g.setAttribute("normal",new THREE.Float32BufferAttribute(normals,3));
-    g.setAttribute("color",new THREE.Float32BufferAttribute(tints,3));
-    return new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.66,side:THREE.DoubleSide}));
-  };
-  return {add,beam,finish};
-}
 
 function rig(colour:number){
   const m=model();

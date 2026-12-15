@@ -118,6 +118,7 @@ export const atelier = (nightLights: THREE.Mesh[]) => {
     for(const [part,set] of batches) for (const [material,transforms] of set) {
       const m = palette[material];
       const mesh = new THREE.InstancedMesh(parts[part],m,transforms.length);
+      mesh.name = part;
       transforms.forEach((tr,i)=>mesh.setMatrixAt(i,tr));
       mesh.castShadow = mesh.receiveShadow = !m.emissiveIntensity || m.emissive.getHex()===0;
       if (!mesh.castShadow) nightLights.push(mesh);

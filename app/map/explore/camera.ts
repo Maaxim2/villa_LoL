@@ -1,0 +1,99 @@
+import * as THREE from "three";
+import { WORLD } from "../trail";
+import { HEIGHT, RUN, type Pose } from "./movement";
+import type { Surfaces } from "./surfaces";
+
+const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
+// Almost vertical when pinned flush against a cliff. Leave a tiny horizontal
+// component so lookAt still has a well-defined compass bearing.
+const overhead = Math.PI/2 - .0001;
+
+/** A spring arm with a swept clearance test. Pull in immediately in front
+ * of a wall, then ease out once the traveller has rounded the corner. */
+export function followCamera(surface: Surfaces) {
+  const camera = new THREE.PerspectiveCamera(57, 1, .32, 2450);
+  const target = new THREE.Vector3(), eye = new THREE.Vector3(), lastTarget = new THREE.Vector3();
+  let arm = 0, distance = 0, targetY = 0, flying = 0, clearancePitch = 0;
+  function resize(w: number, h: number) {
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+  }
+  function update(p: Pose, dt: number, animate: boolean, reset: boolean) {
+    const portrait = 1 - smoothstep(camera.aspect, .52, 1.15);
+    const intro = animate ? 1 - smoothstep(p.age, 0, 1.12) : 0;
+    flying = reset ? 0 : damp(flying, p.flying ? 1 : 0, 5, dt);
+    const fov = 56 + 12 * portrait + (animate ? 4 * smoothstep(p.speed, RUN*.7, 75) : 0);
+    const lensChanged = Math.abs(fov - camera.fov) > .01;
+    if (lensChanged) {
+      camera.fov = fov;
+      camera.updateProjectionMatrix();
+    }
+    // At default zoom both tips of the glider fit inside a portrait screen.
+    const wingDistance = 13.2 / (Math.tan(fov*Math.PI/360) * camera.aspect);
+    const flyingScale = clamp(wingDistance/25,1.26,2.1);
+    const desired = p.distance * lerp(1 + .15 * portrait,flyingScale,flying);
+    distance = reset ? desired : damp(distance, desired, 11, dt);
+    if (Math.abs(distance - desired) < .01) distance = desired;
+    const reach = distance + 19 * intro;
+    const ceiling = surface(p.x,p.z,p.y+HEIGHT,.55).ceiling;
+    const covered = Number.isFinite(ceiling);
+    const focus = Math.min(ceiling-1.15,p.bodyY + HEIGHT * lerp(.69, .98, smoothstep(distance, 14, 25)));
+    targetY = reset ? focus : clamp(damp(targetY, focus, 14, dt), focus - 1.5, Math.min(ceiling-.9,focus+1.4));
+    if (Math.abs(focus - targetY) < .002) targetY = focus;
+    target.set(p.x - WORLD.w/2, targetY, p.z - WORLD.h/2);
+    const yaw = p.yaw + intro * .24;
+    const sin = Math.sin(yaw), cos = Math.cos(yaw);
+    // Sample along the boom, not just at the eye: a ridge or arch can
+    // hide the character even when the camera itself is in the clear.
+    const basePitch = Math.min(overhead,Math.max(p.pitch + intro*.32 + flying*.15, Math.asin(clamp((2 - targetY)/reach, -1, 1))));
+    const low = p.bodyY + HEIGHT*.21;
+    function clearance(pitch: number) {
+      const up = Math.sin(pitch), back = Math.cos(pitch);
+      eye.set(-sin * back, up, cos * back);
+      // Protect the lower body as well as the head when cresting steps.
+      for (let d = 1; d <= reach + 1; d += 1) {
+        const y = targetY + up * d;
+        const bottom = lerp(low,targetY,d/reach) + up*d;
+        const s = surface(p.x + eye.x*d, p.z + eye.z*d, y + .4, .55);
+        if (s.floor > bottom - .35) return Math.max(0, d - 1.3);
+      }
+      return reach;
+    }
+    const need = Math.min(17,reach*.72);
+    let pitch = basePitch, free = clearance(pitch);
+    function tryAngle(candidate: number) {
+      const gap = clearance(candidate);
+      if (gap > free) { free = gap; pitch = candidate; }
+    }
+    // Under a gallery or an overhang, a higher camera can end up *above*
+    // the roof. Try the horizontal and lower sightlines first.
+    if (covered && free < need) {
+      for (let a=Math.min(0,basePitch); a>=-.46 && free<need; a-=.055) tryAngle(a);
+    }
+    for (let a=basePitch; free < need && a<overhead;) {
+      a = Math.min(overhead,a+.065);
+      tryAngle(a);
+    }
+    // Climb out of collision immediately, settle gently as the ridge recedes.
+    clearancePitch = reset ? 0 : damp(clearancePitch,0,9,dt);
+    if (Math.abs(clearancePitch) < .001) clearancePitch = 0;
+    if (Math.abs(pitch-basePitch)<Math.abs(clearancePitch)) {
+      const eased = clamp(basePitch+clearancePitch,-.46,overhead);
+      const gap = clearance(eased);
+      if (gap >= Math.min(free,need)) { pitch = eased; free = gap; }
+    }
+    clearancePitch = pitch-basePitch;
+    arm = reset || free < arm ? free : damp(arm, free, 7, dt);
+    if (Math.abs(free - arm) < .01) arm = free;
+    eye.set(-sin*Math.cos(pitch),Math.sin(pitch),cos*Math.cos(pitch));
+    eye.multiplyScalar(Math.max(arm, covered ? .45 : 4)).add(target);
+    target.y = lerp(p.bodyY+HEIGHT*.55, targetY, smoothstep(arm,6,22));
+    const changed = reset || lensChanged || !camera.position.equals(eye) || !lastTarget.equals(target);
+    lastTarget.copy(target);
+    camera.position.copy(eye);
+    camera.lookAt(target);
+    camera.updateMatrixWorld();
+    return changed;
+  }
+  return { camera, resize, update };
+}

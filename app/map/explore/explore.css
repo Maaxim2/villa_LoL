@@ -1,0 +1,151 @@
+.vmap-summon, .voyage button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+  border: 1px solid #e6be78a6; border-radius: 5px; background: #041a29eb;
+  color: #ffebc4; box-shadow: 0 3px 12px #020e2055; cursor: pointer;
+  font: 650 14px var(--f-ui); height: 40px; min-width: 40px; white-space: nowrap;
+}
+.vmap-summon {
+  z-index: 6;
+  position: absolute; top: max(14px,env(safe-area-inset-top)); left: max(14px,env(safe-area-inset-left));
+  padding: 0 15px 0 10px; gap: 4px; background: linear-gradient(110deg,#113e4a,#081b2bf7 72%);
+  border-color: #efc783; box-shadow: 0 3px 14px #0006, inset 0 0 0 3px #031722, inset 0 0 0 4px #f7c87933;
+}
+.vmap-summon svg { color: var(--cyan); margin-right: 4px; filter: drop-shadow(0 0 5px #46edff77); }
+.vmap-summon:hover, .voyage button:hover { background-color: #12495a; border-color: #fbdb99; }
+.vmap-summon:hover { filter: brightness(1.24); }
+.vmap-summon:focus-visible, .voyage button:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.vmap-stage:has(.voyage) canvas { outline: none; }
+.voyage {
+  --edge: clamp(14px,2.4vmin,30px);
+  --top: max(var(--edge),env(safe-area-inset-top));
+  --bottom: max(var(--edge),env(safe-area-inset-bottom));
+  --left: max(var(--edge),env(safe-area-inset-left));
+  --right: max(var(--edge),env(safe-area-inset-right));
+  position: absolute; inset: 0; pointer-events: none; color: #fff3da;
+  background: linear-gradient(#02102066,transparent 16%, transparent 82%,#020b19a6);
+  box-shadow: inset 0 0 11vmin #030d214d; font-family: var(--f-ui);
+}
+.voyage :is(button, dialog, .voyage-stick) { pointer-events: auto; }
+.voyage-menu { display: flex; position: absolute; top: var(--top); right: var(--right); gap: 7px; }
+.voyage-menu button { font-size: 19px; }
+.voyage-menu .voyage-leave { padding: 0 14px; font-size: 14px; }
+.voyage-menu .voyage-leave svg, .voyage-place svg { color: var(--cyan); }
+.voyage .voyage-map {
+  position: absolute; top: var(--top); left: var(--left); display: block; padding: 4px;
+  width: clamp(145px,15vw,214px); height: auto; border: 1px solid #efc783b3;
+}
+.voyage-chart, .voyage-atlas {
+  display: block; position: relative; width: 100%; aspect-ratio: 1.5; border-radius: 2px;
+  background: linear-gradient(#031d3033,#07162255),url(/atlas.webp) center / cover;
+  box-shadow: inset 0 0 16px 3px #051221c9; isolation: isolate;
+}
+.voyage-dot { position: absolute; width: 6px; height: 6px; transform: translate(-50%,-50%) rotate(45deg); background: #ffdb8d; box-shadow: 0 0 0 1px #633d19, 0 0 4px #0c1525; }
+.voyage-pointer {
+  position: absolute; display: block; width: 18px; height: 20px; pointer-events: none;
+  filter: drop-shadow(0 1px 2px #001627) drop-shadow(0 0 3px #43ffff);
+}
+.voyage-pointer::before, .voyage-pointer::after { content: ""; position: absolute; inset: 0; background: #f7ffff; clip-path: polygon(50% 0,95% 95%,50% 75%,5% 95%); }
+.voyage-pointer::after { inset: 3px; background: #00cce2; }
+.voyage-place { display: flex; align-items: center; justify-content: center; gap: 5px; padding: 6px 0 3px; font-size: 13px; }
+.voyage-compass {
+  position: absolute; top: var(--top); left: 50%; width: clamp(220px,25vw,370px); transform: translateX(-50%);
+  color: #ffe4a8; mask-image: linear-gradient(90deg, transparent, black 17% 83%, transparent);
+  filter: drop-shadow(0 1px 2px #00131f) drop-shadow(0 0 3px #00223d);
+}
+.voyage-compass text { fill: #fff4d8; font: bold 13px var(--f-ui); }
+.voyage-limit {
+  position: absolute; top: max(19%,calc(var(--top) + 52px)); left: 50%; transform: translateX(-50%);
+  background: #041a29eb; border-radius: 4px; padding: 6px 12px; font-size: 13px;
+}
+.voyage-keys {
+  position: absolute; bottom: var(--bottom); left: 0; right: 0; display: flex; justify-content: center;
+  align-items: center; flex-wrap: wrap; gap: 10px clamp(14px,2vw,34px); font-size: 14px;
+  color: #fdfcf3; font-weight: 600; text-shadow: 0 1px 4px #000, 0 0 8px #000;
+}
+.voyage-keys span { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+.voyage-keys svg { color: #ffe1a0; }
+.voyage kbd {
+  display: inline-block; font: 700 12px var(--f-ui); padding: 3px 6px; letter-spacing: .04em;
+  border: 1px solid #fff3c788; border-bottom-width: 2px; border-radius: 4px; line-height: 1.2;
+  background: #081728cf; color: #ffe3aa; text-shadow: none;
+}
+.voyage-dialog {
+  width: min(96vw, 680px); max-width: 100%; max-height: 94dvh; padding: 0; border-radius: 9px;
+  color: #edfbff; background: #061928; border: 1px solid #f4cf90a6; box-shadow: 0 10px 40px #01081799;
+  overscroll-behavior: contain;
+}
+.voyage-dialog::backdrop { background: #021123af; backdrop-filter: blur(6px); }
+.voyage-dialog section { padding: 12px clamp(10px,2vw,23px) 18px; }
+.voyage-dialog-title { display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; }
+.voyage-dialog .voyage-dialog-title button { font-size: 24px; }
+.voyage-dialog p { margin: 14px 0 0; line-height: 1.55; font-size: 14px; color: #c3d9e3; }
+.voyage-atlas { max-width: min(100%,99dvh); margin: 0 auto; }
+.voyage-atlas button {
+  position: absolute; transform: translate(-50%,-50%); height: 36px; padding: 0 10px; font-size: 13px;
+  color: white; box-shadow: 0 1px 6px #000a;
+}
+.voyage-atlas button svg { color: #ffda92; }
+.voyage-atlas .voyage-pointer { z-index: -1; }
+.voyage-key-list p { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 0; padding: 7px 0; border-bottom: 1px solid #b2d8d526; }
+.voyage-key-list span { margin-left: auto; color: #fff7da; }
+.voyage .voyage-motion { padding-inline: 12px; margin-top: 15px; }
+.voyage .voyage-touch-help { display: none; }
+.voyage-stick, .voyage-flight { display: none; position: absolute; touch-action: none; -webkit-touch-callout: none; }
+.voyage-stick {
+  width: clamp(100px,28vmin,138px); aspect-ratio: 1; bottom: calc(var(--bottom) + 24px); left: calc(var(--left) + 14px);
+  border-radius: 50%; background: #00132075; border: 1px solid #ffe6afbd;
+  box-shadow: inset 0 0 18px #02121d99, 0 0 0 4px #02121d66; color: #ffe6af;
+}
+.voyage-stick span {
+  position: absolute; width: 42%; aspect-ratio: 1; left: 29%; top: 29%; border-radius: 50%;
+  background: radial-gradient(ellipse at 42% 31%, #487681, #0d293d); border: 2px solid #e8ca85;
+  box-shadow: 0 3px 9px #0007, inset 0 0 0 3px #142632; transform: translate(var(--dx,0px),var(--dy,0px));
+}
+.voyage-flight { right: var(--right); bottom: calc(var(--bottom) + 22px); justify-items: center; gap: 7px; }
+.voyage-flight button {
+  height: clamp(62px,16vmin,80px); width: auto; aspect-ratio: 1; border-radius: 50%; touch-action: none;
+  background: radial-gradient(ellipse at center,#164960ed,#071628ed); border: 2px solid #efc783;
+  box-shadow: 0 2px 6px #0008, inset 0 0 0 4px #071628, inset 0 0 0 5px #ffffff38;
+}
+.voyage-flight button[data-pressed] { color: #8fffff; border-color: #8fffff; box-shadow: 0 0 19px #61f5ff8c; }
+.voyage-flight span { text-align: center; font-size: 13px; font-weight: 650; text-shadow: 0 1px 3px #000,0 0 6px #000; }
+.voyage-flight small { display: block; font-size: 11px; margin-top: 2px; }
+.voyage-flight .voyage-descend { position: absolute; bottom: calc(100% + 13px); height: 48px; }
+.voyage[data-flying=false] .voyage-descend { display: none; }
+@media (any-pointer: coarse) {
+  .voyage-keys { display: none; }
+  .voyage .voyage-touch-help { display: block; }
+  .voyage-stick, .voyage-flight { display: grid; }
+}
+@media (pointer: coarse) {
+  .voyage-key-list { display: none; }
+}
+@container (max-width: 960px) {
+  .voyage-keys { padding-inline: 18px; font-size: 12px; }
+  .voyage-keys span:last-child { display: none; }
+}
+@container (max-width: 680px) {
+  .voyage-compass { display: none; }
+  .voyage .voyage-map { width: 118px; }
+  .voyage-place { font-size: 11px; }
+  .voyage-place svg { width: 13px; }
+  .voyage-menu { gap: 5px; }
+  .voyage-menu .voyage-leave { padding-inline: 8px; }
+  .voyage-atlas button { padding: 0 6px; font-size: 11px; }
+  .voyage-atlas button svg { display: none; }
+}
+@container (max-width: 580px) {
+  .vmap-summon { left: 50%; transform: translateX(-50%); height: 36px; padding-inline: 10px 14px; font-size: 13px; }
+  .vmap-summon span { display: none; }
+  .voyage-dialog p { font-size: 13px; }
+  .voyage-key-list span { width: 100%; margin-left: 0; }
+}
+@media (max-width: 355px) {
+  .voyage { --edge: 8px; }
+  .voyage-menu .voyage-leave svg { display: none; }
+}
+@media (max-height: 540px) {
+  .voyage .voyage-map { width: 119px; }
+  .voyage-place { font-size: 11px; }
+  .voyage-dialog-title { padding-bottom: 6px; }
+}

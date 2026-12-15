@@ -364,6 +364,7 @@ export function Atlas({ state: s, me, busy, go, send, players, night }: Props) {
         <p>Active la collection puis synchronise tes parties. Ton Elo te fait avancer de Bilgewater jusqu’au sommet du Mont Targon. Il ne redescend jamais.</p>
         <p>Choisis une région pour voir ses champions et son bonus. Affiche les étapes pour découvrir les défis et les rencontres. Sur l’atlas, cherche les petits reflets à quatre branches.</p>
         <p>En relief, sélectionne une région pour t’en approcher, puis touche à nouveau son nom pour voir ses champions. Fais glisser pour tourner et pince pour zoomer. Le menu Régions permet aussi d’afficher les rangs, les étapes ou le paysage seul. Utilise la cible pour revenir à la vue d’ensemble.</p>
+        <p>Avec <b>Invoquer</b>, explore la région sélectionnée à la troisième personne. Déplace-toi avec le joystick, ZQSD, WASD ou les flèches. Maintiens les ailes ou la barre d’espace pour survoler une falaise. La mini-carte permet de changer de région sans déplacer ton pion.</p>
         <button className="btn" onClick={() => go("lb")}>Voir le barème</button>
       </Modal>}
       {panel === "region" && <Modal title={info.name} close={close}>

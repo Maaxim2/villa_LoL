@@ -43,7 +43,8 @@ function weather(scene:THREE.Scene,t:Terrain, elapsed:{value:number}){
         p.x+=sin(wind*2.)*4.+(f-.5)*(spark?23.:39.);
         p.z+=cos(wind*2.7)*3.+f*(seed.z-.5)*18.;
         gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
-        gl_PointSize=clamp(projectionMatrix[1][1]*1100.*(.43+seed.z)*(snow?.76:1.04),1.,9.);
+        float scale = isOrthographic ? 1100. : 120. / max(1.,gl_Position.w);
+        gl_PointSize=clamp(projectionMatrix[1][1]*scale*(.43+seed.z)*(snow?.76:1.04),1.,9.);
         tint=spark?vec3(1.,.28+.5*seed.x,.055):(snow?vec3(.82,.93,1.):vec3(1.,.39,.58));
         strength=smoothstep(.02,.23,f)*(1.-smoothstep(.72,1.,f))*(snow?.69:.96);
         spin=spark?0.:wind*4.;

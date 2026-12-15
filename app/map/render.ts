@@ -1,10 +1,11 @@
 /** Volumetric atlas. X/Z keep the illustration’s orientation. */
 import * as THREE from "three";
-import { CELL, GRID, PAD, SPAN, groundY, mulberry32, noise, peaks, type Terrain } from "./terrain";
+import { CELL, GRID, PAD, SPAN, bridges, bridgeDeck, groundY, mulberry32, noise, peaks, type Terrain } from "./terrain";
 import { lands, WORLD } from "./trail";
 import { runningWater, streams } from "./water";
 import { atmosphere } from "./atmosphere";
-import { leafyCrown, palmFronds, rockSpur } from "./groves";
+import { leafyCrown, palmFronds, pineBoughs, rockSpur } from "./groves";
+import { model } from "./model";
 
 export const toScene = (t: Terrain, x: number, y: number, up = 0) =>
   new THREE.Vector3(x - WORLD.w/2, groundY(t, x, y) + up, y - WORLD.h/2);
@@ -101,6 +102,15 @@ function islands(t: Terrain, rock: THREE.Texture, shade: Float32Array) {
 /** One draw call per shape, including the groves, rocky spurs and port. */
 function scenery(scene: THREE.Scene, t: Terrain) {
   const rng = mulberry32(126);
+  const crossings = Object.values(bridges).map(([x,z,x2,z2])=>{
+    const length = Math.hypot(x2-x,z2-z);
+    const ux = (x2-x)/length, uz = (z2-z)/length;
+    return (X:number,Z:number) => {
+      const d = THREE.MathUtils.clamp((X-x)*ux+(Z-z)*uz,-16,length+26);
+      return (X-x-ux*d)**2+(Z-z-uz*d)**2 < 13**2;
+    };
+  });
+  let clearRoad = false;
   // A soft contact shadow at the foot of each instance anchors it to the terrain
   // even when a tree or a window is smaller than the sun's shadow-map texel.
   const shade = new Float32Array(t.height.length);
@@ -116,7 +126,7 @@ function scenery(scene: THREE.Scene, t: Terrain) {
   };
   const shapes = {
     stone:new THREE.DodecahedronGeometry(1), spur:rockSpur(), leaves:leafyCrown(), palm:palmFronds(),
-    crown: new THREE.IcosahedronGeometry(1, 1), pine: new THREE.ConeGeometry(1,1,7),
+    crown: new THREE.IcosahedronGeometry(1, 1), pine: pineBoughs(),
     trunk: new THREE.CylinderGeometry(.68,1,1,6),
   };
   // Give the treetops uneven silhouettes. Identical vertices get the same displacement.
@@ -130,19 +140,23 @@ function scenery(scene: THREE.Scene, t: Terrain) {
     shape.computeVertexNormals();
   }
   type Shape = keyof typeof shapes;
-  const batches = new Map<Shape, [THREE.Matrix4, number][]>();
+  const batches = new Map<Shape, [THREE.Matrix4, number, THREE.Vector4 | undefined][]>();
+  let root: THREE.Vector4 | undefined;
   const obj = new THREE.Object3D();
   function add(shape: Shape, x: number, y: number, h: number, w: number, height: number, d: number, color: number, yaw = 0) {
+    if (clearRoad) return;
     if (shape==="trunk") contact(x,y,height*.98+3);
     obj.position.set(x-WORLD.w/2, h, y-WORLD.h/2);
     obj.scale.set(w,height,d);
     obj.rotation.y = yaw;
     obj.updateMatrix();
     if (!batches.has(shape)) batches.set(shape, []);
-    batches.get(shape)!.push([obj.matrix.clone(), color]);
+    batches.get(shape)!.push([obj.matrix.clone(), color, root]);
   }
   for (let y=6; y<WORLD.h; y+=8) for (let x=6; x<WORLD.w; x+=8) {
     const X = x+rng()*10, Y = y+rng()*10;
+    root = undefined;
+    clearRoad = crossings.some(isNear => isNear(X,Y));
     const h = groundY(t,X,Y);
     if (streams.some(([sx,sy,w]) => X>sx-9 && X<sx+w+9 && Y>sy-35 && Y<sy+57)) continue;
     if (h < 1 || lands.some(l=>l.id !== "targon" && Math.hypot(l.x-X,l.y-Y)<(l.id === "ionia" ? 54 : 73))) continue;
@@ -160,11 +174,13 @@ function scenery(scene: THREE.Scene, t: Terrain) {
     if (rng() > (z===4 ? .39 : .76) || noise(X/44,Y/40)<-.44) continue;
     if(z===0 && rng()<.35) {
       const height=r*3.9+7;
+      root = new THREE.Vector4(X-WORLD.w/2,h,Y-WORLD.h/2,height+r);
       add("trunk",X,Y,h+height*.43,r*.2,height*1.15,r*.2,0x68472d);
       add("palm",X,Y,h+height,2*r+4,2*r+5,2*r+4,rng()>.57?0x8db235:0x669539,rng()*6);
       continue;
     }
     const H = r*(1.7+rng()*.98);
+    root = new THREE.Vector4(X-WORLD.w/2,h,Y-WORLD.h/2,H*2);
     add("trunk",X,Y,h+H*.26,r*.14,H*.98,r*.14,0x44332a);
     if (z === 5 || (z === 2 && rng()<.74) || (z===4 && rng()<.6)) {
       const shade = rng()>.48;
@@ -193,9 +209,13 @@ function scenery(scene: THREE.Scene, t: Terrain) {
   for (const [shape,batch] of batches) {
     const leaf = shape==="leaves" || shape==="palm";
     const material = new THREE.MeshStandardMaterial({
-      flatShading:true, vertexColors:leaf, roughness:.96, side:leaf?THREE.DoubleSide:THREE.FrontSide,
+      flatShading:true, vertexColors:leaf || shape==="pine", roughness:.96, side:leaf?THREE.DoubleSide:THREE.FrontSide,
     });
     const mesh = new THREE.InstancedMesh(shapes[shape],material,batch.length);
+    mesh.name = shape;
+    // Keep the pivot of each tree across the separate trunk and crown batches.
+    // The follow camera can then clear the sightline without detaching leaves.
+    if (batch[0][2]) mesh.userData.roots = batch.map(([, ,root])=>root);
     batch.forEach(([matrix,color],i)=>{ mesh.setMatrixAt(i,matrix); mesh.setColorAt(i,new THREE.Color(color)); });
     mesh.receiveShadow = true;
     mesh.castShadow = !leaf;
@@ -204,11 +224,32 @@ function scenery(scene: THREE.Scene, t: Terrain) {
   return shade;
 }
 
+// A single instanced fitting for the six brass mullions, flared roof and finial.
+function lanternCase() {
+  const m = model(), bronze = 0x754028, gold = 0xe9b663, slate = 0x21394b;
+  const band = (paint:number, y:number, top:number, base:number, height:number) =>
+    m.add(new THREE.CylinderGeometry(top,base,height,6),paint,0,y,0);
+  band(slate,-1.69,1.53,1.79,.4);
+  band(gold,-1.51,1.54,1.56,.16);
+  band(bronze,-1.35,1.39,1.51,.22);
+  for (let i=0;i<6;i++) {
+    const a=i*Math.PI/3;
+    m.add(new THREE.CylinderGeometry(.097,.117,2.77,6),bronze,1.29*Math.sin(a),0,1.29*Math.cos(a));
+  }
+  for(const s of [-1,1]) band(gold,s*1.14,1.39,1.39,.12);
+  band(bronze,1.39,1.61,1.35,.27);
+  band(gold,1.57,1.72,1.72,.12);
+  band(slate,1.98,.44,1.73,.72);
+  band(gold,2.4,.33,.51,.18);
+  m.add(new THREE.OctahedronGeometry(.39).scale(.77,1.7,.77),gold,0,2.81,0);
+  return m.finish();
+}
+
 // Stone viaducts follow the crossings painted between the islands.
-function viaduct(scene: THREE.Scene, t: Terrain, x: number, y: number, x2: number, y2: number, spans: number) {
-  const start = toScene(t,x,y), end = toScene(t,x2,y2);
+function viaduct(scene: THREE.Scene, t: Terrain, rock: THREE.Texture, x: number, y: number, x2: number, y2: number, spans: number) {
+  const start = toScene(t,x,y);
   const length = Math.hypot(x2-x,y2-y);
-  const deck = Math.max(38,start.y,end.y)+4;
+  const deck = bridgeDeck(t,x,y,x2,y2);
   const radius = length/spans/2;
   const shape = new THREE.Shape();
   shape.moveTo(0,deck);
@@ -225,18 +266,29 @@ function viaduct(scene: THREE.Scene, t: Terrain, x: number, y: number, x2: numbe
   shape.closePath();
   const g = new THREE.Group();
   const bridge = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, {depth:15,bevelEnabled:false,curveSegments:8}),new THREE.MeshStandardMaterial({color:0x95836f}));
+  bridge.name = "viaduct";
+  bridge.userData.spans = spans;
   bridge.position.z = -7.5;
   bridge.castShadow = bridge.receiveShadow = true;
   g.add(bridge);
-  const rail = new THREE.MeshStandardMaterial({color:0xe9c786});
-  const pier = new THREE.MeshStandardMaterial({color:0xb8a489});
-  const lamp = new THREE.MeshStandardMaterial({color:0xffdd9d, emissive:0xff9f35});
+  const rail = new THREE.MeshStandardMaterial({color:0xd9bf9f,map:rock});
+  const pier = new THREE.MeshStandardMaterial({color:0xc2b39f,map:rock});
+  const lamp = new THREE.MeshStandardMaterial({color:0xffe6a4, emissive:0xffa43a});
   const parapets = new THREE.InstancedMesh(new THREE.BoxGeometry(4,deck+6,3),pier,(spans+1)*2);
-  const lanterns = new THREE.InstancedMesh(new THREE.CylinderGeometry(1.25,1.35,3,6),lamp,(spans+1)*2);
+  const lanterns = new THREE.InstancedMesh(new THREE.CylinderGeometry(1.25,1.32,3,6),lamp,(spans+1)*2);
+  const fitting = lanternCase();
+  const fittings = new THREE.InstancedMesh(fitting.geometry,fitting.material,lanterns.count);
+  fittings.name = "ornament";
+  const trim = model();
   // Cut blocks fan around each opening, with a deeper central keystone.
   const count=13;
   const paving=Math.ceil(length/5);
-  const stone=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({roughness:.89}),spans*count*2+paving*3);
+  const tile = new THREE.BoxGeometry();
+  const uv = tile.attributes.uv;
+  for (let i=0;i<uv.count;i++) uv.setXY(i,uv.getX(i)*.27,uv.getY(i)*.2);
+  const stone=new THREE.InstancedMesh(tile,new THREE.MeshStandardMaterial({
+    roughness:.89, map:rock, bumpMap:rock, bumpScale:.12,
+  }),spans*count*2+paving*3);
   const block=new THREE.Object3D(), tint=new THREE.Color(), rand=mulberry32(x);
   let index=0;
   function setBlock(colour:number) {
@@ -246,8 +298,8 @@ function viaduct(scene: THREE.Scene, t: Terrain, x: number, y: number, x2: numbe
   }
   for(let i=0;i<paving;i++) for(const lane of [-1,0,1]) {
     block.position.set((i+.5)*length/paving,deck+.11,lane*3.86);
-    block.scale.set(length/paving-.18,.35,3.76);
-    setBlock(0xb4987e);
+    block.scale.set(length/paving-.07,.35,3.8);
+    setBlock(lane===0 ? 0xd9bb95 : 0xbfa990);
   }
   let k = 0;
   for (const z of [-7,7]) {
@@ -258,36 +310,49 @@ function viaduct(scene: THREE.Scene, t: Terrain, x: number, y: number, x2: numbe
       block.scale.set(key?4:2.6,(radius-2)*Math.PI/count*.95,key?2.16:1.45);
       setBlock(key?0xf9d693:0xd9bf9f);
     }
-    const wall = new THREE.Mesh(new THREE.BoxGeometry(length,4,2.4),rail);
+    const wallGeo = new THREE.BoxGeometry(length,4,2.4);
+    const wallUV = wallGeo.attributes.uv;
+    for (let i=0;i<wallUV.count;i++) wallUV.setXY(i,wallUV.getX(i)*length/18,wallUV.getY(i)*.3);
+    const wall = new THREE.Mesh(wallGeo,rail);
     wall.position.set(length/2,deck+1,z);
     g.add(wall);
-    const cornice = new THREE.Mesh(new THREE.BoxGeometry(length,1.3,2.4),rail);
-    cornice.position.set(length/2,deck-4,z*1.07);
-    g.add(cornice);
+    trim.beam(0xe4c18c,length/2,deck-4,z*1.07,length,1.3,2.4);
+    trim.beam(0x865236,length/2,deck+2.86,z,length,.32,2.71);
+    trim.beam(0xeac37d,length/2,deck+3.1,z,length,.22,2.92);
+    trim.beam(0x715048,length/2,deck+.48,z,length,.45,2.66);
+    trim.beam(0xe2ba75,length/2,deck+.32,z*.72,length,.08,.23);
+    for(let i=1;i<paving;i++) {
+      trim.beam(0xa28668,i*length/paving,deck+1.79,z,.34,2.24,2.56);
+    }
     for(let i=0; i<=spans; i++) {
       const px=length*i/spans;
       parapets.setMatrixAt(k,new THREE.Matrix4().makeTranslation(px,deck/2+2,z*1.07));
       lanterns.setMatrixAt(k,new THREE.Matrix4().makeTranslation(px,deck+6.5,z*1.07));
+      fittings.setMatrixAt(k,new THREE.Matrix4().makeTranslation(px,deck+6.5,z*1.07));
       k++;
     }
   }
   parapets.castShadow = parapets.receiveShadow = true;
   stone.receiveShadow=true;
-  g.add(parapets,lanterns,stone);
+  const mouldings = trim.finish();
+  mouldings.name = "ornament";
+  g.add(parapets,lanterns,fittings,stone,mouldings);
   g.position.set(start.x,0,start.z);
   g.rotation.y = -Math.atan2(y2-y,x2-x);
   scene.add(g);
+}
+
+export function buildIslands(scene: THREE.Scene, t: Terrain, rock: THREE.Texture) {
+  const shade = scenery(scene,t);
+  scene.add(islands(t,rock,shade));
+  for (const [x,z,x2,z2,count] of Object.values(bridges)) viaduct(scene,t,rock,x,z,x2,z2,count);
 }
 
 export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Texture) {
   const effects = new THREE.Scene();
   const water = runningWater(effects,t,coast);
   const rock = rockTexture();
-  const shade = scenery(scene,t);
-  scene.add(islands(t,rock,shade));
-  viaduct(scene,t,363,692,588,604,5);
-  viaduct(scene,t,885,573,1126,532,5);
-  viaduct(scene,t,989,281,1149,247,4);
+  buildIslands(scene,t,rock);
 
   // Tube UVs run downhill. Let darker patches of cooling crust travel
   // with the molten rock, slowing and breaking up near the base.
