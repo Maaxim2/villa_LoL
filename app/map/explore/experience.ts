@@ -13,11 +13,18 @@ import { reef, seabed } from "./seabed";
 import { marineLife } from "./marineLife";
 import { doorModels, findDoors, nearestDoor, type Door } from "./doorways";
 import { interior } from "./rooms";
+import { lift, liftStation } from "./lift";
+import { undercity } from "./zaun";
+import { approach, locateResidents, nearby, occupied, type Neighbour, type Resident } from "./residents";
+import { inhabitants } from "./inhabitants";
 
 export type Exploration = Pick<Movement, "pose" | "input" | "look" | "zoom" | "stop"> & {
   arrive(region: string): void;
   visit(door:Door):void;
+  meet(resident:Resident):void;
   interact():void;
+  readonly neighbour?:Neighbour;
+  speaker?:Neighbour;
   readonly landmarks:Door[];
   readonly door?:Door;
   readonly inside?:Door;
@@ -31,27 +38,34 @@ export type Exploration = Pick<Movement, "pose" | "input" | "look" | "zoom" | "s
 export function createExploration(terrain: Terrain, scene: THREE.Scene, effects: THREE.Scene, small: boolean, galleon: THREE.Group) {
   const outside = buildSurfaces(terrain,scene,galleon);
   const doors=findDoors(scene,outside), entrances=doorModels(doors);
+  doors.push(lift);
+  entrances.add(liftStation());
   const panels=buildSurfaces(-Infinity,entrances);
   scene.add(entrances);
-  let room:ReturnType<typeof interior> | undefined;
+  let room:ReturnType<typeof interior | typeof undercity> | undefined;
   let inside:Door | undefined;
   let bed:ReturnType<typeof seabed> | undefined;
   let life:ReturnType<typeof marineLife> | undefined;
   let submerged=false;
-  const surface:Surfaces = (x,z,head,radius,wet) => {
-    if (room) return room.surface(x,z,head,radius);
+  const archipelago:Surfaces = (x,z,head,radius,wet) => {
     const s = outside(x,z,head,radius,wet);
     const extra = (wet && bed ? bed.obstacles : panels)(x,z,head,radius);
     s.ceiling = Math.min(s.ceiling,extra.ceiling);
     s.floor = Math.max(s.floor,extra.floor);
     return s;
   };
+  const locals=locateResidents(false,archipelago);
+  let people=locals;
+  const street=occupied(archipelago,locals);
+  let current=street;
+  const surface:Surfaces = (...args) => current(...args);
   const scenery = sceneryVisibility(scene,small);
   const movement = createMovement(surface), rig = followCamera(surface);
   const sky = horizon(), hero = traveller(surface), spell = summoning(surface);
   const lamps=lanternsIn(scene), lighting=travellerLighting(hero.body,hero.group,small);
-  const group = new THREE.Group();
-  group.add(sky.dome,hero.group,spell.group);
+  const group = new THREE.Group(), actors=inhabitants();
+  group.add(sky.dome,hero.group,spell.group,actors.group);
+  let speaker:Neighbour | undefined;
   effects.add(group);
   function submerge(wet:boolean) {
     if (wet===submerged) return;
@@ -70,12 +84,26 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
   let settled = false, suspended = false;
   function closeRoom() {
     if (!room) return;
-    group.add(hero.group,spell.group);
+    group.add(hero.group,spell.group,actors.group);
     room.dispose();
     inside=room=undefined;
+    people=locals;
+    current=street;
+  }
+  function enter(door:Door) {
+    submerge(false);
+    inside=door;
+    room=door.lift ? undercity(small) : interior(door);
+    people=door.lift ? locateResidents(true,room.surface) : [];
+    current=occupied(room.surface,people);
+    room.effects.add(hero.group,spell.group,actors.group);
+    const {x,y,z}=room.spawn;
+    movement.place(x,z,0,door.lift ? .12 : .063,"room",y);
+    restart();
   }
   function restart() {
     reset=true;
+    player.speaker=undefined;
     player.suspended=false;
   }
   const player: Exploration = {
@@ -99,6 +127,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     },
     arrive(region) {
       closeRoom();
+      if (region==="zaun") return enter(lift);
       if (region==="reef") {
         submerge(true);
         movement.place(reef.x,reef.z,reef.yaw,reef.pitch,"sea",reef.y);
@@ -111,6 +140,27 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     landmarks:doors.filter(d=>d.principal),
     get door() { return nearestDoor(doors,movement.pose); },
     get inside() { return inside; },
+    get neighbour() { return nearby(people,movement.pose,room?.surface??archipelago); },
+    get speaker() { return speaker; },
+    set speaker(value) {
+      if (speaker===value) return;
+      speaker=value;
+      player.stop();
+      hero.group.visible=spell.group.visible=!value;
+      reset=true;
+    },
+    meet(resident) {
+      if (room && (!inside?.lift || !resident.underground)) closeRoom();
+      submerge(false);
+      if (resident.underground && !room) enter(lift);
+      const n=people.find(p=>p.id===resident.id)!;
+      const {x,z,yaw}=approach(n);
+      const y=current(x,z,n.head,1.15).floor;
+      movement.place(x,z,yaw,.044,room ? "room" : "shore",y);
+      movement.pose.facing=Math.atan2(n.x-x,z-n.z);
+      movement.pose.distance=n.id==="Urgot" ? 21 : 18;
+      restart();
+    },
     visit(door) {
       closeRoom();
       submerge(false);
@@ -126,12 +176,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
       }
       const door=player.door;
       if (!door) return;
-      inside=door;
-      room=interior(door);
-      room.effects.add(hero.group,spell.group);
-      const {x,y,z}=room.spawn;
-      movement.place(x,z,0,.063,"room",y);
-      restart();
+      enter(door);
     },
   };
   // Avoid running the cloth simulation, camera sweep and collision queries
@@ -146,16 +191,17 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     const dt = previous && !player.suspended ? Math.max(0, Math.min(.15,(time-previous)/1000)) : 0;
     previous = time;
     const p = movement.pose;
-    const moving = !!(p.speed || p.vy || p.landing > .001 || Math.abs(p.bank) > .001);
+    const moving = !speaker && !!(p.speed || p.vy || p.landing > .001 || Math.abs(p.bank) > .001);
     const {canDive,blockedAbove}=p;
     if (animate) clock += dt;
-    movement.advance(dt);
-    let changed = rig.update(p,dt,animate,reset);
+    if (room && "descend" in room) room.descend(p,animate);
+    if (!speaker) movement.advance(dt);
+    let changed = rig.update(p,dt,animate,reset,speaker);
     const wet = p.swimming && rig.camera.position.y<0;
     changed ||= wet!==submerged;
     submerge(wet);
     if (!room && (changed || resized)) {
-      scenery.update(rig.camera,p);
+      scenery.update(rig.camera,speaker ? {...p,x:speaker.x,z:speaker.z,bodyY:speaker.y} : p);
       if (submerged) bed!.update(rig.camera,p);
     }
     resized = false;
@@ -163,7 +209,8 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     lighting.update(tracing && !submerged ? room?.lamps ?? lamps : undefined, room ? .55 : night ? 1 : .065);
     if (submerged) life!.update(p,clock,night);
     else {
-      spell.update(p,clock,animate);
+      spell.update(p,clock,animate && !inside?.lift);
+      actors.update(people,p,room?.surface??archipelago,clock,animate && !reset ? dt : 0,speaker,rig.bearing);
       if (room) room.update(clock,night,scene.environment);
       else sky.update(rig.camera,night,clock);
     }
@@ -173,6 +220,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     return { changed, moving: moving || posing };
   }
   function hide() {
+    player.speaker=undefined;
     closeRoom();
     entrances.visible=false;
     submerge(false);
@@ -188,7 +236,8 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     return player;
   }
   return {
-    player, show, hide, idle, update, camera: rig.camera, lighting,
+    player, show, hide, idle, update, camera: rig.camera,
+    get lighting() { return speaker ? undefined : lighting; },
     get submerged() { return submerged; },
     get world() { return room?.world ?? scene; },
     get sun() { return room?.sun; },

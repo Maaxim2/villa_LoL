@@ -100,7 +100,7 @@ export function rayLighting(view:THREE.WebGLRenderTarget, small:boolean) {
       ${localLighting}
       vec3 pos(vec2 uv) {
         float z=eyeDistance(textureLod(distances,uv,0.).r);
-        vec2 xy=(uv*2.-1.)/vec2(projectionMatrix[0].x,projectionMatrix[1].y);
+        vec2 xy=(uv*2.-1.+projectionMatrix[2].xy)/vec2(projectionMatrix[0].x,projectionMatrix[1].y);
         return vec3(xy*(isOrthographic?1.:z),-z);
       }
       void main() {

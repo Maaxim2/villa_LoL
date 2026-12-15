@@ -97,7 +97,36 @@
 .voyage-key-list p { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 0; padding: 7px 0; border-bottom: 1px solid #b2d8d526; }
 .voyage-key-list span { margin-left: auto; color: #fff7da; }
 .voyage .voyage-motion { padding-inline: 12px; margin-top: 15px; }
-.voyage .voyage-reef { width: 100%; margin-top: 10px; color: #a3faff; background: linear-gradient(105deg,#0b334f,#064c57); border-color: #58e3f394; }
+.voyage-chart[data-zaun=true] { background: #0c2123; aspect-ratio: 1.1; }
+.voyage-chart > svg { width: 100%; height: 100%; }
+.voyage-dialog[data-panel=travel] { width: min(96vw, 850px); }
+.voyage-destinations { display: grid; grid-template-columns: minmax(0,1.98fr) minmax(222px,1fr); column-gap: 16px; }
+.voyage-routes { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; margin-top: 8px; }
+.voyage-routes button { height: auto; min-height: 47px; font-size: 13px; white-space: normal; padding: 6px; }
+.voyage-routes svg { flex: none; }
+.voyage .voyage-reef { color: #a3faff; background: linear-gradient(105deg,#0b334f,#064c57); border-color: #58e3f394; }
+.voyage .voyage-zaun {
+  color: #dcffa6; border-color: #a1e363;
+  background: linear-gradient(90deg,#051f16d9,#1537199e),url(/zaun.webp) center 60% / cover;
+  text-shadow: 0 1px 5px #010f0b;
+}
+.voyage-residents { grid-row: 1 / span 3; grid-column: 2; display: grid; grid-template-rows: auto repeat(6,1fr); gap: 7px; }
+.voyage-dialog .voyage-residents h3 { margin: 0 0 4px; }
+.voyage-residents button {
+  justify-content: flex-start; text-align: left; height: auto; padding: 6px 10px; gap: 12px;
+  color: #ffecc4; background: linear-gradient(125deg,#183549,#081d2c); border-color: #9dc3cc45;
+}
+.voyage-residents small { display: block; font-size: 12px; color: #b8d7e5; margin-top: 3px; font-weight: 500; }
+.voyage-residents button:hover, .voyage-routes button:hover { filter: brightness(1.28); }
+.voyage-cameo {
+  width: 45px; aspect-ratio: 1; border-radius: 50%; overflow: hidden; flex: none;
+  border: 1px solid currentColor; background: #031421; box-shadow: inset 0 0 7px currentColor;
+}
+.voyage-cameo > span {
+  display: block; height: 100%; mask-size: cover; mask-position: center; mask-mode: luminance;
+  background: linear-gradient(165deg,white,currentColor 54%,#142f37);
+}
+.voyage-residents button:is(:nth-of-type(1),:nth-of-type(3),:nth-of-type(5)) .voyage-cameo > span { mask-position: right; }
 .voyage-dialog h3 { font: 650 15px var(--f-ui); color: #ffdd9b; margin: 15px 0 9px; }
 .voyage-addresses { display: grid; grid-template-columns: repeat(3,1fr); gap: 7px; }
 .voyage-addresses button { text-align: left; justify-content: flex-start; padding: 6px 9px; height: auto; font-size: 13px; white-space: normal; }
@@ -110,6 +139,21 @@
   text-align: left; font-size: 16px;
 }
 .voyage-interact svg { color: var(--cyan); }
+.voyage[data-speaking=true] > :not(dialog) { visibility: hidden; }
+.voyage-dialog[data-panel=talk] {
+  margin: auto auto max(4dvh,env(safe-area-inset-bottom)); inset: auto 0 0;
+  width: min(91vw,620px); background: linear-gradient(115deg,#051725f5,#01121de8);
+  box-shadow: inset 0 0 0 4px #041827,inset 0 0 0 5px #f4cf902e,0 8px 36px #01101c80;
+}
+.voyage-dialog[data-panel=talk]::backdrop {
+  background: linear-gradient(#020a1466,transparent 23%,transparent 54%,#020b19a6);
+  backdrop-filter: none;
+}
+.voyage-conversation .voyage-dialog-title { padding: 0; }
+.voyage-conversation h2 { font-size: 22px; }
+.voyage-conversation small { font-size: 12px; color: #b7d4da; }
+.voyage-conversation p { margin: 8px 0 13px; font-size: 16px; color: #fff3d8; }
+.voyage .voyage-reply { padding: 6px 12px; color: #9ff8ed; border-color: #58c6b7; white-space: normal; height: auto; min-height: 40px; }
 .voyage .voyage-interact[data-inside=true] {
   inset: calc(var(--top) + 52px) var(--right) auto auto;
   transform: none; font-size: 14px; padding: 8px 12px;
@@ -141,7 +185,7 @@
 .voyage[data-flying=false] .voyage-descend { display: none; }
 @media (any-pointer: coarse) {
   .voyage .voyage-interact { bottom: var(--bottom); padding: 7px 12px; }
-  .voyage-interact kbd { display: none; }
+  .voyage-interact kbd, .voyage-reply kbd { display: none; }
   .voyage-keys { display: none; }
   .voyage .voyage-touch-help { display: block; }
   .voyage-stick, .voyage-flight { display: grid; }
@@ -156,6 +200,16 @@
   .voyage-menu .voyage-rays svg { display: none; }
   .voyage-keys { padding-inline: 18px; font-size: 12px; }
   .voyage-keys span:last-child { display: none; }
+}
+@media (max-width: 805px) {
+  .voyage-destinations { display: block; }
+  .voyage-residents { grid-template-columns: repeat(2,1fr); grid-template-rows: auto; }
+  .voyage-dialog .voyage-residents h3 { margin-top: 14px; grid-column: 1 / -1; }
+  .voyage-residents button { font-size: 13px; padding: 6px; gap: 7px; white-space: normal; }
+  .voyage-residents small { font-size: 11px; }
+  .voyage-cameo { width: 34px; }
+  .voyage-routes button { font-size: 12px; gap: 4px; }
+  .voyage-atlas { max-width: min(100%, 420px); }
 }
 @container (max-width: 680px) {
   .voyage-compass { display: none; }
@@ -184,9 +238,23 @@
   .voyage .voyage-map { width: 106px; }
   .voyage-menu button { min-width: 36px; }
   .voyage-menu .voyage-leave svg { display: none; }
+  .voyage-cameo { width: 27px; }
+  .voyage-residents button { gap: 4px; font-size: 12px; }
 }
 @media (max-height: 540px) {
   .voyage .voyage-map { width: 119px; }
   .voyage-place { font-size: 11px; }
   .voyage-dialog-title { padding-bottom: 6px; }
+  .voyage-dialog .voyage-conversation { padding: 9px 13px 12px; }
+  .voyage-conversation h2 { font-size: 19px; }
+  .voyage-conversation p { font-size: 14px; line-height: 1.4; margin: 7px 0 10px; }
+}
+@media (max-height: 540px) and (min-aspect-ratio: 4/3) {
+  .voyage-dialog[data-panel=talk] {
+    inset: 0 max(3.5vw, var(--right)) 0 auto; margin: auto 0;
+    width: min(46vw,465px); max-height: 91dvh;
+  }
+  .voyage-dialog[data-panel=talk]::backdrop {
+    background: linear-gradient(90deg,transparent 30%,#020b19a6);
+  }
 }

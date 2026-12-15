@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { WORLD } from "../trail";
 import { HEIGHT, RUN, type Pose } from "./movement";
+import type { Neighbour } from "./residents";
 import type { Surfaces } from "./surfaces";
 
 const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
@@ -14,12 +15,65 @@ export function followCamera(surface: Surfaces) {
   const camera = new THREE.PerspectiveCamera(57, 1, .32, 2450);
   const target = new THREE.Vector3(), eye = new THREE.Vector3(), lastTarget = new THREE.Vector3();
   let arm = 0, distance = 0, targetY = 0, flying = 0, clearancePitch = 0;
+  let sidePanel=false;
   function resize(w: number, h: number) {
     camera.aspect = w / h;
+    sidePanel=h<=540 && w/h>=4/3;
     camera.updateProjectionMatrix();
   }
-  function update(p: Pose, dt: number, animate: boolean, reset: boolean) {
+  let conversationAge=0, bearing=0, room=0;
+  // Someone approaching from the side can have a wall just behind them.
+  // Pick a clear line once, so the lens never switches sides mid-shot.
+  function frameSpeaker(p:Pose,n:Neighbour,y:number,distance:number) {
+    const facing=Math.atan2(p.x-n.x,p.z-n.z)+.17;
+    room=0;
+    for (const delta of [0,-.28,.28,-.56,.56,-.88,.88,-1.23,1.23,-1.6,1.6,n.angle-facing]) {
+      const yaw=facing+delta, dx=Math.sin(yaw), dz=Math.cos(yaw);
+      let reach=distance;
+      for (let d=n.radius+1;d<=distance;d+=.5) {
+        if (surface(n.x+dx*d,n.z+dz*d,y+.36,.42).floor>y-.36) {
+          reach=Math.max(n.radius+1,d-.86);
+          break;
+        }
+      }
+      if (reach>room) { room=reach; bearing=yaw; }
+      if (reach>=distance*.94) break;
+    }
+  }
+  // Look back along the clear approach, at face height. Keep the lower
+  // part of the frame free for subtitles, including in portrait mode.
+  function converse(p:Pose,n:Neighbour,dt:number,animate:boolean,reset:boolean,portrait:number) {
+    conversationAge=reset ? 0 : conversationAge+dt;
+    const intro=animate ? 1-smoothstep(conversationAge,0,.42) : 0;
+    const h=n.height, focus=n.id==="Veigar" ? .548-portrait*.09 : .66-portrait*.127;
+    const fov=39+portrait*16;
+    const fit=n.id==="Veigar" ? .62+portrait*.36 : n.id==="Urgot" ? .56+portrait*.48
+      : .53+portrait*(n.id==="Leona"?.32:.21);
+    const size=h/Math.tan(fov*Math.PI/360);
+    target.set(n.x-WORLD.w/2,n.y+focus*h,n.z-WORLD.h/2);
+    const y=n.y+h*(n.id==="Veigar"?.68:.82);
+    if (reset || camera.fov!==fov) frameSpeaker(p,n,y,size*(fit+.085));
+    const reach=Math.min(room,size*(fit+.085*intro));
+    eye.set(target.x+reach*Math.sin(bearing),y,target.z+reach*Math.cos(bearing));
+    const changed=reset || camera.fov!==fov || !!camera.view?.enabled!==sidePanel ||
+      !camera.position.equals(eye) || !lastTarget.equals(target);
+    if (changed) {
+      lastTarget.copy(target);
+      camera.fov=fov;
+      // Shift the lens for the side-by-side dialogue on a short screen.
+      // Keep the face straight on and preserve its vertical field of view.
+      if (sidePanel) camera.setViewOffset(camera.aspect,1,camera.aspect*.235,0,camera.aspect,1);
+      else camera.clearViewOffset();
+      camera.position.copy(eye);
+      camera.lookAt(target);
+      camera.updateMatrixWorld();
+    }
+    return changed;
+  }
+  function update(p: Pose, dt: number, animate: boolean, reset: boolean, speaker?:Neighbour) {
     const portrait = 1 - smoothstep(camera.aspect, .52, 1.15);
+    if (speaker) return converse(p,speaker,dt,animate,reset,portrait);
+    if (camera.view?.enabled) camera.clearViewOffset();
     const intro = animate && !p.indoors && !p.swimming ? 1 - smoothstep(p.age, 0, 1.12) : 0;
     flying = reset ? 0 : damp(flying, p.flying ? 1 : 0, 5, dt);
     const fov = 56 + 12 * portrait + (animate ? 4 * smoothstep(p.speed, RUN*.7, 75) : 0);
@@ -103,5 +157,5 @@ export function followCamera(surface: Surfaces) {
     camera.updateMatrixWorld();
     return changed;
   }
-  return { camera, resize, update };
+  return { camera, resize, update, get bearing() { return bearing; } };
 }

@@ -40,9 +40,18 @@ si la réduction des animations est activée sur l’appareil. Le lien `/?vue=re
 
 Dans **Relief 3D**, sélectionne une région et choisis **Invoquer un personnage** pour explorer l’archipel
 à la troisième personne. Tu peux marcher sur les quais et les ponts, survoler les reliefs et te poser sur
-les îles. Le planeur s’ouvre automatiquement au-dessus de l’eau. Sur la mini-carte, choisis une
-région, le **récif englouti** ou la porte d’un bâtiment principal. L’exploration ne change ni ton
-Elo, ni ton pion, ni tes rencontres.
+les îles. Le planeur s’ouvre automatiquement au-dessus de l’eau. La mini-carte permet de rejoindre
+une région, le **récif englouti**, **Zaun**, un champion ou la porte d’un bâtiment principal.
+L’exploration ne change ni ton Elo, ni ton pion, ni tes rencontres.
+
+Pour descendre dans les **bas-fonds de Zaun**, suis l’aqueduc de Piltover jusqu’à l’enseigne verte
+de l’ascenseur. Appuie sur **E** ou **Descendre**. Tu peux aussi choisir **Descendre à Zaun** dans
+le voyage rapide. Veigar t’attend au marché, près des fioles violettes. Traverse le canal pour
+trouver Urgot devant la fonderie. **Remonter** te ramène devant l’ascenseur à Piltover.
+
+Miss Fortune se trouve sur les quais de Bilgewater, Yone dans les jardins d’Ionia, Leona sur le
+sentier de Targon et Udyr au col enneigé, plus au nord. Approche-toi et appuie sur **E** ou sur
+**Parler à…** pour lancer le dialogue. **Échap** ferme la conversation.
 
 Le bouton **Ray tracing** (**RT** sur petit écran) active les ombres de contact, un rebond de lumière
 colorée et les reflets sur l’eau. Les rayons utilisent la profondeur des objets visibles à l’écran

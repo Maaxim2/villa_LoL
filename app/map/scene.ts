@@ -361,7 +361,8 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
       }
       cached.draw(world,active?.effects ?? water.effects,active?.camera ?? camera,{
         changed,night,sun:active?.sun ?? sun.position,undersea:active?.submerged,seconds:elapsed,
-        hero:active?.lighting,poseChanged,
+        hero:active?.lighting,poseChanged,conversation:!!active?.player.speaker,
+        underground:active?.player.inside?.lift,
       });
       return !active && changed;
     },
