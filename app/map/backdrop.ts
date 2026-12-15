@@ -12,7 +12,7 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
   const shader = new THREE.ShaderMaterial({
     uniforms:{
       terrain:{value:view.texture}, distances:{value:view.depthTexture},
-      units:{value:1}, range:{value:1},
+      units:{value:1}, range:{value:1}, perspectiveNear:{value:0}, night:{value:0},
     },
     depthFunc:THREE.AlwaysDepth,
     vertexShader:`
@@ -27,6 +27,12 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
       uniform sampler2D distances;
       uniform float units;
       uniform float range;
+      uniform float perspectiveNear;
+      uniform float night;
+      float depth(float z) {
+        if(perspectiveNear==0.) return z*range;
+        return perspectiveNear*(range+perspectiveNear)/(perspectiveNear+(1.-z)*range);
+      }
       void main(){
         float z = texture2D(distances,at).x;
         gl_FragDepth=z;
@@ -35,14 +41,16 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
         // Darken tight creases where the surroundings are closer to the eye.
         // Opposed samples cancel the slope of an unobstructed planar surface.
         vec2 texel=1./vec2(textureSize(distances,0));
+        float eye = depth(z);
+        float width = perspectiveNear==0. ? units : units*eye;
         float shade=0.;
         vec2 dir=vec2(1.,0.);
         for(int i=0;i<6;i++) {
           float radius = 1.5 + float(i)*1.62;
           vec2 offset=texel*radius*dir;
-          vec2 nearZ=vec2(texture2D(distances,at+offset).r,texture2D(distances,at-offset).r);
-          vec2 gap=(z-nearZ)*range;
-          vec2 occ=clamp(gap/(radius*units),-1.,1.)*(1.-smoothstep(8.,45.,abs(gap)));
+          vec2 nearZ=vec2(textureLod(distances,at+offset,0.).r,textureLod(distances,at-offset,0.).r);
+          vec2 gap=eye-vec2(depth(nearZ.x),depth(nearZ.y));
+          vec2 occ=clamp(gap/(radius*width),-1.,1.)*(1.-smoothstep(8.,45.,abs(gap)));
           shade+=max(0.,occ.x+occ.y);
           dir=mat2(.362,.932,-.932,.362)*dir;
         }
@@ -54,6 +62,10 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
         float luma = dot(c,vec3(.21,.72,.07));
         c = mix(vec3(luma),c,1.14);
         c = max(vec3(.0),c*vec3(1.05,1.08,1.18)) + vec3(.002,.005,.016)*(1.-smoothstep(.0,.14,luma));
+        if (perspectiveNear>0.) {
+          vec3 haze = mix(vec3(.472,.629,.772),vec3(.071,.151,.278),night);
+          c = mix(c,haze,1.-exp(-max(0.,eye-64.)*mix(.00109,.00152,night)));
+        }
         gl_FragColor = vec4(c,1.);
         #include <colorspace_fragment>
       }`,
@@ -66,12 +78,14 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
       const size=renderer.getDrawingBufferSize(new THREE.Vector2());
       view.setSize(size.width,size.height);
     },
-    draw(world:THREE.Scene,effects:THREE.Scene,camera:THREE.OrthographicCamera,changed:boolean) {
+    draw(world:THREE.Scene,effects:THREE.Scene,camera:THREE.OrthographicCamera | THREE.PerspectiveCamera,changed:boolean,night=false) {
       if(changed) {
         renderer.setRenderTarget(view);
         renderer.render(world,camera);
         renderer.setRenderTarget(null);
-        shader.uniforms.units.value = (camera.right-camera.left)/(camera.zoom*view.width);
+        shader.uniforms.units.value = 2/(camera.projectionMatrix.elements[5]*view.height);
+        shader.uniforms.perspectiveNear.value = camera instanceof THREE.PerspectiveCamera ? camera.near : 0;
+        shader.uniforms.night.value = Number(night);
         shader.uniforms.range.value = camera.far-camera.near;
       }
       renderer.render(screen,camera);

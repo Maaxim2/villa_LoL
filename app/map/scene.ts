@@ -9,6 +9,7 @@ import { lands, WORLD } from "./trail";
 import { frameAtlas, ORBIT_RADIUS, stabiliseOrbit } from "./framing";
 import { backdrop } from "./backdrop";
 import { harbourTraffic } from "./traffic";
+import { createExploration, type Exploration } from "./explore/experience";
 
 export interface MapScene {
   /** Screen position (css px) of a map point, `up` scene units above the ground; visible = in front of the camera. */
@@ -28,6 +29,8 @@ export interface MapScene {
   /** Places on the road: champions met and mode places. Tapping one picks "spot:<id>". */
   setSpots(list: Spot3D[]): void;
   setMotion(enabled:boolean): void;
+  summon(region: string): Exploration;
+  leaveExploration(): void;
   /** True when the projected HTML markers need a layout update. */
   render(time: number): boolean;
   dispose(): void;
@@ -36,7 +39,7 @@ export interface MapScene {
 export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: number): MapScene {
   const terrain = buildTerrain();
   const elevation = routeElevation(terrain);
-  const renderer = new THREE.WebGLRenderer({ canvas, antialias: false, alpha: true, powerPreference: "high-performance" });
+  const renderer = new THREE.WebGLRenderer({ canvas, antialias: dpr <= 1.25, alpha: true, powerPreference: "high-performance" });
   renderer.setPixelRatio(dpr);
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
@@ -110,6 +113,8 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   let width = 1, height = 1, dirty = true;
   let spots: Spots | undefined;
   let landscape = false;
+  let exploring = false;
+  let tour: ReturnType<typeof createExploration> | undefined;
   const summit = toScene(terrain,1315,22,82).y;
   let overview = true;
   let frame = frameAtlas(width,height,summit);
@@ -163,6 +168,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   };
 
   const applyNight = (n: boolean) => {
+    night = n;
     dirty = true;
     renderer.shadowMap.needsUpdate = true;
     water.setNight(n);
@@ -194,6 +200,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     setSize(w,h) {
       width = Math.max(1,w);
       height = Math.max(1,h);
+      tour?.resize(width,height);
       frame = frameAtlas(width,height,summit);
       const pixel = frame.unitsPerPixel;
       if (overview) home();
@@ -241,7 +248,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     setLandscape(hide) {
       if (landscape === hide) return;
       landscape = hide;
-      if (spots) spots.group.visible = !hide;
+      if (spots) spots.group.visible = !hide && !exploring;
       renderer.shadowMap.needsUpdate = true;
       dirty = true;
     },
@@ -254,16 +261,42 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     setSpots(list) {
       removeSpots();
       spots = addSpots(scene, place, list);
-      spots.group.visible = !landscape;
+      spots.group.visible = !landscape && !exploring;
       renderer.shadowMap.needsUpdate = true;
       dirty = true;
     },
     setMotion(enabled) {
       moving = enabled;
       previous = 0;
+      dirty = true;
+    },
+    summon(region) {
+      if (spots) spots.group.visible = false;
+      tour ??= createExploration(terrain,scene,water.effects,small,marks.galleon);
+      exploring = true;
+      controls.enabled = false;
+      flight = undefined;
+      tour.resize(width,height);
+      water.setZoom(3);
+      dirty = renderer.shadowMap.needsUpdate = true;
+      return tour.show(region);
+    },
+    leaveExploration() {
+      tour?.hide();
+      exploring = false;
+      controls.enabled = true;
+      if (spots) spots.group.visible = !landscape;
+      dirty = renderer.shadowMap.needsUpdate = true;
     },
     render(time) {
-      if (flight) {
+      const active = exploring ? tour : undefined;
+      const skipAmbient = !moving || time-previous < interval-1;
+      if (active) {
+        if (!dirty && (active.player.suspended || (skipAmbient && active.idle(time,moving)))) return false;
+        const step = active.update(time,moving,night);
+        dirty ||= step.changed;
+        if (!dirty && !step.moving && skipAmbient) return false;
+      } else if (flight) {
         const {from,to,offset,pitch,endPitch,zoom,endZoom,start} = flight;
         const t = controls.enableDamping ? THREE.MathUtils.smoothstep(time,start,start+650) : 1;
         const target = new THREE.Vector3().lerpVectors(from,to,t);
@@ -275,13 +308,13 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
         dirty = true;
         if (t === 1) flight = undefined;
       }
-      controls.update();
-      if (dirty) {
+      if (!active) controls.update();
+      if (!active && dirty) {
         stabiliseOrbit(camera.position,controls.target,camera.zoom,frame);
         camera.updateMatrixWorld();
         water.setZoom(camera.zoom);
       }
-      if (!dirty && (!moving || time-previous < interval-1)) return false;
+      if (!active && !dirty && skipAmbient) return false;
       const changed = dirty;
       dirty = false;
       if (moving) {
@@ -290,11 +323,12 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
         water.animate(elapsed);
         traffic(elapsed);
       }
-      cached.draw(scene,water.effects,camera,changed);
-      return changed;
+      cached.draw(scene,water.effects,active?.camera ?? camera,changed,night);
+      return !active && changed;
     },
     dispose() {
       controls.dispose();
+      tour?.dispose();
       removeSpots();
       for (const layer of [scene,water.effects]) layer.traverse((o) => {
         if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments || o instanceof THREE.Points) {

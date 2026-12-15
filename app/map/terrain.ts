@@ -7,6 +7,13 @@ export const PAD = 144;
 export const SPAN = { w: WORLD.w + PAD*2, h: WORLD.h + PAD*2 };
 export const GRID = { w: SPAN.w / CELL + 1, h: SPAN.h / CELL + 1 };
 export const BEACONS = [[365, 117], [780, 891], [1310, 758]];
+// The rendered viaducts, their clear approaches and the traveller's arrival
+// points all share the same centre lines.
+export const bridges = {
+  demacia: [363,692,588,604,5],
+  piltover: [885,573,1126,532,5],
+  targon: [989,281,1149,247,4],
+} as const;
 export type Terrain = { height: Float32Array; zone: Uint8Array };
 
 export function mulberry32(a: number) {
@@ -179,6 +186,10 @@ export function groundY({ height }: Terrain, x: number, y: number) {
   return Math.max(0,
     (height[i]*(1-a) + height[i+1]*a)*(1-b) +
     (height[i+GRID.w]*(1-a) + height[i+GRID.w+1]*a)*b);
+}
+
+export function bridgeDeck(t: Terrain, x:number, z:number, endX:number, endZ:number) {
+  return Math.max(38,groundY(t,x,z),groundY(t,endX,endZ)) + 4;
 }
 
 // Between mapped stops the dotted line floats smoothly above the coast.

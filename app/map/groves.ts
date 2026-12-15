@@ -13,13 +13,40 @@ function foliage(positions:number[], colors:number[]) {
 export function leafyCrown() {
   const rng = mulberry32(96);
   const positions:number[]=[], colors:number[]=[];
-  // Branch tips catch more sun than the centre of the canopy.
-  for(let i=0;i<100;i++){
-    const a=2.4*i, t=rng()*1.7-.7, r=Math.sqrt(1-t*t)*(.81+.35*rng());
-    const x=Math.cos(a)*r, z=Math.sin(a)*r, w=.11+rng()*.23;
-    const k=.74 + t*.35 + rng()*.49;
-    positions.push(x-w,t-.12,z+w*.4, x+w,t-w*.6,z+w, x+w*.4,t+w*.5,z-w);
-    colors.push(k*.75,k*.82,k*.91, k,k,k, k*1.35,k*1.32,k*1.14);
+  // Overlapping leaf clusters follow the curve of the crown. Each folds
+  // along its own midrib, catching the light on one side.
+  for(let i=0;i<62;i++){
+    const a=i*2.4, cos=Math.cos(a), sin=Math.sin(a);
+    const t=rng()*1.67-.72, r=Math.sqrt(1-t*t)*(.81+.19*rng());
+    const width=.12+rng()*.14, tilt=rng()*.13-.065;
+    const k=.82 + t*.36 + rng()*.46;
+    const point=(d:number, y:number, w:number, tint:number)=>{
+      positions.push((r+d)*cos-w*sin, t+y, (r+d)*sin+w*cos);
+      colors.push(tint*k,tint*k,tint*k);
+    };
+    const drop=.05+.27*rng()-.18*t;
+    for (const side of [-1,1]) {
+      point(-.28,.13,0,.68);
+      point(.05,tilt*side,side*width,side===1 ? 1.15 : .93);
+      point(.18,-drop,0,1.22);
+    }
+  }
+  return foliage(positions,colors);
+}
+
+export function pineBoughs() {
+  const rng = mulberry32(71);
+  const positions:number[]=[], colors:number[]=[];
+  const tips=20, skirt=[];
+  for(let i=0;i<tips;i++) {
+    const a=i*2*Math.PI/tips;
+    const r=(i%2 ? .72 : .96)+rng()*.1;
+    skirt.push([Math.cos(a)*r, (i%2 ? -.32 : -.46)-rng()*.11, Math.sin(a)*r]);
+  }
+  for(let i=0;i<tips;i++) {
+    const a=skirt[i], b=skirt[(i+1)%tips];
+    positions.push(...a,0,.54,0,...b,...b,0,-.34,0,...a);
+    colors.push(.86,.95,.89, 1.62,1.47,1.36, .86,.95,.89, .63,.7,.73, .3,.39,.45, .63,.7,.73);
   }
   return foliage(positions,colors);
 }

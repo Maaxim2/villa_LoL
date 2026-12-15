@@ -11,6 +11,8 @@ import type { EggId } from "@/lib/eggs";
 import "./map.css";
 import { EncounterMarker } from "./Encounter";
 import { encounterSize } from "./framing";
+import { ExplorerHud, SummonIcon } from "./explore/ExplorerHud";
+import type { Exploration } from "./explore/experience";
 
 export interface MapPlayer {
   puuid: string;
@@ -66,6 +68,13 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
+  const [explorer, setExplorer] = useState<Exploration>();
+  const summonButton = useRef<HTMLButtonElement>(null);
+  const leave = () => {
+    sceneRef.current?.leaveExploration();
+    setExplorer(undefined);
+    requestAnimationFrame(()=>summonButton.current?.focus({preventScroll:true}));
+  };
   const [motion, setMotion] = useState(() => !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
   useEffect(() => {
     const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
@@ -77,15 +86,16 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
   const motionLabel = motion ? "Suspendre les animations de la carte" : "Animer la carte";
   const expandButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
-    if (!expanded) return;
+    if (!expanded && !explorer) return;
     const escape = (event: KeyboardEvent) => {
-      if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      if (event.key !== "Escape" || event.repeat || document.querySelector("dialog[open]")) return;
+      if (explorer) { leave(); return; }
       setExpanded(false);
       expandButton.current?.focus();
     };
     document.addEventListener("keydown", escape);
     return () => document.removeEventListener("keydown", escape);
-  }, [expanded]);
+  }, [expanded,explorer]);
   const [layer, setLayer] = useState<"region" | "rank" | "event" | "none">(()=>
     new URLSearchParams(location.search).get("reperes")==="etapes" ? "event" : "region");
   const changeLayer = (value:typeof layer) => {
@@ -240,7 +250,13 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
     ro.observe(el);
     const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; });
     io.observe(el);
-    const lost = () => { setFailed(true); setReady(false); cancelAnimationFrame(raf); };
+    const lost = () => {
+      setExplorer(undefined);
+      setExpanded(false);
+      setFailed(true);
+      setReady(false);
+      cancelAnimationFrame(raf);
+    };
     // The projected HTML buttons sit above the canvas. Forward a wheel or
     // trackpad pinch over a portrait to the same orbit controls, at its foot.
     const overPortrait=(event:WheelEvent)=>{
@@ -340,10 +356,11 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
 
   const openP = placed.find(o => o.p.puuid === open)?.p;
   return (
-    <div className="vmap" data-expanded={expanded} role="region" aria-label="Carte en relief">
+    <div className="vmap" data-expanded={expanded || !!explorer} role="region" aria-label="Carte en relief">
       <div ref={wrap} className="vmap-stage" data-motion={motion}>
-        <canvas ref={canvas} aria-label="Archipel en relief" className={ready ? "on" : ""}
-          onPointerDown={(e) => { down.current = e.isPrimary ? { x:e.clientX, y:e.clientY } : undefined; }}
+        <canvas ref={canvas} aria-label={explorer ? "Exploration à la troisième personne" : "Archipel en relief"}
+          tabIndex={explorer ? -1 : undefined} className={ready ? "on" : ""}
+          onPointerDown={(e) => { down.current = !explorer && e.isPrimary ? { x:e.clientX, y:e.clientY } : undefined; }}
           onPointerUp={(e) => {
             const d = down.current;
             down.current = undefined;
@@ -359,7 +376,7 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
           Relief 3D indisponible sur cet appareil.
           <button className="btn ghost" onClick={onAtlas}>Retour à l’atlas</button>
         </> : "Préparation du relief…"}</div>}
-        <div className={`vmap-layer layer-${layer} ${ready ? "on" : ""}`}>
+        <div hidden={!!explorer} className={`vmap-layer layer-${layer} ${ready ? "on" : ""}`}>
           <svg className="trail" aria-hidden="true">
             <g ref={route}>
               <polyline stroke="#081328" strokeWidth="5" opacity=".58"/>
@@ -395,7 +412,19 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
             </button>
           ))}
         </div>
-        {ready && <button className="vmap-expand" ref={expandButton} aria-pressed={expanded}
+        {ready && explorer && <ExplorerHud player={explorer} canvas={canvas.current!}
+          name={id=>regions[id].name.replace(" et ", " & ")} night={night} motion={motion}
+          changeLight={toggleLight} changeMotion={()=>setMotion(!motion)} leave={leave}/>}
+        {ready && !explorer && <button className="vmap-summon" ref={summonButton}
+          aria-label="Invoquer un personnage" title="Explorer à la troisième personne"
+          onClick={()=>{
+            setOpen(undefined);
+            down.current = undefined;
+            setExplorer(sceneRef.current?.summon(selected));
+          }}>
+          <SummonIcon/> Invoquer<span>un personnage</span>
+        </button>}
+        {ready && !explorer && <button className="vmap-expand" ref={expandButton} aria-pressed={expanded}
           aria-label={expanded ? "Réduire la carte" : "Agrandir la carte"} title={expanded ? "Réduire la carte (Échap)" : "Agrandir la carte"}
           onClick={() => setExpanded(!expanded)}>
           <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
@@ -403,7 +432,7 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
           </svg>
           <span>{expanded ? "Réduire" : "Agrandir"}</span>
         </button>}
-        {ready && <div className="vmap-tools">
+        {ready && !explorer && <div className="vmap-tools">
           <select className="layer-select" aria-label="Repères en relief" value={layer} onChange={(e) => changeLayer(e.target.value as typeof layer)}>
             <option value="region">Régions</option>
             <option value="rank">Rangs</option>

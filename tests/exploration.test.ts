@@ -1,0 +1,312 @@
+import { describe, expect, it, vi } from "vitest";
+import * as THREE from "three";
+import { buildIslands, toScene } from "../app/map/render";
+import { addLandmarks } from "../app/map/landmarks";
+import { bridges, buildTerrain, CELL, GRID, PAD } from "../app/map/terrain";
+import { lands, WORLD } from "../app/map/trail";
+import { buildSurfaces, terrainHeight } from "../app/map/explore/surfaces";
+import { createMovement, HEIGHT, limits, type Movement } from "../app/map/explore/movement";
+import { followCamera } from "../app/map/explore/camera";
+import { sceneryVisibility } from "../app/map/explore/visibility";
+
+// Keep the real meshes, buildings and bridges. Only the painted textures
+// require a browser.
+vi.mock("../app/map/materials", () => ({ mat: () => new THREE.MeshStandardMaterial() }));
+
+const terrain = buildTerrain();
+const scene = new THREE.Scene();
+buildIslands(scene, terrain, new THREE.Texture());
+const {galleon} = addLandmarks(scene, (o, x, y, angle = 0) => {
+  o.position.copy(toScene(terrain, x, y));
+  o.rotation.y = angle;
+  scene.add(o);
+  return o;
+}, terrain);
+scene.remove(galleon);
+galleon.updateMatrixWorld(true);
+const surface = buildSurfaces(terrain, scene, galleon);
+const flat = () => ({ floor: 12, land: 12, ceiling: Infinity });
+function advance(m: Movement, seconds: number, fps = 60) {
+  for (let i = 0; i < seconds*fps; i++) m.advance(1/fps);
+}
+
+describe("third-person exploration", () => {
+  it("uses the same two triangles as the rendered ground and clips at sea level", () => {
+    const height = new Float32Array(GRID.w*GRID.h);
+    height[0] = 4;
+    height[1] = 8;
+    height[GRID.w] = 12;
+    height[GRID.w+1] = 28;
+    const at = (u:number,v:number) => terrainHeight({...terrain,height},u*CELL-PAD,v*CELL-PAD);
+    expect(at(.25,.25)).toBeCloseTo(7);
+    expect(at(.5,.5)).toBeCloseTo(10);
+    expect(at(.75,.75)).toBeCloseTo(19);
+    height[0] = -12;
+    expect(at(.125,.125)).toBe(0);
+  });
+
+  it.each(lands)("arrives in $id with an open view and room to walk", ({ id }) => {
+    const m = createMovement(surface), p = m.pose;
+    m.summon(id);
+    const { x, z, y } = p;
+    const rig = followCamera(surface);
+    rig.resize(1280, 720);
+    rig.update(p, 0, false, true);
+    const feet = new THREE.Vector3(x-WORLD.w/2, y, z-WORLD.h/2);
+    expect(y).toBeGreaterThan(1);
+    expect(rig.camera.position.distanceTo(feet)).toBeGreaterThan(18);
+    expect(Math.abs(feet.project(rig.camera).y)).toBeLessThan(.95);
+    m.input.forward = 1;
+    advance(m, 1);
+    expect(Math.hypot(p.x-x, p.z-z)).toBeGreaterThan(10);
+    expect(p.y).toBeGreaterThanOrEqual(terrainHeight(terrain, p.x, p.z));
+  });
+
+  it("supports the harbour stairs, piers, bridge decks and open arches", () => {
+    const m = createMovement(surface);
+    m.summon("bilgewater");
+    expect(m.pose.y).toBeCloseTo(8.3, 1);
+    m.input.forward = 1;
+    advance(m, 4);
+    expect(m.pose.y).toBeGreaterThan(26);
+    advance(m, 1.3);
+    m.input.forward = -1;
+    advance(m, 5);
+    expect(m.pose.z).toBeGreaterThan(848);
+    expect(m.pose.y).toBeCloseTo(8.3,1);
+    expect(m.pose.grounded).toBe(true);
+    const x = 363 + 225*.5, z = 692 - 88*.5;
+    const above = surface(x, z, Infinity);
+    const below = surface(x, z, HEIGHT + 3);
+    expect(above.floor).toBeGreaterThan(40);
+    expect(below.floor).toBe(0);
+    expect(below.ceiling).toBeGreaterThan(HEIGHT + 3);
+    expect(below.ceiling).toBeLessThan(above.floor);
+  });
+
+  it.each(Object.values(bridges))("walks both ways across the bridge at x=%s", (ax,az,bx,bz) => {
+    const m = createMovement(surface), p = m.pose;
+    m.summon("bilgewater");
+    const x = ax+(bx-ax)*.1, z = az+(bz-az)*.1;
+    const y = surface(x,z,Infinity).floor;
+    Object.assign(p,{x,z,y,bodyY:y,yaw:Math.atan2(bx-ax,az-bz)});
+    const distance = Math.hypot(bx-ax,bz-az)*.8;
+    m.input.forward = 1;
+    advance(m,distance/18);
+    expect(Math.hypot(p.x-x,p.z-z)).toBeGreaterThan(distance-3);
+    expect(p.grounded).toBe(true);
+    m.input.forward = -1;
+    advance(m,distance/18+.08);
+    expect(Math.hypot(p.x-x,p.z-z)).toBeLessThan(3);
+    expect(p.grounded).toBe(true);
+  });
+
+  it("reaches the raised aqueduct and can return down its stairs", () => {
+    const m = createMovement(surface);
+    m.summon("piltover");
+    const start = m.pose.x;
+    m.input.forward = 1;
+    advance(m, 8);
+    expect(m.pose.x).toBeGreaterThan(1140);
+    expect(m.pose.y).toBeCloseTo(65.6,1);
+    m.input.forward = -1;
+    advance(m, 8.15);
+    expect(m.pose.x).toBeCloseTo(start, -1);
+    expect(m.pose.grounded).toBe(true);
+  });
+
+  it("can glide under a viaduct and ascend only as far as the arch", () => {
+    const m = createMovement(surface), p = m.pose;
+    m.summon("bilgewater");
+    const [ax,az,bx,bz] = bridges.demacia;
+    const x=(ax+bx)/2, z=(az+bz)/2;
+    Object.assign(p,{x,z,y:2.7,bodyY:2.7});
+    advance(m,.1);
+    expect(p.flying).toBe(true);
+    m.input.held = true;
+    advance(m,2);
+    const below = surface(x,z,HEIGHT+3,1.15);
+    expect(p.y+HEIGHT).toBeCloseTo(below.ceiling);
+    m.input.held = false;
+    m.input.descend = true;
+    advance(m,1.5);
+    expect(p.y).toBeCloseTo(2.7);
+    m.input.forward = 1;
+    advance(m,.7);
+    expect(p.z).toBeLessThan(z-23);
+  });
+
+  it("lands on the actual deck and follows the ship as it rises", () => {
+    const m = createMovement(surface), p = m.pose;
+    m.summon("bilgewater");
+    const shipY = galleon.position.y;
+    try {
+      galleon.position.y = .3;
+      galleon.updateMatrixWorld(true);
+      Object.assign(p,{x:galleon.position.x+WORLD.w/2,z:galleon.position.z+WORLD.h/2,
+        y:36,bodyY:36,grounded:false,flying:true});
+      advance(m,2);
+      expect(p.grounded).toBe(true);
+      expect(p.y).toBeCloseTo(.3+5.1*galleon.scale.y,1);
+      galleon.position.y += .8;
+      galleon.updateMatrixWorld(true);
+      advance(m,.15);
+      expect(p.y).toBeCloseTo(1.1+5.1*galleon.scale.y,1);
+    } finally {
+      galleon.position.y = shipY;
+      galleon.updateMatrixWorld(true);
+    }
+  });
+
+  it("keeps diagonal and straight motion at the same speed, relative to the camera", () => {
+    function walk(right: number, fps: number) {
+      const m = createMovement(flat);
+      m.summon("bilgewater");
+      const {x, z} = m.pose;
+      m.look(Math.PI/2, 0);
+      m.input.forward = 1;
+      m.input.right = right;
+      advance(m, 2, fps);
+      return new THREE.Vector2(m.pose.x-x, m.pose.z-z);
+    }
+    const straight = walk(0, 30);
+    expect(straight.x).toBeGreaterThan(32);
+    expect(straight.y).toBeCloseTo(0);
+    expect(walk(1, 120).length()).toBeCloseTo(straight.length(), 2);
+  });
+
+  it("jumps, lands and can fly past the highest peak without leaving the map", () => {
+    const m = createMovement(surface);
+    m.summon("bilgewater");
+    const start = m.pose.y;
+    m.input.jump = true;
+    advance(m, .4);
+    expect(m.pose.y).toBeGreaterThan(start + 5);
+    advance(m, 1);
+    expect(m.pose.grounded).toBe(true);
+    expect(m.pose.y).toBeCloseTo(start);
+    m.input.held = m.input.jump = true;
+    advance(m, 8);
+    expect(m.pose.y).toBeGreaterThan(surface(1315, 22, Infinity).floor);
+    m.input.forward = 1;
+    m.input.sprint = true;
+    advance(m, 13);
+    expect(m.pose.z).toBe(limits.north);
+    m.input.forward = 0;
+    m.input.right = 1;
+    advance(m, 16);
+    expect(m.pose.x).toBe(limits.east);
+    m.stop();
+    advance(m, 16);
+    expect(m.pose.water).toBe(true);
+    expect(m.pose.flying).toBe(true);
+    expect(m.pose.y).toBeGreaterThan(0);
+  });
+
+  it("includes the entire terrain, even the north face beyond the illustration", () => {
+    const allInside = terrain.height.every((h,i) => {
+      const x = (i%GRID.w)*CELL-PAD, z = Math.floor(i/GRID.w)*CELL-PAD;
+      return h<=0 || x>=limits.west && x<=limits.east && z>=limits.north && z<=limits.south;
+    });
+    expect(allInside).toBe(true);
+    const m = createMovement(surface);
+    m.summon("targon");
+    m.input.held = true;
+    advance(m,7);
+    m.input.sprint = true;
+    m.input.forward = 1;
+    advance(m,2.9);
+    m.stop();
+    advance(m,10);
+    expect(m.pose.z).toBeLessThan(-25);
+    expect(m.pose.grounded).toBe(true);
+    expect(m.pose.y).toBeGreaterThan(10);
+  });
+
+  it("slides along a façade and keeps the camera in front of it", () => {
+    const wall = (_x:number,z:number) => ({floor:z>=871 ? 64 : 12, land:12, ceiling:Infinity});
+    const m = createMovement(wall);
+    m.summon("bilgewater");
+    m.input.forward = -1;
+    m.input.right = 1;
+    advance(m,1.4);
+    expect(m.pose.z).toBeLessThan(871);
+    expect(m.pose.x).toBeGreaterThan(287);
+    const rig = followCamera(wall);
+    rig.resize(390,844);
+    rig.update(m.pose,1/60,false,true);
+    expect(rig.camera.position.z + WORLD.h/2).toBeLessThan(871);
+    m.input.forward = 1;
+    m.input.right = 0;
+    for(let i=0;i<180;i++) {
+      m.advance(1/60);
+      rig.update(m.pose,1/60,false,false);
+    }
+    expect(rig.camera.position.z + WORLD.h/2 - m.pose.z).toBeGreaterThan(24);
+  });
+
+  it("keeps the camera below a low roof and refuses a step with insufficient headroom", () => {
+    const roof = 20.45;
+    const passage = (_x:number,z:number,head:number) => {
+      const land = z<856 ? 13 : 12;
+      return head>roof ? {floor:45,land,ceiling:Infinity} : {floor:land,land,ceiling:roof};
+    };
+    const m = createMovement(passage);
+    m.summon("bilgewater");
+    Object.assign(m.pose,{floor:12,y:12,bodyY:12}); // start inside the gallery
+    m.look(0,1.1);
+    const rig = followCamera(passage);
+    rig.resize(1280,720);
+    m.input.forward = 1;
+    for (let i=0;i<60;i++) {
+      m.advance(1/60);
+      rig.update(m.pose,1/60,true,i===0);
+      expect(rig.camera.position.y).toBeLessThan(roof);
+      expect(rig.camera.position.y).toBeGreaterThan(12);
+      expect(m.pose.y).toBe(12);
+    }
+    expect(m.pose.z).toBeCloseTo(856,0);
+    expect(rig.camera.position.z+WORLD.h/2-m.pose.z).toBeGreaterThan(16);
+  });
+
+  it("keeps gliding while climbing past a steep ridge with lift held", () => {
+    const hill = (_x:number,z:number) => {
+      const land = 12 + THREE.MathUtils.clamp((825-z)*2,0,98);
+      return {land,floor:land,ceiling:Infinity};
+    };
+    const m = createMovement(hill);
+    m.summon("bilgewater");
+    m.input.forward = 1;
+    m.input.held = m.input.jump = m.input.sprint = true;
+    advance(m,.45);
+    for(let i=0;i<120;i++) {
+      m.advance(1/60);
+      expect(m.pose.flying).toBe(true);
+      expect(m.pose.y).toBeGreaterThanOrEqual(m.pose.floor);
+    }
+    m.stop();
+    advance(m,6);
+    expect(m.pose.grounded).toBe(true);
+    expect(m.pose.y).toBeCloseTo(110);
+    expect(m.pose.vy).toBe(0);
+  });
+
+  it("restores every tree, rock and tint when returning to the atlas", () => {
+    const m = createMovement(surface);
+    m.summon("ionia");
+    const rig = followCamera(surface);
+    rig.resize(1280,720);
+    rig.update(m.pose,0,false,true);
+    const originals = scene.children.flatMap(o=>o instanceof THREE.InstancedMesh && o.instanceColor ?
+      [{mesh:o, count:o.count, matrices:o.instanceMatrix.array.slice(), colors:o.instanceColor.array.slice()}] : []);
+    const visibility = sceneryVisibility(scene,false);
+    visibility.update(rig.camera,m.pose);
+    expect(originals.some(o=>o.mesh.count<o.count)).toBe(true);
+    visibility.restore();
+    for(const {mesh,count,matrices,colors} of originals) {
+      expect(mesh.count).toBe(count);
+      expect(mesh.instanceMatrix.array.every((v,i)=>v===matrices[i])).toBe(true);
+      expect(mesh.instanceColor!.array.every((v,i)=>v===colors[i])).toBe(true);
+    }
+  });
+});
