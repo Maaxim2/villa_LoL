@@ -1,4 +1,6 @@
 import type { KillEvent } from "./riot";
+import { cardRankGain, TIERS, type CardRankGain } from "./card-rank";
+export { MAX_TIER, TIERS } from "./card-rank";
 import { championsOf, champRegion, REGION_NAMES, regionAtElo, type RegionId } from "./regions";
 import { BUILD_EVERY, eloGain, eloOf, IMPOSE_EVERY_ELO, rankOf, stepsBetween } from "./elo";
 import type { ActivityKey, Card, Collection, MatchSummary, PartSummary, Player, State } from "./types";
@@ -8,12 +10,12 @@ import type { ActivityKey, Card, Collection, MatchSummary, PartSummary, Player, 
 /* ------------------------------------------------------------------ */
 
 /**
- * Chance to capture the enemy champion: per kill, per assist. Guaranteed after `pity` kills without one.
+ * Both kills and assists advance the same guarantee.
  * At most `perGame` captures in one game. Fixed-pool players (LePalouf) have their odds multiplied
  * by `poolOdds` and at most `poolPerGame` capture per game.
  * `wild`: chance that a capture brings a random champion instead of the one killed.
  */
-export const CAPTURE = { kill: 0.08, assist: 0.03, pity: 15, perGame: 3, poolOdds: 0.5, poolPerGame: 1, wild: 0.1 };
+export const CAPTURE = { kill: 0.06, assist: 0.05, pity: 20, perGame: 3, poolOdds: 0.5, poolPerGame: 1, wild: 0.1 };
 /** Capture odds are multiplied by this for champions of the region where the player stands on the map. */
 export const REGION_BONUS = 2;
 /** Kill streaks (kills without dying in the game) multiply the kill capture odds. */
@@ -26,10 +28,10 @@ export const STREAKS = [
 export const MAX_ODDS = 0.9;
 
 /**
- * Places on the map road. Reaching a place's Elo triggers it once per player:
+ * Places on the map road. Each player records the stop once. Modes are shared:
  * - "champion": you meet a champion of the region; your next game, whatever you play,
  *   you must build that champion's most played build (bonus XP if respected);
- * - "mode": the next game is played in that mode, for the whole villa.
+ * - "mode": the first arrival triggers one activity for the whole villa.
  */
 export const MAP_SPOTS = [
   { id: "taverne", elo: 900, region: "bilgewater", kind: "mode", mode: "contracts", name: "Taverne des contrebandiers" },
@@ -41,8 +43,15 @@ export const MAP_SPOTS = [
   { id: "sanctuaire", elo: 2750, region: "targon", kind: "mode", mode: "roulette", name: "Sanctuaire des Aspects" },
 ] as const satisfies readonly { id: string; elo: number; region: RegionId; kind: "mode" | "champion"; mode?: ActivityKey; name: string }[];
 export type MapSpot = (typeof MAP_SPOTS)[number];
+/** Infer shared stops from saves made before the group history existed. */
+export function resolvedMapModes(state: State) {
+  return state.mapModes ?? MAP_SPOTS.filter((sp) => sp.kind === "mode" && state.players.some(({ collection: c }) =>
+    c?.eventsSeen?.includes(sp.id) && !c.pendingSpots?.includes(sp.id),
+  )).map((sp) => sp.id);
+}
+
 /** XP for building the met champion's build in the next game. */
-export const ENCOUNTER_XP = 150;
+export const ENCOUNTER_XP = 100;
 
 /** The champion met at a "champion" place: drawn among the region's champions, fixed for the weekend. */
 export function spotChampion(state: Pick<State, "config">, spot: Pick<MapSpot, "id" | "region">) {
@@ -52,28 +61,25 @@ export function spotChampion(state: Pick<State, "config">, spot: Pick<MapSpot, "
   return list[(h >>> 0) % list.length];
 }
 
-/**
- * XP per game event; Elo = XP / 5 (see lib/elo.ts). A game is worth about 50 Elo.
- * `goal` is LePalouf's reward per role goal met. He has no cards, so no card build to respect:
- * his 4 goals together are worth one build respected (4 x 30 = 120 XP = +24 Elo). It was 60 per
- * goal, which gave him up to +48 Elo per game on top of the same base as everyone.
- */
-export const XP = { game: 100, win: 50, kill: 10, assist: 5, capture: 40, build: 120, mvp: 60, goal: 30 };
+/** XP per game event. Build and role goals share one reward slot. */
+export const XP = { game: 100, win: 80, kill: 5, assist: 5, combatCap: 90, capture: 25, build: 80, mvp: 40, goal: 20 };
 /** XP for each challenge point (contract, theme, draft...): 1 point = +5 Elo. */
 export const XP_PER_POINT = 25;
 
 /**
  * Champion fatigue: playing the same champion again and again wears it out. Among your last
- * `window` games that counted, the more were on this champion, the less Elo a new game on it
- * brings: `mult[n]` for n previous games on it. With window 2: from the 2nd game out of 3.
+ * `window` games that counted, only the participation reward decreases.
  * Not for fixed-pool players (LePalouf), nor for a champion you did not choose (chest, reverse
  * draft, imposition, theme loan).
  */
 export const FATIGUE = { window: 2, mult: [1, 0.75, 0.5] };
 
+// No rotation is possible with a single card.
+const rotationPossible = (pl: Player) => !isPoolPlayer(pl) && (pl.collection?.cards.length ?? 0) > 1;
+
 /** Fatigue of a champion for a player, from the games that counted before `before`. */
 export function fatigueOf(state: Pick<State, "matches">, pl: Player, champ: string, before = Infinity) {
-  if (isPoolPlayer(pl)) return { games: 0, mult: 1 };
+  if (!rotationPossible(pl)) return { games: 0, mult: 1 };
   const recent = state.matches
     .filter((m) => m.start < before)
     .map((m) => ({ start: m.start, t: m.tracked.find((t) => t.puuid === pl.puuid) }))
@@ -124,7 +130,7 @@ export function captureTarget(pl: Player, victim: string, champions: string[] = 
  * champions needed before it is fresh again.
  */
 export function fatigueList(state: Pick<State, "matches">, pl: Player) {
-  if (isPoolPlayer(pl)) return [];
+  if (!rotationPossible(pl)) return [];
   const recent = state.matches
     .map((m) => ({ start: m.start, t: m.tracked.find((t) => t.puuid === pl.puuid) }))
     .filter((x) => x.t && x.t.counted !== false)
@@ -161,10 +167,9 @@ export function champLevel(xp = 0) {
   const to = CHAMP_LEVELS[level];
   return { level, into: xp - from, need: to != null ? to - from : 0, max: to == null };
 }
+
 /** MVPs needed for a "Choix du mode" token. */
 export const MODE_EVERY = 2;
-export const MAX_TIER = 3;
-export const TIERS = ["", "Bronze", "Argent", "Or"];
 
 export const TEAM_MILESTONES: { n: number; label: string }[] = [
   { n: 15, label: "Un champion au hasard pour chacun" },
@@ -231,7 +236,7 @@ export const champKey = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "")
 const same = (a?: string, b?: string) => !!a && !!b && champKey(a) === champKey(b);
 export const cardOf = (pl: Player, champ: string) => pl.collection?.cards.find((c) => same(c.champ, champ));
 
-/** Fixed-pool players (LePalouf) are outside the collection rule. */
+/** Players with a fixed pool use their roster instead of captured cards. */
 export const isPoolPlayer = (pl: Player) => !!pl.pool?.length;
 
 /** Champions a player may play in a game starting at `start` and still progress. */
@@ -265,7 +270,8 @@ export function themeLoans(state: State, fits: string[], rnd = Math.random): Rec
 
 /** Does this game count for the player (points, XP, captures)? */
 export function gameCounts(state: State, pl: Player, champ: string, start: number) {
-  if (!state.collectionOn || isPoolPlayer(pl)) return true;
+  if (!state.collectionOn) return true;
+  if (isPoolPlayer(pl)) return pl.pool!.some((c) => same(c, champ)) || isGivenChamp(state, pl, champ, start);
   return allowedChamps(state, pl, start).some((c) => same(c, champ));
 }
 
@@ -304,8 +310,9 @@ export interface CaptureMods {
 }
 
 /** The capture modifiers of a player right now. */
-export function captureMods(pl: Player): CaptureMods {
-  const region = regionAtElo(eloOf(pl.collection?.xp ?? 0));
+export function captureMods(pl: Player, start = Infinity): CaptureMods {
+  const hunt = pl.collection?.hunt;
+  const region = hunt && hunt.at <= start ? hunt.region : regionAtElo(eloOf(pl.collection?.xp ?? 0));
   return isPoolPlayer(pl) ? { region, odds: CAPTURE.poolOdds, max: CAPTURE.poolPerGame } : { region, max: CAPTURE.perGame };
 }
 
@@ -326,7 +333,7 @@ export function captureOdds(x: Pick<Involvement, "kind" | "victim" | "streak">, 
 
 /**
  * Rolls the capture attempts in order, reusing the results already drawn live by the overlay.
- * Once the player has `mods.max` captures in the game, the next kills capture nothing (and do not
+ * Once the player has `mods.max` captures in the game, further participations capture nothing (and do not
  * count toward the pity either).
  */
 export function rollCaptures(inv: Involvement[], pity: number, rnd = Math.random, preset: CaptureRoll[] = [], mods: CaptureMods = {}) {
@@ -341,10 +348,10 @@ export function rollCaptures(inv: Involvement[], pity: number, rnd = Math.random
     let captured: boolean;
     const extra = done?.captured && done.champ ? { champ: done.champ, ...(done.wild ? { wild: true } : {}), ...(done.dup ? { dup: true } : {}) } : {};
     if (done) captured = done.captured;
-    else if (x.kind === "kill" && pity + 1 >= CAPTURE.pity) captured = true;
+    else if (pity + 1 >= CAPTURE.pity) captured = true;
     else captured = rnd() < captureOdds(x, mods);
     if (captured) { pity = 0; got++; }
-    else if (x.kind === "kill") pity++;
+    else pity++;
     rolls.push({ kind: x.kind, n: x.n, victim: x.victim, captured, ...(captured ? extra : {}) });
   }
   return { rolls, pity };
@@ -368,12 +375,21 @@ export function involvements(kills: KillEvent[], puuid: string, m: MatchSummary)
   return out;
 }
 
-/**
- * Adds a captured champion: a new card, or a gift for fixed-pool players. A champion the player
- * already has brings a random one they do not have instead (`dup`). Only when there is no
- * champion list (or none left) does it fall back to upgrading the card.
- */
-export function addCapture(pl: Player, champ: string, at: number, champions: string[] = [], rnd = Math.random): { result: "new" | "upgrade" | "max" | "gift"; champ: string; dup?: string } {
+/** A gift is always delivered to its intended champion. If there is no
+ * new card to give, the recipient gets a plan to use on any champion. */
+export function receiveCard(pl: Player, champ: string, from: "capture" | "gift", at: number) {
+  const c = collectionOf(pl);
+  if (cardOf(pl, champ)) {
+    c.tokens.build++;
+    return "plan";
+  }
+  c.cards.push(newCard(champ, from, at));
+  return "new";
+}
+
+/** Captures expand the roster first. A full roster or an unavailable
+ * champion list uses the same duplicate compensation as a gift. */
+export function addCapture(pl: Player, champ: string, at: number, champions: string[] = [], rnd = Math.random): { result: "new" | "plan" | "gift"; champ: string; dup?: string } {
   const c = collectionOf(pl);
   let dup: string | undefined;
   if (owns(pl, champ)) {
@@ -385,19 +401,11 @@ export function addCapture(pl: Player, champ: string, at: number, champions: str
     (c.gifts ??= []).push(champ);
     return { result: "gift", champ, ...extra };
   }
-  const card = cardOf(pl, champ);
-  if (!card) {
-    c.cards.push({ champ, tier: 1, builds: [], pendingBuilds: 1, from: "capture", at });
-    return { result: "new", champ, ...extra };
-  }
-  if (card.tier >= MAX_TIER) return { result: "max", champ };
-  card.tier++;
-  card.pendingBuilds = (card.pendingBuilds ?? 0) + 1;
-  return { result: "upgrade", champ };
+  return { result: receiveCard(pl, champ, "capture", at), champ, ...extra };
 }
 
 export function newCard(champ: string, from: Card["from"], at: number): Card {
-  return { champ, tier: 1, builds: [], pendingBuilds: 1, from, at };
+  return { champ, tier: 1, rankMarks: 0, builds: [], pendingBuilds: 1, from, at };
 }
 
 /** Distinct champions captured by the whole villa (cards and gifts). */
@@ -440,40 +448,50 @@ export function applyCollection(
   input: CollectionInput = {},
   rnd = Math.random,
 ) {
-  if (!state.collectionOn) return;
+  const rewards = new Map<string, { label: string; xp: number }[]>();
+  const cardRanks = new Map<string, CardRankGain>();
+  if (!state.collectionOn) return { rewards, cardRanks };
   const byPuuid = new Map(state.players.map((p) => [p.puuid, p]));
   // Where each player stood when the game was played.
-  const modsOf = new Map(tracked.map((p) => [p.puuid, byPuuid.get(p.puuid) ? captureMods(byPuuid.get(p.puuid)!) : {}]));
+  const modsOf = new Map(tracked.map((p) => [p.puuid, byPuuid.get(p.puuid) ? captureMods(byPuuid.get(p.puuid)!, m.start) : {}]));
   for (const p of tracked) {
     const pl = byPuuid.get(p.puuid);
     if (!pl || !counts(p.puuid)) continue;
     const c = collectionOf(pl);
     const mods = modsOf.get(p.puuid) ?? {};
-    let xp = XP.game + (p.win ? XP.win : 0) + p.kills * XP.kill + p.assists * XP.assist + (input.bonusXp?.[p.puuid] ?? 0);
+    const parts: { label: string; xp: number }[] = [];
+    const earn = (label: string, xp: number) => { if (xp > 0) parts.push({ label, xp }); };
+    const given = input.given?.has(p.puuid) ?? isGivenChamp(state, pl, p.champion, m.start);
+    const mult = given ? 1 : fatigueOf(state, pl, p.champion, m.start).mult;
+    earn(mult < 1 ? "Participation avec fatigue" : "Participation", Math.round(XP.game * mult));
+    if (mult < 1) notes.push(`[fatigue] ${p.champion} est fatigué pour ${pl.gameName} (${eloGain(XP.game * (mult - 1))} Elo de participation)`);
+    if (p.win) earn("Victoire", XP.win);
+    earn("Kills et assists", Math.min(XP.combatCap, p.kills * XP.kill + p.assists * XP.assist));
+    earn("Défis", input.bonusXp?.[p.puuid] ?? 0);
 
-    // Build of the card respected at the end of the game.
     const card = cardOf(pl, p.champion);
-    const items = p.items ?? [];
-    const okBuild = card?.builds.find((b) => buildRespected(b, items, m.duration, p.keystone));
+    const okBuild = card?.builds.some((b) => buildRespected(b, p.items ?? [], m.duration, p.keystone));
+    const goals = isPoolPlayer(pl) ? goalResults(p, m.duration).filter((r) => r.ok) : [];
     if (okBuild) {
-      xp += XP.build;
-      notes.push(`[build] ${pl.gameName} a respecté le stuff de sa carte ${card!.champ} (+${eloGain(XP.build)} Elo)`);
+      earn("Stuff de la carte", XP.build);
+      notes.push(`[build] ${pl.gameName} a respecté le stuff de sa carte ${p.champion} (+${eloGain(XP.build)} Elo)`);
+    } else if (isPoolPlayer(pl)) {
+      earn("Objectifs de rôle", goals.length * XP.goal);
+      notes.push(`[goal] Objectifs de ${pl.gameName} : ${goals.length}/4${goals.length ? ` (${goals.map((r) => r.label).join(", ")})` : ""}`);
     }
 
-    // LePalouf: goals by role.
-    if (isPoolPlayer(pl)) {
-      const res = goalResults(p, m.duration);
-      const ok = res.filter((r) => r.ok);
-      xp += ok.length * XP.goal;
-      notes.push(`[goal] Objectifs de ${pl.gameName} : ${ok.length}/4${ok.length ? ` (${ok.map((r) => r.label).join(", ")})` : ""}`);
+    if (c.hunt && c.hunt.at <= m.start) {
+      notes.push(`[map] Chasse de ${pl.gameName} terminée · ${REGION_NAMES[c.hunt.region]}`);
+      delete c.hunt;
     }
 
     // Captures. Without the timeline (Riot did not give it), the rolls drawn live by the overlay
     // still count.
     const preset = input.presets?.[p.puuid];
     if (input.kills || preset?.length) {
-      const inv = input.kills ? involvements(input.kills, p.puuid, m) : [];
-      const { rolls, pity } = input.kills ? rollCaptures(inv, c.pity, rnd, preset, mods) : { rolls: preset!, pity: preset!.some((r) => r.captured) ? 0 : c.pity };
+      // Even if only the overlay is available, replay misses and enforce the cap.
+      const inv: Involvement[] = input.kills ? involvements(input.kills, p.puuid, m) : preset!;
+      const { rolls, pity } = rollCaptures(inv, c.pity, rnd, preset, mods);
       c.pity = pity;
       const best = streakOf(Math.max(0, ...inv.map((x) => x.streak ?? 0)));
       if (best) notes.push(`[streak] ${pl.gameName} : ${best.label} (captures ×${String(best.mult).replace(".", ",")})`);
@@ -484,21 +502,20 @@ export function applyCollection(
         const t = r.champ ? { champ: r.champ, wild: r.wild, dup: r.dup } : captureTarget(pl, aimed, input.champions, rnd, taken);
         const got = addCapture(pl, t.champ, m.start, input.champions, rnd);
         taken.push(got.champ);
-        xp += XP.capture;
+        earn(`Capture de ${got.champ}`, XP.capture);
         if (t.wild) notes.push(`[capture] Capture sauvage : ${pl.gameName} visait ${aimed}, c'est ${got.champ} qui répond`);
         else if (t.dup || got.dup || !same(got.champ, aimed)) notes.push(`[capture] ${pl.gameName} a déjà ${aimed} : ${got.champ} le remplace`);
         else if (mods.region && champRegion(aimed) === mods.region) notes.push(`[map] Capture en terre natale (${REGION_NAMES[mods.region]}) : chances ×${REGION_BONUS}`);
         notes.push(
           got.result === "gift" ? `[capture] ${pl.gameName} capture ${got.champ} (carte à offrir)`
           : got.result === "new" ? `[capture] ${pl.gameName} capture ${got.champ} !`
-          : got.result === "upgrade" ? `[capture] ${pl.gameName} recapture ${got.champ} : carte ${TIERS[cardOf(pl, got.champ)!.tier]}`
-          : `[capture] ${pl.gameName} recapture ${got.champ} (carte déjà en or)`,
+          : `[capture] ${pl.gameName} reçoit un plan de stuff pour le doublon de ${got.champ}`,
         );
       }
     }
 
     if (mvp === p.puuid) {
-      xp += XP.mvp;
+      earn("MVP", XP.mvp);
       c.mvps++;
       if (c.mvps % MODE_EVERY === 0) {
         c.tokens.mode++;
@@ -506,20 +523,34 @@ export function applyCollection(
       }
     }
 
-    // Champion fatigue: the same champion too often brings less.
-    const tired = (input.given ? input.given.has(p.puuid) : isGivenChamp(state, pl, p.champion, m.start)) ? undefined : fatigueOf(state, pl, p.champion, m.start);
-    if (tired && tired.mult < 1) {
-      const kept = Math.round(xp * tired.mult);
-      notes.push(`[fatigue] ${p.champion} est fatigué pour ${pl.gameName} (${tired.games + 1}e game sur les ${FATIGUE.window + 1} dernières) : Elo ×${String(tired.mult).replace(".", ",")}, ${eloGain(kept - xp)}`);
-      xp = kept;
+    // A single map encounter can be played per game. Its reward also counts for mastery.
+    for (const x of state.imposed ?? []) {
+      if (x.target !== p.puuid || m.start < x.at) continue;
+      const ok = (!x.champ || same(p.champion, x.champ)) && (!x.role || p.position === x.role)
+        && (!x.build || buildRespected(x.build, p.items ?? [], m.duration, p.keystone));
+      const isMap = x.reason === "map";
+      if (isMap && ok) earn("Rencontre", ENCOUNTER_XP);
+      const what = isMap ? `le stuff de ${x.from ?? "la rencontre"}` : "ce qu'on lui a imposé";
+      notes.push(`[impose] ${pl.gameName} ${ok ? "a respecté" : "n'a pas respecté"} ${what}${isMap && ok ? ` (+${eloGain(ENCOUNTER_XP)} Elo)` : ""}`);
     }
+    rewards.set(p.puuid, parts);
+    const xp = parts.reduce((sum, part) => sum + part.xp, 0);
 
     // Champion level: what this game brought on the champion played.
     const played = cardOf(pl, p.champion);
     if (played) {
       const before = champLevel(played.xp).level;
       played.games = (played.games ?? 0) + 1;
-      played.wins = (played.wins ?? 0) + (p.win ? 1 : 0);
+      const gain = cardRankGain(played, { win: p.win, kills: p.kills, assists: p.assists, build: !!okBuild });
+      played.wins = gain.wins;
+      played.rankMarks = gain.total;
+      played.tier = gain.tier;
+      if (gain.builds) played.pendingBuilds = (played.pendingBuilds ?? 0) + gain.builds;
+      c.tokens.build += gain.plans;
+      if (gain.from !== gain.tier) {
+        notes.push(`[rank] Carte de ${pl.gameName} · ${played.champ} passe de ${TIERS[gain.from]} à ${TIERS[gain.tier]}`);
+      }
+      cardRanks.set(p.puuid, gain);
       played.kills = (played.kills ?? 0) + p.kills;
       played.xp = (played.xp ?? 0) + xp;
       const after = champLevel(played.xp).level;
@@ -539,30 +570,11 @@ export function applyCollection(
     notes.push(`[rank] ${pl.gameName} : +${eloGain(bonus)} Elo de défis${up ? `, promu ${up.name}` : ""}`);
   }
 
-  // Impositions played in this game.
   if (state.imposed?.length) {
-    state.imposed = state.imposed.filter((x) => {
-      const p = tracked.find((t) => t.puuid === x.target);
-      if (!p || m.start < x.at) return true;
-      const checks = [
-        x.champ ? same(p.champion, x.champ) : true,
-        x.role ? p.position === x.role : true,
-        x.build ? buildRespected(x.build, p.items ?? [], m.duration, p.keystone) : true,
-      ];
-      const pl = byPuuid.get(x.target);
-      const who = pl?.gameName ?? "?";
-      const ok = checks.every(Boolean);
-      if (x.reason === "map") {
-        notes.push(`[impose] ${who} ${ok ? "a respecté" : "n'a pas respecté"} le stuff de ${x.from ?? "la rencontre"}${ok && pl ? ` (+${eloGain(ENCOUNTER_XP)} Elo)` : ""}`);
-        if (ok && pl) {
-          const up = addXp(pl, ENCOUNTER_XP);
-          if (up) notes.push(`[rank] ${who} est promu ${up.name}`);
-        }
-      } else notes.push(`[impose] ${who} ${ok ? "a respecté" : "n'a pas respecté"} ce qu'on lui a imposé`);
-      return false;
-    });
+    state.imposed = state.imposed.filter((x) => m.start < x.at || !rewards.has(x.target));
     if (!state.imposed.length) state.imposed = undefined;
   }
+  return { rewards, cardRanks };
 }
 
 /**

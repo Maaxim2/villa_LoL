@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { contractDef, poolContracts, processMatch, rouletteDraw, POINTS } from "../lib/challenges";
 import { defaultState } from "../lib/state";
+import { drawContract, canStartActivity } from "../lib/activities";
 import type { ChampInfo, MatchSummary, PartSummary, State } from "../lib/types";
 
 const base: PartSummary = {
@@ -39,6 +40,38 @@ function match(id: string, parts: PartSummary[], start = 5000): MatchSummary {
 const pts = (s: State, p: string) => s.ledger.filter((e) => e.puuid === p).reduce((n, e) => n + e.points, 0);
 
 describe("processMatch", () => {
+  it("does not award MVP or a gage on a complete tie", () => {
+    const s = setup();
+    processMatch(s, match("tie", [part({ puuid: "a" }), part({ puuid: "b" })]), info);
+    expect(s.matches[0].mvp).toBeUndefined();
+    expect(s.matches[0].gage).toBeUndefined();
+    expect(s.players.some((p) => p.rerolls)).toBe(false);
+  });
+
+  it("keeps a shared theme for a group instead of consuming it on a solo game", () => {
+    const s = setup();
+    s.theme = { key: "yordles", createdAt: 2000 };
+    s.mode = { key: "theme", by: "a", mode: "Yordles", at: 2000 };
+    expect(canStartActivity(s, "theme")).toBe(false);
+    processMatch(s, match("solo", [part({ puuid: "a" })]), info);
+    expect(s.mode?.key).toBe("theme");
+    processMatch(s, match("duo", [part({ puuid: "a" }), part({ puuid: "b" })]), info);
+    expect(s.mode).toBeUndefined();
+    expect(canStartActivity(s, "theme")).toBe(true);
+  });
+
+  it("requires a real assist and draws a different replacement contract", () => {
+    const p = part({ kills: 0, assists: 0 });
+    expect(contractDef("pacifist")?.test(p, match("a", [p]))).toBe(false);
+    const pl = setup().players[0];
+    pl.pool = ["Urgot"];
+    drawContract(pl);
+    const key = pl.contract!.key;
+    drawContract(pl);
+    expect(pl.contract!.key).not.toBe(key);
+    expect(pl.contract!.key).toMatch(/^sig:Urgot:/);
+  });
+
   it("counts games on a linked account for the main player", () => {
     const s = setup();
     s.players[0].alts = [{ puuid: "a-smurf", gameName: "Smurf", tagLine: "EUW" }];

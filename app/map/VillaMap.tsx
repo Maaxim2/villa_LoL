@@ -1,16 +1,16 @@
 "use client";
-/**
- * "La carte de la villa": every player's journey on one 2.5D relief map.
- * Each player walks the road from the villa to the summit as their Elo climbs;
- * the three beacons light up with the team's collection milestones.
- */
+
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BEACONS, bridge, REGIONS, routeAt, VILLA } from "./terrain";
-import { EGGS } from "./landmarks";
+import { BEACONS } from "./terrain";
+import { lands, position, trail } from "./trail";
 import type { MapScene } from "./scene";
-import { RankEmblem } from "../hextech";
+import { Icon, RankEmblem } from "../hextech";
 import { ELO_BASE, ELO_SUMMIT, eloGain, eloToT, RANKS, rankOf } from "@/lib/elo";
+import type { PublicState } from "@/lib/state";
+import type { EggId } from "@/lib/eggs";
 import "./map.css";
+import { EncounterMarker } from "./Encounter";
+import { encounterSize } from "./framing";
 
 export interface MapPlayer {
   puuid: string;
@@ -21,58 +21,33 @@ export interface MapPlayer {
   bestChamp?: { id: string; name: string; level: number };
   mvps: number;
   me?: boolean;
-  /** Region id where the player stands, and the map events running for their next games. */
-  region?: string;
-  /** Map places already reached. */
+  region?: keyof PublicState["regions"];
+  hunt?: keyof PublicState["regions"];
   seen?: string[];
 }
 
-/** A place on the road: a champion met, or a place that sets the next game's mode. */
-export interface MapSpotInfo { id: string; elo: number; kind: "champion" | "mode"; name: string; text: string; champ?: string; mode?: string; modeLabel?: string }
+type Props = {
+  players: MapPlayer[];
+  state: PublicState;
+  night: boolean;
+  selected: string;
+  followed?: string;
+  focus?: { x: number; y: number; encounter?:boolean };
+  onHome: () => void;
+  onLand: (id: string) => void;
+  onSpot: (id: string) => void;
+  onEgg: (id: EggId) => void;
+  onFollow: (id: string) => void;
+  onAtlas: () => void;
+};
 
-/** Where a place stands: beside the road at its Elo, alternating sides. */
-function spotXY(elo: number, i: number) {
-  const r = routeAt(eloToT(elo));
-  const side = i % 2 ? -1 : 1;
-  return { x: r.x + r.nx * 34 * side, y: r.y + r.ny * 34 * side };
-}
-
-/** Small glyph of a place, so each kind is told apart at a glance. */
-function SpotGlyph({ s }: { s: MapSpotInfo }) {
-  const k = s.kind === "champion" ? "champion" : s.mode ?? "mode";
-  const paths: Record<string, React.ReactNode> = {
-    champion: <><circle cx="8" cy="5.5" r="3" /><path d="M2.5 15c.6-3.6 2.8-5.6 5.5-5.6s4.9 2 5.5 5.6z" /></>,
-    theme: <><rect x="4.5" y="4" width="7" height="9" rx="3" /><path d="M8 1v3M6 14h4" stroke="currentColor" strokeWidth="1.4" /></>,
-    draft: <path d="M2 3l5 5-5 5M14 3l-5 5 5 5" fill="none" stroke="currentColor" strokeWidth="2" />,
-    contracts: <><rect x="3" y="3" width="10" height="10" rx="1.5" /><circle cx="8" cy="11" r="2" fill="#7a1414" /></>,
-    roulette: <><path d="M2 7h12v7H2z" /><path d="M2 7c0-3 2.5-4.5 6-4.5S14 4 14 7z" opacity=".7" /><path d="M8 8.5l1.5 2-1.5 2-1.5-2z" fill="#0e3a40" /></>,
-  };
-  return <svg className={`glyph ${k}`} viewBox="0 0 16 16" width="16" height="16" fill="currentColor" aria-hidden>{paths[k] ?? paths.roulette}</svg>;
-}
-/** A region's capture rule: champions native to it, Elo range where the road crosses it (`to` excluded). */
-export interface RegionInfo { name: string; bonus: number; from?: number; to?: number; champs: string[] }
-
-
-const EGG_KEY = "villa:eggs";
 const LIGHT_KEY = "villa:mapLight";
 const SEEN_KEY = "villa:mapSeen";
 const WALK_MS = 3200;
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
 
-export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eggRewards, onEgg, spots = [], regions = {} }: {
-  players: MapPlayer[];
-  dex: number;
-  milestones: { n: number; label: string; done: boolean }[];
-  night: boolean;
-  /** Secrets the current player already found (server side); undefined = nobody picked. */
-  eggs?: string[];
-  eggRewards?: { xp: number; buildAt: number; modeAt: number };
-  /** Claims a secret's reward for the current player. */
-  onEgg?: (id: string) => Promise<unknown>;
-  spots?: readonly MapSpotInfo[];
-  regions?: Record<string, RegionInfo>;
-}) {
-  // Day or night: follows the theme, unless the player picks one on the map.
+export function VillaMap({ players, state, night: themeNight, selected, followed, focus, onHome, onLand, onSpot, onEgg, onFollow, onAtlas }: Props) {
+  const { teamMilestones: milestones, mapSpots: spots, regions } = state;
   const [light, setLight] = useState<"auto" | "day" | "night">("auto");
   useEffect(() => { try { const v = localStorage.getItem(LIGHT_KEY); if (v === "day" || v === "night") setLight(v); } catch { /* private mode */ } }, []);
   const night = light === "auto" ? themeNight : light === "night";
@@ -83,136 +58,179 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
   };
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const route = useRef<SVGGElement>(null);
+  const progress = useRef<SVGPolylineElement>(null);
   const sceneRef = useRef<MapScene | undefined>(undefined);
   const pins = useRef<(HTMLElement | null)[]>([]);
   const marks = useRef<(HTMLElement | null)[]>([]);
   const [ready, setReady] = useState(false);
   const [failed, setFailed] = useState(false);
-  const [open, setOpen] = useState<string>();
-  const [info, setInfo] = useState<{ kind: "spot" | "region"; id: string }>();
-  const [egg, setEgg] = useState<{ id: string; reward?: string }>();
-  const [localFound, setLocalFound] = useState<string[]>([]);
-  useEffect(() => { try { setLocalFound(JSON.parse(localStorage.getItem(EGG_KEY) || "[]")); } catch { /* private mode */ } }, []);
-  const found = eggs ?? localFound;
-  const R = eggRewards ?? { xp: 30, buildAt: 5, modeAt: EGGS.length };
-  const down = useRef<{ x: number; y: number }>(undefined);
-  const tapEgg = (cx: number, cy: number) => {
-    const r = wrap.current!.getBoundingClientRect();
-    const id = sceneRef.current?.pick(cx - r.left, cy - r.top);
-    if (!id) return;
-    setOpen(undefined);
-    setInfo(undefined);
-    if (id.startsWith("spot:")) { setEgg(undefined); setInfo({ kind: "spot", id: id.slice(5) }); return; }
-    if (found.includes(id)) { setEgg({ id, reward: "Déjà trouvé." }); return; }
-    const n = found.length + 1;
-    let reward: string;
-    if (eggs && onEgg) {
-      const bonus = n === R.modeAt ? " et un jeton « Choix du mode »" : n === R.buildAt ? " et un plan de stuff" : "";
-      reward = `+${eloGain(R.xp)} Elo${bonus} !`;
-      onEgg(id).catch(() => setEgg({ id, reward: "La récompense n'a pas pu être enregistrée." }));
-    } else {
-      reward = "Choisis qui tu es pour gagner la récompense.";
-      const next = [...localFound, id];
-      setLocalFound(next);
-      try { localStorage.setItem(EGG_KEY, JSON.stringify(next)); } catch { /* private mode */ }
-    }
-    setEgg({ id, reward });
-  };
-
-  // Where each player stands, fanned out when several share a spot.
-  const placed = useMemo(() => {
-    const sorted = [...players].sort((a, b) => a.elo - b.elo);
-    const out: { p: MapPlayer; x: number; y: number; t: number; side: number }[] = [];
-    let group: number[] = [];
-    const flush = () => {
-      group.forEach((idx, k) => {
-        const o = out[idx];
-        const r = routeAt(o.t);
-        const side = (k - (group.length - 1) / 2) * 48;
-        o.x = r.x + r.nx * side;
-        o.y = r.y + r.ny * side;
-        o.side = side;
-      });
-      group = [];
+  const [expanded, setExpanded] = useState(false);
+  const [motion, setMotion] = useState(() => !window.matchMedia("(prefers-reduced-motion: reduce)").matches);
+  useEffect(() => {
+    const preference = window.matchMedia("(prefers-reduced-motion: reduce)");
+    const change = () => setMotion(!preference.matches);
+    preference.addEventListener("change",change);
+    return () => preference.removeEventListener("change",change);
+  }, []);
+  useEffect(() => { sceneRef.current?.setMotion(motion); }, [motion,ready]);
+  const motionLabel = motion ? "Suspendre les animations de la carte" : "Animer la carte";
+  const expandButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    if (!expanded) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || document.querySelector("dialog[open]")) return;
+      setExpanded(false);
+      expandButton.current?.focus();
     };
-    sorted.forEach((p, i) => {
+    document.addEventListener("keydown", escape);
+    return () => document.removeEventListener("keydown", escape);
+  }, [expanded]);
+  const [layer, setLayer] = useState<"region" | "rank" | "event" | "none">(()=>
+    new URLSearchParams(location.search).get("reperes")==="etapes" ? "event" : "region");
+  const changeLayer = (value:typeof layer) => {
+    setLayer(value);
+    const url=new URL(location.href);
+    url.searchParams.delete("rencontre");
+    if(value==="event") url.searchParams.set("reperes","etapes");
+    else url.searchParams.delete("reperes");
+    history.replaceState(history.state,"",url);
+  };
+  const [open, setOpen] = useState<string>();
+  const down = useRef<{ x: number; y: number }>(undefined);
+
+  const placed = useMemo(() => {
+    const sorted = [...players].sort((a,b) => a.elo - b.elo);
+    return sorted.map((p,i) => {
       const t = eloToT(p.elo);
-      const r = routeAt(t);
-      out.push({ p, x: r.x, y: r.y, t, side: 0 });
-      if (group.length && Math.abs(out[group[group.length - 1]].t - t) > 0.045) flush();
-      group.push(i);
+      // Fan out the heads only. The foot of each pin stays on the route.
+      const close = sorted.map((q,j) => Math.abs(eloToT(q.elo)-t) < .02 ? j : -1).filter(j => j>=0);
+      const side = (close.indexOf(i) - (close.length-1)/2) * Math.min(37,130/close.length);
+      return { p, ...position(p.elo), t, side };
     });
-    flush();
-    return out;
   }, [players]);
 
-  // Fixed things to label on the map
-  const labels = useMemo(() => {
-    const L: { key: string; x: number; y: number; up: number; text: string; sub?: string; kind: string; lit?: boolean }[] = [];
-    L.push({ key: "La Villa", x: VILLA[0], y: VILLA[1], up: 0, text: "La Villa", kind: "place" });
-    const pont = routeAt(bridge.t);
-    L.push({ key: "Le Pont", x: pont.x, y: pont.y, up: 0, text: "Le Pont", kind: "place" });
-    for (const r of REGIONS) L.push({ key: r.id, x: r.label?.[0] ?? r.x, y: r.label?.[1] ?? r.y, up: 60, text: r.name, kind: "region" });
-    spots.forEach((sp, i) => {
-      const p = spotXY(sp.elo, i);
-      L.push({ key: `ev:${sp.id}`, x: p.x, y: p.y, up: sp.kind === "champion" ? 76 : 22, text: sp.kind === "champion" ? sp.champ ?? sp.name : sp.modeLabel ?? sp.name, sub: sp.name, kind: "event" });
-    });
-    // Rank milestones along the road (Bronze at 1000 Elo, Argent at 1200...).
-    for (const rk of RANKS.slice(1)) {
-      const r = routeAt(eloToT(rk.from));
-      L.push({ key: `rk:${rk.id}`, x: r.x, y: r.y, up: 0, text: rk.name, sub: String(rk.from), kind: `rank rk-${rk.id}` });
-    }
-    milestones.slice(0, BEACONS.length).forEach((m, i) => {
-      L.push({ key: `b${i}`, x: BEACONS[i][0], y: BEACONS[i][1], up: 30, text: `Phare des ${m.n}`, sub: m.label, kind: "beacon", lit: m.done });
-    });
-    return L;
-  }, [milestones, spots]);
+  const watched = players.find(p=>p.puuid===followed) ?? players.find(p=>p.me);
+  const labels = useMemo(() => [
+    ...lands.map(l => ({ ...l, up: 0, text: regions[l.id].name.replace(" et ", " & "), kind: "region" as const })),
+    ...spots.map(sp => ({ ...position(sp.elo), elo: sp.elo, id: sp.id, spot:sp, up: sp.kind === "champion" ? 9 : 28,
+      text: sp.champ ? state.champList.find(c=>c.id===sp.champ)?.name ?? sp.champ : sp.modeLabel ?? sp.name,
+      kind: "event" as const })),
+    ...RANKS.slice(1).map(r => ({ ...position(r.from), elo: r.from, id: r.id, up: 12, text: r.name, kind: "rank" as const })),
+    ...milestones.slice(0,BEACONS.length).map((m,i) => ({
+      x: BEACONS[i][0], y: BEACONS[i][1], up: 38, id: "b"+i, text: "Phare des "+m.n, kind: "beacon" as const,
+    })),
+  ], [milestones, spots, regions, state.champList]);
+
+  const walk = useRef(new Map<string, { from: number; to: number; start: number }>());
+  const placedRef = useRef(placed);
+  const labelsRef = useRef(labels);
+  const layerRef=useRef(layer);
+  const eloRef = useRef(ELO_BASE);
+  const layoutDirty = useRef(true);
+  useEffect(() => {
+    placedRef.current = placed;
+    labelsRef.current = labels;
+    eloRef.current = placed.find(o => o.p.puuid === followed)?.p.elo ?? ELO_BASE;
+    layoutDirty.current = true;
+  }, [placed, labels, followed]);
 
   useEffect(() => {
     let raf = 0, alive = true, visible = true;
     let sc: MapScene | undefined;
     const el = wrap.current!;
+    const surface = canvas.current!;
+    const loop = (time: number) => {
+      raf = requestAnimationFrame(loop);
+      if (!visible || document.hidden || !sc) return;
+      const changed = sc.render(time) || layoutDirty.current;
+      if (!changed && !walk.current.size) return;
+      layoutDirty.current = false;
+      const width=el.clientWidth, height=el.clientHeight, compact = width <= 580;
+      const zoom=sc.magnification;
+      const diameter=encounterSize(zoom,width,height,layerRef.current==="region");
+      el.style.setProperty("--portrait",diameter+"px");
+      el.classList.toggle("close-up",zoom>=1.55);
+      const heads: {x:number; y:number}[] = [];
+      placedRef.current.forEach((o, i) => {
+        const pin = pins.current[i];
+        if (!pin) return;
+        let x = o.x, y = o.y, elo = o.p.elo;
+        const w = walk.current.get(o.p.puuid);
+        if (w) {
+          const k = Math.min(1, Math.max(0, (time - w.start) / WALK_MS));
+          const t = w.from + (w.to - w.from) * ease(k);
+          elo = ELO_BASE+t*(ELO_SUMMIT-ELO_BASE);
+          ({x,y} = position(elo));
+          pin.classList.toggle("walking", k > 0 && k < 1);
+          if (k >= 1) walk.current.delete(o.p.puuid);
+        }
+        const s = sc!.project(x, y, 0, elo);
+        pin.style.transform = `translate3d(${s.x}px, ${s.y}px, 0)`;
+        const below = s.y < (compact ? 50 : 85);
+        pin.classList.toggle("peak",below);
+        if (s.visible) heads.push({x:s.x+o.side, y:s.y+(below ? 1 : -1)*(compact ? 33 : 47)});
+        pin.style.visibility = s.visible ? "" : "hidden";
+      });
+      // Regions precede encounters. Reserve their visible bounds so a seal
+      // does not cover a city name as the view rotates or shrinks.
+      const regionBounds: {x:number; y:number; w:number}[] = [];
+      labelsRef.current.forEach((l, i) => {
+        const m = marks.current[i];
+        if (!m) return;
+        const s = sc!.project(l.x, l.y, l.up, l.kind === "rank" ? l.elo : undefined);
+        // Use the nearest free space above or below a portrait. This also
+        // handles two groups on either side of the same capital on phones.
+        let x=s.x, y = s.y;
+        if(l.kind==="event" && l.spot.champ) {
+          const radius=diameter/2;
+          const margin=Math.max(radius+4,compact?39:55);
+          x=Math.min(width-margin,Math.max(margin,x));
+          const below=y<diameter+24;
+          const cy=y+(below?1:-1)*(radius+(compact?6:14));
+          const blocked=regionBounds.some(b=>Math.abs(b.x-x)<b.w+radius && Math.abs(b.y-cy)<radius+17);
+          const nearPlayer=heads.some(h=>Math.abs(h.x-x)<radius+22 && Math.abs(h.y-cy)<radius+34);
+          m.classList.toggle("below",below);
+          m.classList.toggle("crowded",zoom<1.55 && (nearPlayer || (blocked && compact)));
+          m.classList.toggle("lift",blocked && !compact && !below && y>diameter+80);
+          if(below) y=Math.max(2,Math.min(y,height-diameter-62));
+          else y=Math.min(y,height-50);
+        }
+        if (l.kind === "region" && heads.length) {
+          const gap = compact ? 23 : 36;
+          const center = y + (compact ? 18 : 24);
+          const nearby = heads.filter(h => Math.abs(h.x-s.x) < (compact ? 50 : 81));
+          const offsets = [0, ...nearby.flatMap(h => [h.y-center-gap, h.y-center+gap])];
+          const best = offsets.sort((a,b) => Math.abs(a)-Math.abs(b)).find(d =>
+            center+d > 12 && center+d < height-12 &&
+            nearby.every(h => Math.abs(h.y-center-d) >= gap-.01));
+          y += best ?? 0;
+        }
+        if (l.kind === "region" && s.visible) {
+          regionBounds.push({x:s.x,y:y+(compact?18:24),w:compact ? (l.text.length*3.1+10) : (l.text.length*4.5+22)});
+        }
+        m.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+        m.style.visibility = s.visible ? "" : "hidden";
+      });
+      if (!changed) return;
+      const projectPoint = (elo: number, x: number, y: number) => {
+        const p = sc!.project(x,y,0,elo);
+        return p.x.toFixed(1)+","+p.y.toFixed(1);
+      };
+      const points = trail.map(([elo,x,y])=>projectPoint(elo,x,y));
+      for (const path of route.current!.children) path.setAttribute("points",points.join(" "));
+      const end = position(eloRef.current);
+      const passed = points.filter((_,i)=>trail[i][0]<eloRef.current);
+      progress.current!.setAttribute("points",[...passed,projectPoint(eloRef.current,end.x,end.y)].join(" "));
+    };
     (async () => {
       try {
         const { createMapScene } = await import("./scene");
         if (!alive) return;
-        sc = createMapScene(canvas.current!, night, Math.min(1.5, window.devicePixelRatio || 1));
+        sc = createMapScene(surface, night, Math.min(1.75, window.devicePixelRatio || 1));
         sceneRef.current = sc;
-        const r = el.getBoundingClientRect();
-        sc.setSize(r.width, r.height);
+        sc.setSize(el.clientWidth, el.clientHeight);
         setReady(true);
-        const loop = (time: number) => {
-          raf = requestAnimationFrame(loop);
-          if (!visible || document.hidden || !sc) return;
-          const walking = walk.current.size > 0;
-          if (!sc.render(time) && !layoutDirty.current && !walking) return;
-          layoutDirty.current = false;
-          const now = performance.now();
-          placedRef.current.forEach((o, i) => {
-            const pin = pins.current[i];
-            if (!pin) return;
-            let x = o.x, y = o.y;
-            const w = walk.current.get(o.p.puuid);
-            if (w) {
-              const k = Math.min(1, Math.max(0, (now - w.start) / WALK_MS));
-              const r = routeAt(w.from + (w.to - w.from) * ease(k));
-              x = r.x + r.nx * o.side;
-              y = r.y + r.ny * o.side;
-              pin.classList.toggle("walking", k > 0 && k < 1);
-              if (k >= 1) walk.current.delete(o.p.puuid);
-            }
-            const s = sc!.project(x, y, 0);
-            pin.style.transform = `translate3d(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px, 0)`;
-            pin.style.visibility = s.visible ? "" : "hidden";
-          });
-          labelsRef.current.forEach((l, i) => {
-            const m = marks.current[i];
-            if (!m) return;
-            const s = sc!.project(l.x, l.y, l.up);
-            m.style.transform = `translate3d(${s.x.toFixed(1)}px, ${s.y.toFixed(1)}px, 0)`;
-            m.style.visibility = s.visible ? "" : "hidden";
-          });
-        };
         raf = requestAnimationFrame(loop);
       } catch {
         setFailed(true);
@@ -222,9 +240,42 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
     ro.observe(el);
     const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; });
     io.observe(el);
+    const lost = () => { setFailed(true); setReady(false); cancelAnimationFrame(raf); };
+    // The projected HTML buttons sit above the canvas. Forward a wheel or
+    // trackpad pinch over a portrait to the same orbit controls, at its foot.
+    const overPortrait=(event:WheelEvent)=>{
+      const pin=(event.target as Element).closest(".vmap-mark.encounter");
+      if (!pin) return;
+      event.preventDefault();
+      const p=pin.getBoundingClientRect();
+      surface.dispatchEvent(new WheelEvent("wheel",{
+        clientX:p.x,clientY:p.y,deltaY:event.deltaY,deltaMode:event.deltaMode,
+        ctrlKey:event.ctrlKey,cancelable:true,
+      }));
+    };
+    el.addEventListener("wheel",overPortrait,{passive:false});
+    // A pinch may start on a marker and end over the sea. Let OrbitControls
+    // see both fingers, keeping the original button as the single-tap target.
+    const pointerTypes=["pointerdown","pointermove","pointerup","pointercancel"] as const;
+    const touchMarker=(e:PointerEvent)=>{
+      if(e.pointerType!=="touch" || e.target===surface) return;
+      const marker=(e.target as Element).closest("button");
+      if(!marker?.closest(".vmap-layer")) return;
+      down.current=undefined;
+      surface.dispatchEvent(new PointerEvent(e.type,{
+        pointerId:e.pointerId,pointerType:e.pointerType,isPrimary:e.isPrimary,
+        clientX:e.clientX,clientY:e.clientY,button:e.button,buttons:e.buttons,
+      }));
+      if(e.type==="pointerdown") marker.setPointerCapture(e.pointerId);
+    };
+    for (const type of pointerTypes) el.addEventListener(type,touchMarker);
+    surface.addEventListener("webglcontextlost", lost);
     return () => {
       alive = false;
       cancelAnimationFrame(raf);
+      el.removeEventListener("wheel",overPortrait);
+      for (const type of pointerTypes) el.removeEventListener(type,touchMarker);
+      surface.removeEventListener("webglcontextlost",lost);
       ro.disconnect();
       io.disconnect();
       sc?.dispose();
@@ -233,21 +284,14 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const placedRef = useRef(placed);
-  placedRef.current = placed;
-  const labelsRef = useRef(labels);
-  labelsRef.current = labels;
-  const layoutDirty = useRef(true);
-  useEffect(() => { layoutDirty.current = true; }, [placed, labels]);
-
-  // Pins walk along the road when a player gains XP, also since your last visit.
-  const walk = useRef(new Map<string, { from: number; to: number; start: number }>());
   const shownT = useRef(new Map<string, number>());
   const [gains, setGains] = useState<Record<string, number>>({});
   useEffect(() => {
     if (!ready) return; // start walking once the map is on screen
     let seen: Record<string, number> = {};
     try { seen = JSON.parse(localStorage.getItem(SEEN_KEY) || "{}"); } catch { /* private mode */ }
+    const current = new Set(placed.map(o => o.p.puuid));
+    for (const id of walk.current.keys()) if (!current.has(id)) walk.current.delete(id);
     const now = performance.now();
     const g: Record<string, number> = {};
     placed.forEach((o, i) => {
@@ -255,7 +299,7 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
       // Older visits stored XP: anything below the base Elo is read as XP.
       const prev = shownT.current.has(id) ? undefined : seen[id] != null && seen[id] < ELO_BASE ? ELO_BASE + eloGain(seen[id]) : seen[id];
       const from = shownT.current.get(id) ?? (prev != null ? eloToT(prev) : o.t);
-      if (o.t > from + 0.0005) {
+      if (o.t > from + 0.0005 && !window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
         walk.current.set(id, { from, to: o.t, start: now + 1600 + i * 400 });
         const before = prev ?? Math.round(ELO_BASE + from * (ELO_SUMMIT - ELO_BASE));
         if (o.p.elo > before) g[id] = o.p.elo - before;
@@ -273,106 +317,114 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
 
   useEffect(() => { sceneRef.current?.setNight(night); }, [night, ready]);
   useEffect(() => { sceneRef.current?.setBeacons(milestones.map((m) => m.done)); }, [milestones, ready]);
-  const spotKey = spots.map((s) => `${s.id}:${s.champ ?? s.mode}`).join("|");
+  const spotKey = spots.map((s) => `${s.id}:${s.elo}:${s.champ ?? s.mode}`).join("|");
   useEffect(() => {
     if (!ready) return;
-    sceneRef.current?.setSpots(spots.map((s, i) => ({ id: s.id, ...spotXY(s.elo, i), kind: s.kind, mode: s.mode, champ: s.champ })));
+    sceneRef.current?.setSpots(spots.map(s => ({ ...s, ...position(s.elo) })));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spotKey, ready]);
+  useEffect(() => {
+    if (ready && focus) {
+      if(focus.encounter) setLayer("event");
+      else changeLayer("region");
+      sceneRef.current?.focus(focus.x, focus.y, focus.encounter);
+    }
+  }, [focus,ready]);
 
-  const openP = placed.find((o) => o.p.puuid === open)?.p;
-  const leader = [...players].sort((a, b) => b.elo - a.elo)[0];
+  useEffect(() => {
+    layerRef.current=layer;
+    layoutDirty.current=true;
+    sceneRef.current?.setLandscape(layer === "none");
+    if (layer !== "region") setOpen(undefined);
+  }, [layer,ready]);
 
+  const openP = placed.find(o => o.p.puuid === open)?.p;
   return (
-    <div className={`vmap ${night ? "night" : "day"}`}>
-      <div
-        ref={wrap}
-        className="vmap-stage"
-        onPointerDown={(e) => { down.current = { x: e.clientX, y: e.clientY }; }}
-        onPointerUp={(e) => {
-          const d = down.current;
-          down.current = undefined;
-          if (d && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) tapEgg(e.clientX, e.clientY);
-        }}
-      >
-        <canvas ref={canvas} className={ready ? "on" : ""} />
-        {!ready && !failed && <div className="vmap-wait">Chargement de la carte…</div>}
-        {failed && <div className="vmap-wait">Ton appareil ne peut pas afficher la carte en relief.</div>}
-        <div className={`vmap-layer ${ready ? "on" : ""}`}>
-          {labels.map((l, i) => (
-            <div key={l.key} ref={(n) => { marks.current[i] = n; }} className={`vmap-mark ${l.kind} ${l.lit ? "lit" : ""}`}>
-              {l.kind.startsWith("rank") ? <><RankEmblem id={l.key.slice(3)} size={34} className="road-emblem" /><span className="lv"><b>{l.text}</b><small>{l.sub}</small></span></>
-              : l.kind === "event" || (l.kind === "region" && regions[l.key]) ? (
-                <button
-                  className="tag"
-                  onPointerUp={(e) => e.stopPropagation()}
-                  onClick={() => {
-                    const id = l.kind === "event" ? l.key.slice(3) : l.key;
-                    setOpen(undefined);
-                    setEgg(undefined);
-                    setInfo(info?.id === id ? undefined : { kind: l.kind === "event" ? "spot" : "region", id });
-                  }}
-                >
-                  {l.kind === "event" && (() => { const sp = spots.find((x) => `ev:${x.id}` === l.key); return sp ? <SpotGlyph s={sp} /> : null; })()}
-                  <b>{l.text}</b>{l.sub && <small>{l.sub}</small>}
-                </button>
-              ) : (
-                <span className="tag"><b>{l.text}</b>{l.sub && <small>{l.sub}</small>}</span>
-              )}
+    <div className="vmap" data-expanded={expanded} role="region" aria-label="Carte en relief">
+      <div ref={wrap} className="vmap-stage" data-motion={motion}>
+        <canvas ref={canvas} aria-label="Archipel en relief" className={ready ? "on" : ""}
+          onPointerDown={(e) => { down.current = e.isPrimary ? { x:e.clientX, y:e.clientY } : undefined; }}
+          onPointerUp={(e) => {
+            const d = down.current;
+            down.current = undefined;
+            if (!d || Math.hypot(e.clientX-d.x,e.clientY-d.y) >= 6) return;
+            const r = e.currentTarget.getBoundingClientRect();
+            const id = sceneRef.current?.pick(e.clientX-r.left,e.clientY-r.top);
+            setOpen(undefined);
+            if (id?.startsWith("spot:")) onSpot(id.slice(5));
+            else if (id) onEgg(id as EggId);
+          }}
+        />
+        {!ready && <div className="vmap-wait">{failed ? <>
+          Relief 3D indisponible sur cet appareil.
+          <button className="btn ghost" onClick={onAtlas}>Retour à l’atlas</button>
+        </> : "Préparation du relief…"}</div>}
+        <div className={`vmap-layer layer-${layer} ${ready ? "on" : ""}`}>
+          <svg className="trail" aria-hidden="true">
+            <g ref={route}>
+              <polyline stroke="#081328" strokeWidth="5" opacity=".58"/>
+              <polyline stroke="#ffdf97" strokeDasharray="1 9" strokeWidth="3.3"/>
+            </g>
+            <polyline ref={progress} stroke="#6bffea" strokeWidth="3.4"/>
+          </svg>
+          {labels.map((l,i) => (
+            <div key={l.kind+l.id} ref={n=>{marks.current[i]=n;}} className={`vmap-mark ${l.kind}${l.kind==="event" && l.spot.champ ? " encounter" : ""}`}>
+              {l.kind === "rank" ? <span className="tag"><RankEmblem id={l.id} size={29} />{l.text}</span>
+                : l.kind === "beacon" ? <span className="tag">{l.text}</span>
+                : l.kind==="event" && l.spot.champ ?
+                  <button className="encounter-hit" aria-label={`Rencontre · ${l.text} · ${l.elo} Elo`}
+                    onClick={()=>{ setOpen(undefined); onSpot(l.id); }}>
+                    <EncounterMarker spot={l.spot} label={l.text} done={!!watched?.seen?.includes(l.id)} />
+                  </button>
+                : <button className="tag" aria-label={l.text} aria-pressed={l.kind === "region" ? selected === l.id : undefined}
+                    onClick={() => { setOpen(undefined); if (l.kind === "region") onLand(l.id); else onSpot(l.id); }}>
+                    {l.kind === "region" ? <><Icon name={l.icon} size={15} />{l.text}</>
+                      : <><span>{l.text}</span><small>{l.elo}</small></>}
+                  </button>}
             </div>
           ))}
-          {placed.map((o, i) => (
-            <button
-              key={o.p.puuid}
-              ref={(n) => { pins.current[i] = n; }}
-              className={`vmap-pin ${o.p.me ? "me" : ""} ${leader?.puuid === o.p.puuid && o.p.elo > ELO_BASE ? "lead" : ""}`}
-              onClick={() => {
-                setInfo(undefined);
-                setOpen(open === o.p.puuid ? undefined : o.p.puuid);
-                if (open !== o.p.puuid) sceneRef.current?.focus(o.x, o.y);
-              }}
-              aria-label={`${o.p.name}, ${o.p.elo} Elo, ${rankOf(o.p.elo).label}`}
-            >
+          {placed.map(({p,side}, i) => (
+            <button key={p.puuid} ref={n=>{pins.current[i]=n;}} className={`vmap-pin ${p.puuid===followed ? "me" : ""}`}
+              style={{"--spread":side+"px"} as React.CSSProperties}
+              onClick={() => { setOpen(p.puuid === open ? undefined : p.puuid); if (p.puuid !== open) onFollow(p.puuid); }}
+              aria-label={`${p.name}, ${p.elo} Elo, ${rankOf(p.elo).label}`}>
               <span className="stem" />
-              <span className="head">{o.p.avatar ? <img src={o.p.avatar} alt="" draggable={false} /> : <i>{o.p.name.slice(0, 1)}</i>}</span>
-              <span className="name">{o.p.name}<em>{o.p.elo} Elo</em></span>
-              {gains[o.p.puuid] ? <span className="gain">+{gains[o.p.puuid]} Elo</span> : null}
+              <span className="head">{p.avatar ? <img src={p.avatar} alt="" draggable={false}/> : <i>{p.name.slice(0,1)}</i>}</span>
+              <span className="name">{p.name}<em>{p.elo} Elo</em></span>
+              {gains[p.puuid] ? <span className="gain">+{gains[p.puuid]} Elo</span> : null}
             </button>
           ))}
         </div>
-        {ready && (
-          <div className="vmap-tools">
-            <button className="btn ghost small" onClick={toggleLight}>{night ? "Jour" : "Nuit"}</button>
-            <button className="btn ghost small" onClick={() => sceneRef.current?.home()}>Vue d'ensemble</button>
-            {placed.some((o) => o.p.me) && (
-              <button className="btn ghost small" onClick={() => { const o = placed.find((q) => q.p.me)!; sceneRef.current?.focus(o.x, o.y); }}>Moi</button>
-            )}
+        {ready && <button className="vmap-expand" ref={expandButton} aria-pressed={expanded}
+          aria-label={expanded ? "Réduire la carte" : "Agrandir la carte"} title={expanded ? "Réduire la carte (Échap)" : "Agrandir la carte"}
+          onClick={() => setExpanded(!expanded)}>
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden="true">
+            <path d={expanded ? "M9 3V9H3M15 3V9H21M9 21V15H3M15 21V15H21" : "M3 9V3H9M21 9V3H15M3 15V21H9M21 15V21H15"} />
+          </svg>
+          <span>{expanded ? "Réduire" : "Agrandir"}</span>
+        </button>}
+        {ready && <div className="vmap-tools">
+          <select className="layer-select" aria-label="Repères en relief" value={layer} onChange={(e) => changeLayer(e.target.value as typeof layer)}>
+            <option value="region">Régions</option>
+            <option value="rank">Rangs</option>
+            <option value="event">Étapes</option>
+            <option value="none">Paysage</option>
+          </select>
+          <button onClick={toggleLight}>{night ? "Jour" : "Nuit"}</button>
+          <button className="water-motion" aria-label={motionLabel} title={motionLabel} onClick={() => setMotion(!motion)}>
+            <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+              <path d={motion ? "M3 2h3v12H3zm7 0h3v12h-3z" : "M3 1l11 7-11 7z"} />
+            </svg>
+            <span>{motion ? "Pause" : "Animer"}</span>
+          </button>
+          <div className="vmap-nav">
+            <button aria-label="Zoom avant" onClick={()=>sceneRef.current?.zoom(1.35)}>+</button>
+            <button aria-label="Zoom arrière" onClick={()=>sceneRef.current?.zoom(1/1.35)}>−</button>
+            <button aria-label="Vue d'ensemble" title="Vue d'ensemble" onClick={() => { setOpen(undefined); onHome(); sceneRef.current?.home(); }}><Icon name="target" size={18}/></button>
+            {placed.some(o=>o.p.me) && <button onClick={()=>onFollow(placed.find(o=>o.p.me)!.p.puuid)}>Moi</button>}
           </div>
-        )}
-        <div className="vmap-legend">
-          <b>Collection de la villa</b>
-          <span>{dex} champions</span>
-          <span className="eggs">Secrets trouvés : {found.length} / {EGGS.length}</span>
-          <span className="eggs-hint">+{eloGain(R.xp)} Elo par secret, un plan de stuff à {R.buildAt}, un choix du mode à {R.modeAt}</span>
-          <div className="vmap-beacons">
-            {milestones.map((m) => <i key={m.n} className={m.done ? "lit" : ""} title={m.label}>{m.n}</i>)}
-          </div>
-        </div>
+        </div>}
       </div>
-      {egg && (() => {
-        const e = EGGS.find((x) => x.id === egg.id)!;
-        return (
-          <div className="vmap-card egg">
-            <div className="row spread">
-              <b>{e.title}</b>
-              <button className="btn ghost small" onClick={() => setEgg(undefined)}>Fermer</button>
-            </div>
-            <p className="muted">{e.text}</p>
-            {egg.reward && <p className="reward">{egg.reward}</p>}
-            <p className="eggs">Secrets trouvés : {Math.max(found.length, found.includes(e.id) ? found.length : found.length + 1)} sur {EGGS.length}</p>
-          </div>
-        );
-      })()}
       {openP && (
         <div className="vmap-card">
           <div className="row spread">
@@ -393,49 +445,13 @@ export function VillaMap({ players, dex, milestones, night: themeNight, eggs, eg
             })()}
             {openP.bestChamp && <> Meilleur champion : <b>{openP.bestChamp.name}</b> (maîtrise {openP.bestChamp.level}).</>}
           </p>
-          {openP.region && regions[openP.region] && <p className="reward">En {regions[openP.region].name} : chances de capture ×{regions[openP.region].bonus} sur ses champions.</p>}
+          {openP.region && <p className="reward">Capture ×{state.rules.regionBonus} sur les champions de {regions[openP.hunt ?? openP.region].name}.</p>}
           {(() => {
-            const next = spots.find((sp) => sp.elo > openP.elo && !openP.seen?.includes(sp.id));
+            const next = spots.find((sp) => sp.elo > openP.elo && !openP.seen?.includes(sp.id) && !state.mapModes.includes(sp.id));
             return next ? <p className="ev">Prochain lieu : <b>{next.kind === "champion" ? `${next.champ} (${next.name})` : next.name}</b> à {next.elo} Elo.</p> : null;
           })()}
         </div>
       )}
-      {info?.kind === "spot" && (() => {
-        const sp = spots.find((x) => x.id === info.id);
-        if (!sp) return null;
-        const past = players.filter((p) => p.seen?.includes(sp.id) || p.elo >= sp.elo);
-        return (
-          <div className={`vmap-card event ${sp.kind === "champion" ? "champion" : sp.mode}`}>
-            <div className="row spread">
-              <b><SpotGlyph s={sp} /> {sp.kind === "champion" ? sp.champ : sp.name}</b>
-              <button className="btn ghost small" onClick={() => setInfo(undefined)}>Fermer</button>
-            </div>
-            <p className="muted">{sp.kind === "champion" ? `${sp.name}, ` : `${sp.modeLabel}, `}à {sp.elo} Elo. Se déclenche une fois pour chaque joueur qui l'atteint.</p>
-            <p className="reward">{sp.text}</p>
-            {past.length > 0 && <p className="muted">Déjà passé : {past.map((p) => p.name).join(", ")}.</p>}
-          </div>
-        );
-      })()}
-      {info?.kind === "region" && (() => {
-        const r = regions[info.id];
-        if (!r) return null;
-        const here = players.filter((p) => p.region === info.id);
-        return (
-          <div className="vmap-card event">
-            <div className="row spread">
-              <b>{r.name}</b>
-              <button className="btn ghost small" onClick={() => setInfo(undefined)}>Fermer</button>
-            </div>
-            <p className="muted">
-              {r.from != null
-                ? `La route la traverse ${r.to != null ? `de ${r.from} à ${r.to} Elo` : `à partir de ${r.from} Elo`}. Tant que tu y es, chaque kill ou assist sur un de ses champions a ${r.bonus} fois plus de chances de le capturer.`
-                : "La route ne passe pas par ici : ses champions se capturent aux chances normales."}
-            </p>
-            {here.length > 0 && <p className="ev">Ici en ce moment : {here.map((p) => p.name).join(", ")}.</p>}
-            <p className="champs">{r.champs.join(" · ")}</p>
-          </div>
-        );
-      })()}
     </div>
   );
 }

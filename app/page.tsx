@@ -7,6 +7,12 @@ import { Ceremony } from "./fx-scenes";
 import type { PublicState } from "@/lib/state";
 import { HexDateTime, HexSelect } from "./controls";
 import { CircuitBackground, useTheme } from "./theme";
+import { CityEmblem, ChemCore } from "./city-emblem";
+import { examples, previewAtLevel } from "./card-preview";
+import { CARD_RANKS, CHALLENGER_WINS, MAX_MARKS, type CardRankGain } from "@/lib/card-rank";
+import { RankChange, RankPanel } from "./card-progression";
+import { CardFrame, MasteryLight, MasterySeal, SheetFrame } from "./card-ornaments";
+import { Atlas } from "./map/Atlas";
 import { Dial, Halo, HexCore, HexLoader, Icon, MiniCore, RankEmblem, reduceMotion, type CoreMood, type IconName } from "./hextech";
 import { parseNote, type NoteIcon } from "@/lib/notes";
 
@@ -15,10 +21,8 @@ type Send = (type: string, extra?: Record<string, unknown>) => Promise<PublicSta
 type Match = PublicState["matches"][number];
 
 // Cinematics (three.js), loaded only when needed. No sound in the app for now.
-const CinemaPentakill = dynamic(() => import("./holo/cinema").then((m) => m.CinemaPentakill), { ssr: false });
-const CinemaReveal = dynamic(() => import("./holo/poster").then((m) => m.CinemaReveal), { ssr: false });
+const MatchReport = dynamic(()=>import("./match-report").then(m=>m.MatchReport),{ssr:false});
 const CinemaCeremony = dynamic(() => import("./holo/oscars").then((m) => m.CinemaCeremony), { ssr: false });
-const VillaMap = dynamic(() => import("./map/VillaMap").then((m) => m.VillaMap), { ssr: false });
 const CinemaBoard = dynamic(() => import("./holo/strips").then((m) => m.CinemaBoard), { ssr: false });
 const webglOk = () => { try { const c = document.createElement("canvas"); return !!(c.getContext("webgl2") || c.getContext("webgl")); } catch { return false; } };
 const champLabel = (s: PublicState, id: string) => s.champList.find((c) => c.id === id)?.name ?? id;
@@ -93,13 +97,12 @@ function Holo({ className = "", children, style, tilt = false }: { className?: s
 
 const ICONS: Record<Tab, IconName> = { lb: "rank", monde: "map", defis: "challenge", cartes: "scroll", games: "games", admin: "settings" };
 
-const TABS: { id: Tab; label: string; long: string; hint: string }[] = [
-  { id: "monde", label: "Monde", long: "La carte", hint: "La progression de toute la villa" },
-  { id: "lb", label: "Rang", long: "Classement", hint: "Elo, rangs et trophées" },
-  { id: "defis", label: "Défis", long: "Défis", hint: "Coffre, contrats, thème" },
-  { id: "cartes", label: "Cartes", long: "Collection", hint: "Champions capturés et maîtrise" },
-  { id: "games", label: "Games", long: "Games", hint: "Historique du week-end" },
-  { id: "admin", label: "Réglages", long: "Réglages", hint: "Clé Riot et joueurs" },
+const TABS: { id: Tab; label: string; long: string }[] = [
+  { id: "monde", label: "Monde", long: "Monde" },
+  { id: "lb", label: "Rang", long: "Classement" },
+  { id: "defis", label: "Défis", long: "Défis" },
+  { id: "cartes", label: "Cartes", long: "Collection" },
+  { id: "games", label: "Parties", long: "Historique" },
 ];
 
 /* ---------------------------------------------------------------- */
@@ -115,14 +118,10 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [reveal, setReveal] = useState<Match>();
-  /** Cinematics still to play for the revealed game, in order; the summary panel comes after. */
-  const [cine, setCine] = useState<("penta" | "poster")[]>([]);
   const [ready, setReady] = useState(false);
-  const [minDelay, setMinDelay] = useState(false);
   const [offline, setOffline] = useState(false);
 
   useEffect(() => {
-    const id = setTimeout(() => setMinDelay(true), reduceMotion() ? 0 : 1400);
     // Halo ripple on every button press
     const down = (e: PointerEvent) => {
       const b = (e.target as HTMLElement).closest(".btn, .chip-btn");
@@ -137,12 +136,14 @@ export default function Home() {
     };
     document.addEventListener("pointerdown", down);
     return () => {
-      clearTimeout(id);
       document.removeEventListener("pointerdown", down);
     };
   }, []);
 
   useEffect(() => {
+    const view=new URLSearchParams(location.search).get("vue");
+    if (view === "cartes") setTab("cartes");
+    if (view === "bilan") setTab("games");
     setMeState(ls.get("villa:me"));
     setReady(true);
   }, []);
@@ -153,6 +154,16 @@ export default function Home() {
   };
   const go = (t: Tab) => {
     setTab(t);
+    const url = new URL(location.href);
+    url.searchParams.delete("issue");
+    url.searchParams.delete("rang");
+    url.searchParams.delete("cadres");
+    url.searchParams.delete("reperes");
+    url.searchParams.delete("rencontre");
+    url.searchParams.delete("region");
+    if (t === "cartes") url.searchParams.set("vue", t);
+    else url.searchParams.delete("vue");
+    window.history.replaceState(window.history.state, "", url);
     window.scrollTo({ top: 0 });
   };
 
@@ -160,18 +171,17 @@ export default function Home() {
   const checkNewGame = useCallback(
     (s: PublicState) => {
       const latest = s.matches[0];
-      if (!latest || !me) return;
+      if (!me) return;
+      if (!latest) {
+        // An empty history establishes a baseline for the first live game.
+        ls.set("villa:seen","empty");
+        return;
+      }
       const seen = ls.get("villa:seen");
       ls.set("villa:seen", latest.id);
       if (!seen || seen === latest.id) return;
       if (!latest.tracked.some((t) => t.puuid === me)) return;
       setReveal(latest);
-      if (webglOk() && !reduceMotion()) {
-        const q: ("penta" | "poster")[] = [];
-        if (latest.tracked.some((t) => t.pentas)) q.push("penta");
-        q.push("poster");
-        setCine(q);
-      }
     },
     [me],
   );
@@ -214,6 +224,10 @@ export default function Home() {
       }
       setState(j);
       checkNewGame(j);
+      if (type === "sync" && !j.lastSyncError) {
+        const fresh = j.matches.filter((m: Match) => !state?.matches.some((prev) => prev.id === m.id)).length;
+        setMsg({ ok: true, text: fresh ? `${fresh} nouvelle${fresh > 1 ? "s" : ""} partie${fresh > 1 ? "s" : ""}` : "Aucune nouvelle partie" });
+      }
       return j as PublicState;
     } catch {
       setMsg({ ok: false, text: "Pas de réseau. Réessaie dans un instant." });
@@ -228,40 +242,48 @@ export default function Home() {
   const streak = villaStreak(state?.matches ?? []);
   const mood: CoreMood = syncing ? "sync" : streak.n >= 2 ? (streak.win ? "streak" : "lose") : "calm";
   const [theme] = useTheme();
-  const dark = theme === "dark";
-  const moodLine = syncing ? "Synchro en cours" : streak.n >= 2 ? `${streak.n} ${streak.win ? "victoires" : "défaites"} d'affilée` : "Week-end de la Faille";
+  const profile = state?.players.find((p) => p.puuid === me);
+  const title = TABS.find((t) => t.id === tab)?.long;
 
   return (
     <>
-      <CircuitBackground mood={mood} />
-      <div className="app">
-        <header className="top">
-          <div className="brand"><HexCore size={46} className="brand-core" mood={mood} dark={dark} />VILLA LOL</div>
-          <div className="page-title">
-            <span className="t-ico"><Icon name={ICONS[tab]} size={20} /></span>
-            <div>
-              <b>{TABS.find((t) => t.id === tab)!.long}</b>
-              <small>{TABS.find((t) => t.id === tab)!.hint}</small>
-            </div>
+      {theme === "bright" && <CircuitBackground mood={mood} />}
+      <header className="villa-top">
+        <div className="mast">
+          <button className="villa-brand" onClick={() => go("monde")} aria-label="Villa LoL · Monde">
+            <CityEmblem theme={theme} mood={mood}/>
+            <span className="wordmark">Villa <em>LoL</em><small>{theme==="zaun" ? "Zaun" : "Piltover"}</small></span>
+          </button>
+          <nav className="villa-nav" aria-label="Navigation">
+            {TABS.map((t) => (
+              <button key={t.id} onClick={() => go(t.id)} aria-current={tab === t.id ? "page" : undefined}>
+                <Icon name={ICONS[t.id]} size={20} />
+                <span className="short">{t.label}</span><span className="long">{t.long}</span>
+              </button>
+            ))}
+          </nav>
+          <div className="villa-tools">
+            {!!state?.players.length && <>
+              <button className="sync-button" aria-label="Synchroniser les parties" title={`Dernière synchro · ${ago(state.lastSync)}`}
+                disabled={busy} onClick={() => state.config.hasKey ? send("sync") : go("admin")}>
+                {syncing ? <MiniCore /> : <Icon name="sync" size={19} />}<span>Synchro</span>
+              </button>
+              <HexSelect variant="me" label="Qui es-tu ?" placeholder="Qui es-tu ?" value={profile?.puuid ?? ""} onChange={setMe}
+                options={state.players.map((p) => ({ value: p.puuid, label: p.gameName, hint: `#${p.tagLine}` }))} />
+            </>}
+            <button className="settings-button" aria-label="Réglages" title="Réglages" aria-current={tab === "admin" ? "page" : undefined} onClick={() => go("admin")}>
+              <Icon name="settings" size={21} />
+              {!state?.players.length && <span>Réglages</span>}
+            </button>
           </div>
-          {state && state.players.length > 0 && (
-            <HexSelect
-              variant="me"
-              label="Qui es-tu ?"
-              placeholder="Qui es-tu ?"
-              value={me ?? ""}
-              onChange={setMe}
-              options={state.players.map((p) => ({ value: p.puuid, label: p.gameName, hint: `#${p.tagLine}` }))}
-            />
-          )}
-        </header>
-
-
-
+        </div>
+      </header>
+      <main className="app villa-app">
         {ctx && (
           <div className="view" key={tab}>
             {ctx.state.lastSyncError && <div className="err"><Icon name="warn" size={16} /> {ctx.state.lastSyncError}</div>}
-            {ctx.state.players.length === 0 && tab !== "admin" && (
+            {tab !== "monde" && <div className="view-title"><h1>{title ?? "Réglages"}</h1><i /></div>}
+            {ctx.state.players.length === 0 && tab !== "admin" && tab !== "monde" && tab !== "cartes" && (
               <Holo className="gold">
                 <h3>Bienvenue à la villa</h3>
                 <p className="muted">Ajoute la clé Riot et les 5 invocateurs dans les réglages pour lancer le week-end.</p>
@@ -269,7 +291,7 @@ export default function Home() {
               </Holo>
             )}
             {tab === "lb" && <Leaderboard {...ctx} />}
-            {tab === "monde" && <WorldTab {...ctx} />}
+            {tab === "monde" && <WorldTab {...ctx} go={go} />}
             {tab === "defis" && <Defis {...ctx} />}
             {tab === "cartes" && <CollectionTab {...ctx} />}
             {tab === "games" && <Games {...ctx} />}
@@ -278,40 +300,12 @@ export default function Home() {
         )}
 
         {msg && <div className={`toast ${msg.ok ? "ok" : "err"}`} role="status">{msg.text}</div>}
-      </div>
+      </main>
 
-      <nav className="tabs" aria-label="Navigation">
-        <div className="side-brand" aria-hidden="true">
-          <HexCore size={84} mood={mood} dark={dark} />
-          <div className="brand">VILLA LOL</div>
-          <small className={`mood-line ${mood}`}>{moodLine}</small>
-        </div>
-        {TABS.map((t) => (
-          <button key={t.id} className={tab === t.id ? "active" : ""} onClick={() => go(t.id)} aria-current={tab === t.id ? "page" : undefined}>
-            <span className="nav-ico">
-              <Icon name={ICONS[t.id]} />
-              {tab === t.id && <Halo fire={t.id} />}
-            </span>
-            <span className="nav-txt">
-              <span className="short">{t.label}</span>
-              <span className="long">{t.long}</span>
-              <small>{t.hint}</small>
-            </span>
-          </button>
-        ))}
-        {state && (
-          <div className="side-foot">
-            <div className="muted">Synchro des games</div>
-            <div>{ago(state.lastSync)}</div>
-            <button className="btn ghost" disabled={busy} onClick={() => send("sync")}>{busy ? <MiniCore /> : <Icon name="sync" size={18} />}Synchro</button>
-          </div>
-        )}
-      </nav>
-
-      {(!state || !minDelay) && <HexLoader label={offline ? "Serveur injoignable, nouvel essai" : undefined} />}
-      {reveal && state && (cine.length
-        ? <GameCinema kind={cine[0]} match={reveal} state={state} me={me} onClose={() => setCine((q) => q.slice(1))} />
-        : <Reveal match={reveal} state={state} me={me} onClose={() => setReveal(undefined)} />)}
+      {!state && <HexLoader label={offline ? "Serveur injoignable, nouvel essai" : theme==="zaun" ? "Mise sous pression" : undefined}
+        core={theme==="zaun" && <span className="chem-draw"><ChemCore mood="sync"/></span>} />}
+      {reveal && state && <MatchReport state={state} match={reveal} me={me}
+        note={text=><NoteLine note={text}/>} onClose={()=>setReveal(undefined)}/>}
     </>
   );
 }
@@ -324,22 +318,21 @@ interface Ctx {
   setMsg: (m: { ok: boolean; text: string }) => void;
 }
 
-/** Appearance, per device: dark (matte circuit, default) or bright (glossy hextech). */
 function ThemePicker() {
   const [theme, setTheme] = useTheme();
-  return (
-    <Holo>
-      <h3>Apparence</h3>
-      <p className="muted">Sur cet appareil uniquement.</p>
-      <div className="row wrap" role="radiogroup" aria-label="Thème">
-        {([["dark", "Dark", "Mat, circuit hextech"], ["bright", "Bright", "Hextech brillant"]] as const).map(([id, label, hint]) => (
-          <button key={id} role="radio" aria-checked={theme === id} className={`chip-btn theme-opt ${theme === id ? "on" : ""}`} onClick={() => setTheme(id)}>
-            <b>{label}</b> <small className="muted">{hint}</small>
-          </button>
-        ))}
-      </div>
-    </Holo>
-  );
+  return <section className="city-picker" aria-label="Apparence">
+    <h2>Apparence</h2>
+    <p>Ton choix est enregistré sur cet appareil.</p>
+    <div role="group" aria-label="Thème">
+      {([["dark","Piltover","Cité du progrès"],["zaun","Zaun","Bas-fonds industriels"],["bright","Circuit","Réseau Hextech"]] as const).map(([id,label,hint]) =>
+        <button key={id} className="city-choice" data-city={id} aria-pressed={theme===id} onClick={()=>setTheme(id)}>
+          <CityEmblem theme={id} />
+          <span><b>{label}</b><small>{hint}</small></span>
+          <i>{theme===id && <Icon name="check" size={15}/>}</i>
+        </button>
+      )}
+    </div>
+  </section>;
 }
 
 /** Where to get the Windows overlay, and the address to paste in it. */
@@ -388,57 +381,6 @@ function NoteLine({ note }: { note: string }) {
 const name = (s: PublicState, puuid?: string) => s.players.find((p) => p.puuid === puuid)?.gameName ?? "?";
 
 /* ---------------------------------------------------------------- */
-/* End-of-game reveal                                                */
-/* ---------------------------------------------------------------- */
-
-/** The cinematics of a new game: pentakill, then the movie poster. */
-function GameCinema({ kind, match, state, me, onClose }: { kind: "penta" | "poster"; match: Match; state: PublicState; me?: string; onClose: () => void }) {
-  const mine = match.tracked.find((t) => t.puuid === me) ?? match.tracked[0];
-  if (kind === "penta") {
-    const p = match.tracked.find((t) => t.pentas) ?? mine;
-    return <CinemaPentakill champ={p.champion} champName={champLabel(state, p.champion)} player={name(state, p.puuid)} onClose={onClose} />;
-  }
-  const players = match.tracked.slice(0, 5).map((t) => ({
-    name: name(state, t.puuid), champ: t.champion, champName: champLabel(state, t.champion), kda: `${t.k}/${t.d}/${t.a}`,
-    mvp: t.puuid === match.mvp, boulet: match.tracked.length > 1 && t.puuid === match.boulet,
-  }));
-  return <CinemaReveal players={players} win={mine.win} gage={match.gage ?? ""} onClose={onClose} />;
-}
-
-function Reveal({ match, state, me, onClose }: { match: Match; state: PublicState; me?: string; onClose: () => void }) {
-  const mine = match.tracked.find((t) => t.puuid === me) ?? match.tracked[0];
-  return (
-    <div className="reveal" role="dialog" aria-modal="true" aria-label="Résultat de la game" onClick={onClose}>
-      <div
-        aria-hidden="true"
-        style={{ position: "absolute", inset: 0, backgroundImage: `url(${splash(mine.champion)})`, backgroundSize: "cover", backgroundPosition: "center 20%", opacity: 0.22, maskImage: "linear-gradient(180deg,#000 10%,transparent 70%)", WebkitMaskImage: "linear-gradient(180deg,#000 10%,transparent 70%)" }}
-      />
-      <Halo fire={match.id} gold={mine.win} />
-      <div className="panel" onClick={(e) => e.stopPropagation()}>
-        <div className="reveal-core"><HexCore size={120} mode="charge" /></div>
-        <div className="muted">{name(state, mine.puuid)} · {mine.champion} · <span className="kda">{mine.k}/{mine.d}/{mine.a}</span></div>
-        <div className={`verdict ${mine.win ? "v" : "d"}`}>{mine.win ? "VICTOIRE" : "DÉFAITE"}</div>
-        {match.mvp && (
-          <Holo tilt className="gold">
-            <div className="muted">MVP de la game</div>
-            <div style={{ fontFamily: "var(--f-title)", fontWeight: 900, fontSize: 22, color: "var(--gold-hi)" }}>{name(state, match.mvp)}</div>
-          </Holo>
-        )}
-        {(match.notes.length > 0 || match.boulet) && (
-          <Holo className="notes">
-            {match.notes.map((n, i) => <NoteLine key={i} note={n} />)}
-            {match.boulet && (
-              <div className="gage">Gage pour <b>{name(state, match.boulet)}</b> : {match.gage}</div>
-            )}
-          </Holo>
-        )}
-        <button className="btn" onClick={onClose}>Continuer</button>
-      </div>
-    </div>
-  );
-}
-
-/* ---------------------------------------------------------------- */
 /* Leaderboard                                                       */
 /* ---------------------------------------------------------------- */
 
@@ -467,10 +409,6 @@ function Leaderboard({ state, send, busy }: Ctx) {
   return (
     <div className="layout lb-layout">
       {state.players.filter((p) => p.birthday).map((p) => <Birthday key={p.puuid} name={p.gameName} />)}
-      <div className="row spread sync-row" style={{ marginTop: 8 }}>
-        <span className="muted">Synchro des games : {ago(state.lastSync)}</span>
-        <button className="btn ghost" disabled={busy} onClick={() => send("sync")}>{busy ? <MiniCore /> : <Icon name="sync" size={18} />}Synchro</button>
-      </div>
 
       {lb.length > 0 && (
         <section className="blk podium-blk">
@@ -527,9 +465,10 @@ function EloLadder({ state }: { state: PublicState }) {
   const gains: [IconName, string, string][] = [
     ["games", "Game jouée", `+${g(R.xp.game)}`],
     ["crown", "Victoire", `+${g(R.xp.win)}`],
-    ["challenge", "Kill / assist", `+${g(R.xp.kill)} / +${g(R.xp.assist)}`],
+    ["challenge", "Kill ou assist", `+${g(R.xp.kill)} · max. ${g(R.xp.combatCap)}`],
     ["card", "Capture", `+${g(R.xp.capture)}`],
-    ["hammer", "Stuff de la carte respecté", `+${g(R.xp.build)}`],
+    ["hammer", "Stuff ou objectifs de rôle", `jusqu’à +${g(R.xp.build)}`],
+    ["compass", "Stuff de rencontre", `+${g(R.encounterXp)}`],
     ["star", "MVP", `+${g(R.xp.mvp)}`],
     ["scroll", "Défis (contrat, thème, draft…)", `+${g(E.pointXp)} par point`],
     ["map", "Secret trouvé sur la carte", `+${g(state.eggRewards.xp)}`],
@@ -550,8 +489,8 @@ function EloLadder({ state }: { state: PublicState }) {
         ))}
       </div>
       <p className="muted small-note">
-        <Icon name="hourglass" size={14} /> Fatigue de champion : sur tes {F.window + 1} dernières games, dès la 2e sur le même champion, l&apos;Elo de la game est multiplié par{" "}
-        {F.mult.slice(1).map((x) => `×${String(x).replace(".", ",")}`).join(", ")}. Un champion imposé (coffre, draft, imposition) ne fatigue pas.{pool.length > 0 && ` Pas de fatigue pour ${pool.join(" et ")}.`}
+        <Icon name="hourglass" size={14} /> Fatigue de champion : sur tes {F.window + 1} dernières games, dès la 2e sur le même champion, seul le gain de participation est réduit{" "}
+        {F.mult.slice(1).map((x) => `×${String(x).replace(".", ",")}`).join(", ")}. Aucune réduction avec une seule carte ou sur un choix imposé.{pool.length > 0 && ` Pas de fatigue pour ${pool.join(" et ")}.`}
       </p>
       <div className="elo-ranks">
         {[...E.ranks].reverse().map((r) => (
@@ -628,6 +567,7 @@ const TROPHY_ICONS: Record<string, IconName> = {
 
 function Chest({ state, me, send, busy }: Ctx) {
   const mine = state.players.find((p) => p.puuid === me);
+  const [theme] = useTheme();
   const [phase, setPhase] = useState<"idle" | "charge" | "burst">("idle");
   const [shown, setShown] = useState<string>();
   const [halo, setHalo] = useState(0);
@@ -676,7 +616,7 @@ function Chest({ state, me, send, busy }: Ctx) {
         {showPortrait ? (
           <div className="chest-portrait materialize" style={{ backgroundImage: `url(${loading(current!)})` }} />
         ) : (
-          <HexCore size={150} mode={phase} />
+          theme==="zaun" ? <span className="chem-draw"><ChemCore mood={phase==="charge"?"sync":phase==="burst"?"streak":"calm"} /></span> : <HexCore size={150} mode={phase} />
         )}
         <Halo fire={halo} gold={phase === "burst"} />
       </button>
@@ -855,7 +795,7 @@ function ActivityWheel({ state, send, busy }: Ctx) {
   const rest = (key?: string) => 360 - (idx(key) * seg + seg / 2);
   const [rot, setRot] = useState(() => (state.activity ? rest(state.activity.key) : 0));
   const [spinning, setSpinning] = useState(false);
-  const cur = state.activity;
+  const cur = state.activity ?? (state.mode?.key ? { key: state.mode.key, label: state.mode.mode, detail: undefined } : undefined);
   useEffect(() => {
     if (!spinning && cur) setRot((r) => r - (((r % 360) + 360) % 360) + rest(cur.key));
   }, [cur?.key]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -942,7 +882,7 @@ function Defis(ctx: Ctx) {
               <span>{mine.contract.label}</span>
             </div>
             <p className="muted">Touche pour révéler ou cacher. Ne montre pas ton écran.</p>
-            <button className="btn ghost" disabled={busy} onClick={() => { setShown(false); send("resetContract"); }}>Réinitialiser le contrat</button>
+            <button className="btn ghost" disabled={busy || !mine.rerolls} onClick={() => { setShown(false); send("resetContract"); }}>Changer de contrat · 1 relance ({mine.rerolls} dispo)</button>
           </>
         ) : (
           <button className="btn" disabled={!mine || busy} onClick={() => send("contract")}>Piocher un contrat</button>
@@ -1008,7 +948,7 @@ function Defis(ctx: Ctx) {
       <Title icon="star">MVP et Boulet</Title>
       <Holo>
         <p className="muted" style={{ margin: 0 }}>
-          Calculés à chaque game jouée à 2 ou plus (KDA, part des dégâts, vision, victoire). Le MVP prend +{Math.round(state.rules.xp.mvp / state.elo.xpPerElo)} Elo
+          Dès deux joueurs éligibles, le score combine le KDA, la participation aux éliminations, la victoire, les dégâts et la vision selon le rôle. Une égalité générale ne donne aucun titre. Le MVP prend +{Math.round(state.rules.xp.mvp / state.elo.xpPerElo)} Elo
           et choisit le champion et le rôle du Boulet pour la game suivante ; le Boulet reçoit aussi un gage à faire à la villa. Quadra = {elo(P.quadra)}, penta = {elo(P.penta)}.
         </p>
       </Holo>
@@ -1110,7 +1050,7 @@ function FatiguePanel({ state }: { state: PublicState }) {
       <Title icon="hourglass">Fatigue des champions</Title>
       <Holo>
         <p className="muted" style={{ marginTop: 0 }}>
-          Rejouer un champion que tu as joué dans tes {F.window} dernières games fatigue : l&apos;Elo de cette game est multiplié par {x(F.mult[1])}
+          Si tu as plusieurs cartes, rejouer un champion de tes {F.window} dernières parties multiplie le gain de participation par {x(F.mult[1])}
           {F.mult.length > 2 && <> (et par {x(F.mult[2])} s&apos;il était sur les {F.window})</>}. Jouer d&apos;autres champions le repose.
           Un champion imposé (coffre, draft, imposition) ne compte pas{pool.length > 0 && <>, et {pool.join(" et ")} n&apos;est jamais fatigué</>}.
         </p>
@@ -1127,7 +1067,7 @@ function FatiguePanel({ state }: { state: PublicState }) {
                     <small className="muted"> joué {r.games} fois sur ses {F.window} dernières games, reposé après {r.restIn} game{r.restIn > 1 ? "s" : ""} sur un autre champion</small>
                   </span>
                 </span>
-                <b className="fatigue-mult">Prochaine game {x(r.mult)}</b>
+                <b className="fatigue-mult">Participation {x(r.mult)}</b>
               </div>
             ))}
           </div>
@@ -1138,24 +1078,35 @@ function FatiguePanel({ state }: { state: PublicState }) {
 }
 
 function CardTile({ state, card, onOpen }: { state: PublicState; card: CardT; onOpen: () => void }) {
-  const tier = state.rules.tiers[card.tier] ?? "";
+  const tier = state.rules.tiers[card.tier];
+  const level = card.level.level;
+  const name = champLabel(state, card.champ);
+  const penalty = card.fatigue.mult < 1 ? "Participation ×" + String(card.fatigue.mult).replace(".", ",") : "";
+  const origin = card.from === "starter" ? "Champion de départ" : "";
+  const label = [name, tier, "Maîtrise " + level, origin, penalty, "Ouvrir la fiche"].filter(Boolean).join(" · ");
   return (
-    <button className={`card-tile tier-${card.tier}`} onClick={onOpen} aria-label={`${champLabel(state, card.champ)} : ouvrir la fiche`}>
-      <div className="card-art" style={{ backgroundImage: `url(${loading(card.champ)})` }}>
-        <span className="card-tier">{tier}</span>
-        {card.from === "starter" && <span className="card-from">Départ</span>}
-        <span className="card-lvl" aria-label={`Maîtrise ${card.level.level}`}><i>{card.level.level}</i></span>
-        {card.fatigue.mult < 1 && (
-          <span className="card-fatigue" title={`Joué ${card.fatigue.games} fois sur tes ${state.rules.fatigue.window} dernières games : si tu le rejoues à la prochaine game, Elo ×${String(card.fatigue.mult).replace(".", ",")}`}>
-            <Icon name="hourglass" size={12} /> Prochaine game ×{String(card.fatigue.mult).replace(".", ",")}
-          </span>
-        )}
-      </div>
-      <b>{champLabel(state, card.champ)}</b>
-      <div className="card-builds">
-        {card.builds.map((b) => <BuildRow key={b.id} state={state} build={b} />)}
-        {!card.builds.length && <small className="muted">{card.pendingBuilds ? "Stuff tiré à la prochaine Synchro" : "Aucun stuff"}</small>}
-      </div>
+    <button className={`card-tile tier-${card.tier}`} data-mastery={level} onClick={onOpen} aria-label={label}>
+      <span className="card-art" style={{ backgroundImage: `url(${loading(card.champ)})` }} />
+      <MasteryLight level={level} />
+      <CardFrame tier={card.tier} />
+      <span className="card-tier">{tier}</span>
+      {origin && <span className="card-from" title={origin}><Icon name="star" size={13} />Départ</span>}
+      {penalty && (
+        <span className="card-fatigue" title={`Joué ${card.fatigue.games} fois sur tes ${state.rules.fatigue.window} dernières parties. ${penalty} à la prochaine partie.`}>
+          <Icon name="hourglass" size={13} />×{String(card.fatigue.mult).replace(".", ",")}
+        </span>
+      )}
+      <MasterySeal key={level} level={level} />
+      <span className="card-name" data-length={name.length > 14 ? "long" : name.length > 9 ? "medium" : "short"}>{name}</span>
+      <span className="mastery-pips" aria-hidden="true">
+        {state.rules.champLevels.map((xp, i) => <i key={xp} className={i < level ? "lit" : ""} />)}
+      </span>
+      <span className="card-builds" data-tier={tier}>
+        {card.builds[0] ? <>
+          <BuildRow state={state} build={card.builds[0]} />
+          {card.builds.length > 1 && <small className="extra-builds">+{card.builds.length - 1}</small>}
+        </> : <small>{card.pendingBuilds ? "À la prochaine synchro" : "Aucun stuff"}</small>}
+      </span>
     </button>
   );
 }
@@ -1242,10 +1193,24 @@ function RunesDetail({ page, runes }: { page: RunePage; runes: Record<number, Ru
 }
 
 /** Champion sheet: art, champion level, stats, unlocked builds in detail, builds left to unlock. */
-function ChampSheet({ state, card, mine, plans, send, busy, onClose }: { state: PublicState; card: CardT; mine: boolean; plans: number; send: Send; busy: boolean; onClose: () => void }) {
+function ChampSheet({ state, card: source, mine, plans, send, busy, onClose, preview }: {
+  state: PublicState; card: CardT; onClose: () => void;
+} & ({ preview: true; mine?: never; plans?: never; send?: never; busy?: never }
+  | { preview?: false; mine: boolean; plans: number; send: Send; busy: boolean })) {
   const names = useItemNames(state.ddVersion);
   const runes = useRunes(state.ddVersion);
-  const top = useBuilds(card.champ);
+  const [trial, setTrial] = useState<{ card: CardT; gain?: CardRankGain }>();
+  const card = trial?.card ?? source;
+  const simulate = (gain: CardRankGain) => {
+    setTrial({ gain, card:{ ...card, tier:gain.tier, rankMarks:gain.total, games:(card.games ?? 0)+1, wins:gain.wins } });
+  };
+  const top = useBuilds(preview ? undefined : card.champ);
+  const closeButton = useRef<HTMLButtonElement>(null);
+  useEffect(() => {
+    const source = document.activeElement;
+    closeButton.current?.focus({ preventScroll: true });
+    return () => { if (source instanceof HTMLElement) source.focus({ preventScroll: true }); };
+  }, []);
   const lv = card.level;
   const locked = (top?.builds ?? []).filter((b) => !card.builds.some((x) => x.id === b.id));
   const [selId, setSel] = useState(card.builds[0]?.id ?? "");
@@ -1268,9 +1233,14 @@ function ChampSheet({ state, card, mine, plans, send, busy, onClose }: { state: 
   if (typeof document === "undefined") return null;
   return createPortal(
     <div className="hx-backdrop champ-backdrop" onClick={onClose}>
-      <div role="dialog" aria-modal="true" aria-label={`Fiche de ${champLabel(state, card.champ)}`} className={`champ-sheet tier-${card.tier}`} onClick={(e) => e.stopPropagation()}>
+      <div role="dialog" aria-modal="true" aria-label={`Fiche de ${champLabel(state, card.champ)}`} className={`champ-sheet champion-detail tier-${card.tier}`} data-mastery={lv.level} onClick={(e) => e.stopPropagation()}>
+        <div className="champ-actions">
+          <button ref={closeButton} className="champ-close" onClick={onClose} aria-label="Fermer">×</button>
+        </div>
         <div className="champ-hero" style={{ backgroundImage: `url(${splash(card.champ)})` }}>
-          <button className="champ-close" onClick={onClose} aria-label="Fermer">×</button>
+          <MasteryLight level={lv.level} />
+          <SheetFrame tier={card.tier} />
+          {preview && <span className="champ-sample">Aperçu · données fictives</span>}
           <div className="champ-hero-txt">
             <span className="card-tier">{state.rules.tiers[card.tier]}</span>
             <h2>{champLabel(state, card.champ)}</h2>
@@ -1278,18 +1248,22 @@ function ChampSheet({ state, card, mine, plans, send, busy, onClose }: { state: 
           </div>
         </div>
         <div className="champ-body">
+          <RankPanel card={card} simulate={preview ? simulate : undefined} reset={()=>setTrial(undefined)} last={trial?.gain}
+            restart={()=>setTrial({card:{...source,tier:1,rankMarks:0,games:0,wins:0,kills:0}})}/>
           <div className="champ-level">
-            <span className="champ-lvl-badge" aria-label={`Maîtrise ${lv.level}`}><i>{lv.level}</i></span>
+            <MasterySeal level={lv.level} />
             <div style={{ flex: 1 }}>
               <div className="row spread"><b>Maîtrise {lv.level}{lv.max ? " (max)" : ""}</b><span className="muted">{lv.max ? `${card.xp ?? 0} pts` : `${lv.into} / ${lv.need} pts`}</span></div>
-              <div className="bar"><div style={{ width: lv.max ? "100%" : `${(lv.into / Math.max(1, lv.need)) * 100}%` }} /></div>
+              <div className="mastery-progress" role="progressbar" aria-label="Progression de maîtrise" aria-valuenow={lv.max ? 100 : Math.round(100 * lv.into / Math.max(1, lv.need))}>
+                <span style={{ width: lv.max ? "100%" : `${100 * lv.into / Math.max(1, lv.need)}%` }} />
+              </div>
             </div>
           </div>
           <div className="champ-stats">
             <span><b>{card.games ?? 0}</b><small>Parties</small></span>
             <span><b>{card.wins ?? 0}</b><small>Victoires</small></span>
             <span><b>{card.kills ?? 0}</b><small>Kills</small></span>
-            <span><b>{card.builds.length}</b><small>Stuffs</small></span>
+            <span><b>{card.builds.length}</b><small>{card.builds.length === 1 ? "Stuff" : "Stuffs"}</small></span>
           </div>
 
           <h4>Runes et stuffs débloqués ({card.builds.length})</h4>
@@ -1305,14 +1279,14 @@ function ChampSheet({ state, card, mine, plans, send, busy, onClose }: { state: 
               )}
             </>
           ) : <p className="muted">{card.pendingBuilds ? "Ton stuff sera tiré à la prochaine Synchro." : "Aucun stuff pour l'instant."}</p>}
-          <p className="muted small-note">Finir la partie avec les 3 objets d'un de ces stuffs (2 si elle dure moins de 25 min) et sa rune principale rapporte +{Math.round(state.rules.xp.build / state.elo.xpPerElo)} Elo.</p>
+          {sel && <p className="muted small-note">Termine avec les 3 objets de ce stuff{sel.runes && " et sa rune principale"} pour gagner <b>+{Math.round(state.rules.xp.build / state.elo.xpPerElo)} Elo</b>. Si la partie dure moins de 25 min, 2 objets suffisent{sel.runes && " avec la rune"}.</p>}
 
           {top && (
             <>
               <h4>À débloquer</h4>
               <p className="muted small-note" style={{ marginTop: 0 }}>
                 {locked.length
-                  ? `${locked.length} stuff${locked.length > 1 ? "s" : ""} (objets + runes) joué${locked.length > 1 ? "s" : ""} au moins 10 fois ce patch, tiré${locked.length > 1 ? "s" : ""} au hasard à chaque capture ou plan.`
+                  ? `${locked.length} stuff${locked.length > 1 ? "s" : ""} (objets + runes) joué${locked.length > 1 ? "s" : ""} au moins 10 fois ce patch, tiré${locked.length > 1 ? "s" : ""} au hasard à l’obtention de la carte, à certains rangs ou avec un plan.`
                   : "Tous les stuffs joués au moins 10 fois ce patch sont débloqués."}
                 {top.source === "ddragon" && " Stuffs types pour l'instant : le site de stats ne répond pas."}
               </p>
@@ -1322,7 +1296,7 @@ function ChampSheet({ state, card, mine, plans, send, busy, onClose }: { state: 
               {mine && !plans && locked.length > 0 && <p className="muted small-note">Monte en Elo pour gagner des plans de stuff.</p>}
             </>
           )}
-          {!top && <p className="muted">Chargement des stuffs les plus joués…</p>}
+          {!preview && !top && <p className="muted">Chargement des stuffs les plus joués…</p>}
         </div>
       </div>
     </div>,
@@ -1344,7 +1318,7 @@ function ModeChoice({ state, send, busy }: Ctx) {
             <HexSelect label="Thème" value={theme} onChange={setTheme}
               options={[{ value: "", label: "Au hasard" }, ...state.themes.map((t) => ({ value: t.key, label: t.label }))]} />
           )}
-          <button className="btn small" disabled={busy || (m.key === "draft" && !!state.draft)}
+          <button className="btn small" disabled={busy || !!state.mode || !!state.activity || (m.key === "draft" && !!state.draft) || (m.key === "theme" && !!state.theme)}
             onClick={() => send("useMode", { mode: m.key, theme: m.key === "theme" ? theme : undefined })}>Lancer</button>
         </div>
       ))}
@@ -1352,11 +1326,8 @@ function ModeChoice({ state, send, busy }: Ctx) {
   );
 }
 
-/** "Monde": every player's journey from the villa to the summit, on one 3D relief map. */
-function WorldTab({ state, me, send }: Ctx) {
+function WorldTab({ state, me, send, busy, go }: Ctx & { go: (tab: Tab) => void }) {
   const [theme] = useTheme();
-  const [gl, setGl] = useState(true);
-  useEffect(() => setGl(webglOk()), []);
   const players = useMemo(() => state.players.map((p) => {
     const col = p.collection;
     const best = [...(col?.cards ?? [])].sort((a, b) => (b.xp ?? 0) - (a.xp ?? 0))[0];
@@ -1370,39 +1341,75 @@ function WorldTab({ state, me, send }: Ctx) {
       bestChamp: best && (best.xp ?? 0) > 0 ? { id: best.champ, name: champLabel(state, best.champ), level: best.level.level } : undefined,
       me: p.puuid === me,
       region: col?.region,
+      hunt: col?.hunt,
       seen: col?.spots,
     };
   }), [state, me]);
-  const regions = useMemo(
-    () => Object.fromEntries(Object.entries(state.regions).map(([id, r]) => [id, { ...r, champs: r.champs.map((c) => champLabel(state, c)) }])),
-    [state],
-  );
+  return <Atlas state={state} me={me} busy={busy} go={go} send={send} players={players} night={theme !== "bright"} />;
+}
+
+function CardPreview({ state, compare, onCompare }: {
+  state: PublicState; compare: boolean; onCompare: (active: boolean) => void;
+}) {
+  const [selected, select] = useState<CardT>();
+  const [model, setModel] = useState(examples[0]);
+  const [level, setLevel] = useState(5);
+  const [group, setGroup] = useState(0);
+  useEffect(()=>{
+    const rank = new URLSearchParams(location.search).get("rang");
+    const index=CARD_RANKS.findIndex(r=>r.id===rank);
+    if(index>=0) setGroup(Math.floor(index/3));
+  },[]);
+  const showGroup = (i:number) => {
+    setGroup(i);
+    const url=new URL(location.href);
+    url.searchParams.set("rang",CARD_RANKS[i*3].id);
+    window.history.replaceState(window.history.state,"",url);
+  };
+  const cards = compare
+    ? CARD_RANKS.slice(group*3,group*3+3).map(rank => previewAtLevel(model, rank.tier, level))
+    : examples;
   return (
-    <div className="layout">
-      <section className="blk wide">
-        {gl ? (
-          <VillaMap
-            players={players}
-            dex={state.teamDex.length}
-            milestones={state.teamMilestones}
-            night={theme === "dark"}
-            eggs={me ? state.players.find((p) => p.puuid === me)?.collection?.eggs ?? [] : undefined}
-            eggRewards={state.eggRewards}
-            onEgg={(id) => send("findEgg", { egg: id })}
-            spots={state.mapSpots}
-            regions={regions}
-          />
-        ) : (
-          <div className="err">Ton appareil ne peut pas afficher la carte en 3D.</div>
-        )}
-        <p className="muted" style={{ marginTop: 10 }}>
-          Chacun part de la villa à {state.elo.base} Elo et monte jusqu'au sommet du Mont Targon ({state.elo.summit} Elo, environ 40 games) ; les pions avancent avec votre Elo et les rangs (Bronze, Argent, Or…) sont marqués sur la route.
-          La région où se trouve ton pion double tes chances de capturer ses champions (clique sur son nom pour la liste). Sur la route, tu croises des
-          champions (leur stuff le plus joué t'est imposé à la game suivante) et des lieux qui fixent le mode de la game suivante pour toute la villa. Les phares s'allument quand la collection de la villa
-          atteint {state.teamMilestones.map((m) => m.n).join(", ")} champions. Des secrets sont cachés sur la carte : clique dessus pour gagner de l'Elo. Fais glisser pour tourner, pince ou molette pour zoomer, deux doigts pour te déplacer.
-        </p>
-      </section>
-    </div>
+    <section className="card-preview">
+      <div className="preview-heading">
+        <h2>Aperçu des cartes</h2>
+        <span>Données fictives</span>
+        <div className="preview-switch" role="group" aria-label="Mode d’aperçu">
+          <button aria-pressed={!compare} onClick={() => onCompare(false)}>Galerie</button>
+          <button aria-pressed={compare} onClick={() => onCompare(true)}>Comparer les cadres</button>
+        </div>
+      </div>
+      {compare ? (
+        <div className="card-lab">
+          <div className="lab-champion" role="group" aria-label="Champion à comparer">
+            {examples.map(c => (
+              <button key={c.champ} onClick={() => setModel(c)} title={champLabel(state,c.champ)}
+                aria-pressed={model === c} aria-label={champLabel(state,c.champ)}>
+                <img src={icon(state.ddVersion,c.champ)} width="32" height="32" alt="" />
+              </button>
+            ))}
+          </div>
+          <div className="lab-level" role="group" aria-label="Niveau de maîtrise">
+            <span>Maîtrise</span>
+            {state.rules.champLevels.map((xp, i) => (
+              <button key={xp} onClick={() => setLevel(i+1)} aria-pressed={level === i+1}
+                aria-label={`Maîtrise ${i+1}`} title={`Dès ${xp} points`}>{i+1}</button>
+            ))}
+          </div>
+          <span className="lab-score" aria-live="polite">{state.rules.champLevels[level-1].toLocaleString("fr-FR")} pts</span>
+          <div className="rank-groups" role="group" aria-label="Rangs à comparer">
+            {[0,1,2].map(i=><button key={i} className={`tier-${i*3+3}`} onClick={()=>showGroup(i)} aria-pressed={i===group}>
+              {CARD_RANKS[i*3].name} <span>→</span> {CARD_RANKS[i*3+2].name}
+            </button>)}
+          </div>
+        </div>
+      ) : <p className="muted">De Bronze à Challenger en {MAX_MARKS} marques et {CHALLENGER_WINS} victoires. Ouvre une carte pour simuler sa progression.</p>}
+      <div className={`card-grid${compare ? " compare-grid" : ""}`}>
+        {cards.map(card => <CardTile key={card.champ+card.tier} state={state} card={card} onOpen={() => select(card)} />)}
+      </div>
+      {compare && <p className="lab-legend">Ouvre une carte pour simuler sa progression. La maîtrise reste fixe pendant l’essai.</p>}
+      {selected && <ChampSheet preview state={state} card={selected} onClose={() => select(undefined)} />}
+    </section>
   );
 }
 
@@ -1412,6 +1419,23 @@ function CollectionTab(ctx: Ctx) {
   const col = mine?.collection;
   const [sheet, setSheet] = useState<{ puuid: string; champ: string }>();
   const [gift, setGift] = useState({ champ: "", target: "" });
+  const [compare, setCompare] = useState(false);
+  const [showPreview, setShowPreview] = useState(false);
+  useEffect(() => {
+    const linked = new URLSearchParams(location.search).get("cadres") === "1";
+    setCompare(linked);
+    setShowPreview(linked);
+  }, []);
+  const preview = <CardPreview state={state} compare={compare} onCompare={active => {
+    setCompare(active);
+    const url = new URL(location.href);
+    if (active) url.searchParams.set("cadres", "1");
+    else {
+      url.searchParams.delete("cadres");
+      url.searchParams.delete("rang");
+    }
+    window.history.replaceState(window.history.state, "", url);
+  }} />;
   const R = state.rules;
   const pct = (x: number) => `${Math.round(x * 100)} %`;
   const isPool = !!mine?.pool.length;
@@ -1419,16 +1443,18 @@ function CollectionTab(ctx: Ctx) {
 
   if (!state.collectionOn) {
     return (
-      <div className="layout">
-        <Holo className="gold">
+      <div className="layout coll-layout">
+        {preview}
+        <Holo className="gold wide">
           <h3>Collection de champions</h3>
           <p className="muted">
             Chacun reçoit un champion au hasard. Tu ne progresses (Elo, captures) qu'en jouant un champion de ta collection,
             ou celui qu'on t'impose. Chaque kill a {pct(R.capture.kill)} de chances de capturer le champion tué ({pct(R.capture.assist)} sur une assist),
-            avec une capture garantie après {R.capture.pity} kills sans rien. Au plus {R.capture.perGame} captures par game
+            avec une capture garantie à la {R.capture.pity}e participation (kill ou assist) sans capture. Au plus {R.capture.perGame} captures par game
             {state.players.some((p) => p.pool.length) && <> ({state.players.filter((p) => p.pool.length).map((p) => p.gameName).join(" et ")} : chances ×{String(R.capture.poolOdds).replace(".", ",")} et {R.capture.poolPerGame} capture max)</>}.
           </p>
-          <button className="btn gold" disabled={busy} onClick={() => send("startCollection")}>Lancer la collection (tirer les champions de départ)</button>
+          {!state.players.length && <p>Ajoute des joueurs dans les réglages pour commencer.</p>}
+          <button className="btn gold" disabled={busy || !state.players.length} onClick={() => send("startCollection")}>Lancer la collection (tirer les champions de départ)</button>
         </Holo>
       </div>
     );
@@ -1445,6 +1471,12 @@ function CollectionTab(ctx: Ctx) {
         </Holo>
       )}
 
+      {!mine || !col?.cards.length ? preview : (
+        <details className="wide preview-toggle" open={showPreview} onToggle={e => setShowPreview(e.currentTarget.open)}>
+          <summary>Voir des exemples de cartes</summary>
+          {showPreview && preview}
+        </details>
+      )}
       {!mine ? <div className="err wide">Choisis qui tu es (menu « Qui es-tu ? ») pour voir ta collection.</div> : (
         <section className="blk">
           <Title icon="climb">Mon Elo</Title>
@@ -1474,19 +1506,17 @@ function CollectionTab(ctx: Ctx) {
               Tous les {state.elo.buildEvery} Elo, un plan de stuff (débloque un stuff sur le champion de ton choix) ; tous les {state.elo.imposeEvery} Elo, un jeton d'imposition ;
               tous les {R.modeEvery} MVP, un choix du mode. Le détail des gains d'Elo est dans l'onglet Rang.
             </p>
-            {!isPool && (
-              <p className="muted" style={{ marginBottom: 0 }}>Prochaine capture garantie dans {Math.max(1, R.capture.pity - (col?.pity ?? 0))} kill(s).</p>
-            )}
+            <p className="muted">Capture garantie dans au plus {Math.max(1, R.capture.pity - (col?.pity ?? 0))} participations (kills et assists).</p>
             <p className="muted" style={{ marginBottom: 0 }}>
-              Bonus de capture : ×{R.regionBonus} sur les champions de la région où tu es sur la carte
-              {col?.region && state.regions[col.region] ? <> (en ce moment <b>{state.regions[col.region].name}</b>)</> : null}, et sur tes séries de kills sans mourir
+              Chances de capture ×{R.regionBonus} pour les champions de ta zone
+              {col && <> (<b>{state.regions[col.hunt ?? col.region].name}</b>)</>}. Bonus sur tes séries de kills sans mourir
               {" "}({R.streaks.map((x) => `${x.at} kills ×${String(x.mult).replace(".", ",")}`).join(", ")}).
               {isPool ? ` Avec un pool fixe : chances ×${String(R.capture.poolOdds).replace(".", ",")} et ${R.capture.poolPerGame} capture max par game.` : ` Au plus ${R.capture.perGame} captures par game.`}
               {` Capture sauvage : ${Math.round(R.capture.wild * 100)} % de chances qu'un champion au hasard réponde à la place de celui tué.`}
               {" Si tu captures un champion que tu as déjà, c'est un champion au hasard que tu n'as pas qui le remplace."}
             </p>
             {(() => {
-              const next = state.mapSpots.find((sp) => !col?.spots.includes(sp.id) && sp.elo > (col?.elo ?? state.elo.base));
+              const next = state.mapSpots.find((sp) => !col?.spots.includes(sp.id) && sp.elo > (col?.elo ?? state.elo.base) && !(sp.kind === "mode" && state.mapModes.includes(sp.id)));
               return next ? (
                 <p className="muted" style={{ marginBottom: 0 }}>
                   Prochain lieu sur la carte : <b>{next.name}</b> à {next.elo} Elo. {next.text}
@@ -1497,7 +1527,7 @@ function CollectionTab(ctx: Ctx) {
         </section>
       )}
 
-      {state.mvpOrder?.by === me && (
+      {me && state.mvpOrder?.by === me && (
         <section className="blk">
           <Title icon="rank">Ordre du MVP</Title>
           <Holo className="gold">
@@ -1548,7 +1578,7 @@ function CollectionTab(ctx: Ctx) {
         <section className="blk">
           <Title icon="bolt">Objectifs par rôle</Title>
           <Holo>
-            <p className="muted" style={{ marginTop: 0 }}>Avec {mine.pool.join(" et ")}, tu progresses en atteignant ces objectifs selon le rôle joué : +{Math.round(R.xp.goal / state.elo.xpPerElo)} Elo chacun.</p>
+            <p className="muted" style={{ marginTop: 0 }}>Avec {mine.pool.join(" et ")}, tu progresses en atteignant ces objectifs selon le rôle joué : +{Math.round(R.xp.goal / state.elo.xpPerElo)} Elo chacun. Un stuff de carte réussi remplace ces gains par +{R.xp.build / state.elo.xpPerElo} Elo.</p>
             <div className="goal-table">
               <span /><b>Dégâts/min</b><b>CS/min</b><b>Morts max</b><b>Vision/min</b>
               {Object.entries(R.roleGoals).map(([r, g]) => (
@@ -1558,6 +1588,7 @@ function CollectionTab(ctx: Ctx) {
             {!!col?.gifts.length && (
               <div className="stack" style={{ marginTop: 12 }}>
                 <b>Cartes à offrir</b>
+                <span className="muted">Si ton coéquipier possède déjà la carte, il reçoit un plan de stuff.</span>
                 <div className="row wrap">
                   {col.gifts.map((g, i) => (
                     <button key={g + i} className={`chip-btn ${gift.champ === g ? "on" : ""}`} onClick={() => setGift({ ...gift, champ: g })}>
@@ -1579,6 +1610,7 @@ function CollectionTab(ctx: Ctx) {
       {mine && (
         <section className="blk wide">
           <Title icon="scroll">Ma collection ({col?.cards.length ?? 0})</Title>
+          {!!col?.cards.length && <p className="muted">Gagne de 1 à 3 marques par partie avec le champion joué. Ouvre sa fiche pour suivre les 9 rangs jusqu’à Challenger.</p>}
           {!col?.cards.length ? (
             <Holo><button className="btn gold" disabled={busy} onClick={() => send("drawStarter")}>{isPool ? "Créer mes cartes" : "Tirer mon champion de départ"}</button></Holo>
           ) : (
@@ -1641,7 +1673,18 @@ function CollectionTab(ctx: Ctx) {
 /* Games                                                             */
 /* ---------------------------------------------------------------- */
 
-function Games({ state }: Ctx) {
+function Games({ state, me }: Ctx) {
+  const [replay,setReplay] = useState<Match | "preview" | undefined>(()=>
+    new URLSearchParams(location.search).get("vue")==="bilan" ? "preview" : undefined);
+  const closeReport = () => {
+    setReplay(undefined);
+    const url=new URL(location.href);
+    if(url.searchParams.get("vue")==="bilan") {
+      url.searchParams.delete("vue");
+      url.searchParams.delete("issue");
+      history.replaceState(history.state,"",url);
+    }
+  };
   const [open, setOpen] = useState<string>();
   // Numbered oldest first (game 1 = first of the weekend), shown newest first.
   const games = useMemo(() => [...state.matches].sort((a, b) => a.start - b.start), [state.matches]);
@@ -1663,6 +1706,11 @@ function Games({ state }: Ctx) {
   return (
     <>
       <Title icon="games">Historique des games</Title>
+      <div className="report-actions">
+        {games.length>0 && <button className="btn" onClick={()=>setReplay(games[games.length-1])}>Revoir le dernier bilan</button>}
+        <button className="btn ghost" onClick={()=>setReplay("preview")}><Icon name="games" size={17}/> Aperçu du bilan</button>
+      </div>
+      {replay && <MatchReport match={replay} state={state} me={me} onClose={closeReport} note={text=><NoteLine note={text}/>}/>}
       {games.length === 0 && <Holo><span className="muted">Aucune game depuis le début du week-end.</span></Holo>}
       {games.length > 0 && (
         <div className="gh-summary">
@@ -1680,7 +1728,7 @@ function Games({ state }: Ctx) {
           </ol>
         </section>
       ))}
-      {sel >= 0 && <GameSheet state={state} m={games[sel]} n={sel + 1} onClose={() => setOpen(undefined)} />}
+      {sel >= 0 && !replay && <GameSheet onReplay={()=>setReplay(games[sel])} state={state} m={games[sel]} n={sel + 1} onClose={() => setOpen(undefined)} />}
     </>
   );
 }
@@ -1736,7 +1784,7 @@ function GameRow({ state, m, n, onOpen }: { state: PublicState; m: Match; n: num
 
 const CAPTURE_LABEL = { new: "Nouvelle carte", upgrade: "Carte améliorée", gift: "Carte à offrir" };
 
-function GameSheet({ state, m, n, onClose }: { state: PublicState; m: Match; n: number; onClose: () => void }) {
+function GameSheet({ state, m, n, onClose, onReplay }: { state: PublicState; m: Match; n: number; onClose: () => void; onReplay: () => void }) {
   const names = useItemNames(state.ddVersion);
   const runes = useRunes(state.ddVersion);
   useEffect(() => {
@@ -1746,7 +1794,7 @@ function GameSheet({ state, m, n, onClose }: { state: PublicState; m: Match; n: 
   }, [onClose]);
   const res = gameResult(m);
   const star = m.tracked.find((t) => t.puuid === m.mvp) ?? m.tracked[0];
-  const hasDetail = m.tracked.some((t) => t.items);
+  const hasDetail = m.tracked.some((t) => t.items || t.rewards);
   // Both teams, villa players and the others together.
   const teams = m.others
     ? [100, 200].map((team) => {
@@ -1779,6 +1827,7 @@ function GameSheet({ state, m, n, onClose }: { state: PublicState; m: Match; n: 
           )}
         </div>
         <div className="champ-body">
+          <button className="btn small" onClick={onReplay}>Rejouer le bilan</button>
           <h4>La villa</h4>
           {m.tracked.map((t) => (
             <article key={t.puuid} className={`gd-player ${t.win ? "w" : "l"}`}>
@@ -1814,16 +1863,22 @@ function GameSheet({ state, m, n, onClose }: { state: PublicState; m: Match; n: 
                   {t.items.length === 0 && <span className="muted">Aucun objet</span>}
                 </div>
               )}
-              {(t.xp || t.captures?.length || t.spots?.length) ? (
+              {(t.xp || t.cardRank || t.captures?.length || t.spots?.length) ? (
                 <div className="gd-gains">
                   {t.xp ? <span className="gh-tag xp">+{Math.round(t.xp / state.elo.xpPerElo)} Elo</span> : null}
+                  {t.cardRank && <RankChange gain={t.cardRank}/>}
                   {t.captures?.map((c, i) => (
                     <span key={i} className={`gd-cap ${c.result}`}>
                       <img src={icon(state.ddVersion, c.champ)} alt="" width={22} height={22} />
                       {champLabel(state, c.champ)} <small>{CAPTURE_LABEL[c.result]}</small>
                     </span>
                   ))}
-                  {t.spots?.map((s) => <span key={s} className="gh-tag spot">Atteint : {spotName(s)}</span>)}
+                  {t.spots?.map((s) => <span key={s} className="gh-tag spot">Atteint · {spotName(s)}</span>)}
+                  {t.rewards?.length ? <details className="reward-detail">
+                    <summary>Détail des gains</summary>
+                    {t.cardRank && <div><span>Marques de carte · partie{t.win && " + victoire"}{t.cardRank.bonus === "build" ? " + stuff" : t.cardRank.bonus === "impact" ? " + kills et assists" : ""}</span><b>+{t.cardRank.gained} / {t.cardRank.total} au total</b></div>}
+                    {t.rewards.map((r, i) => <div key={i}><span>{r.label}</span><b>+{r.xp / state.elo.xpPerElo} Elo</b></div>)}
+                  </details> : null}
                 </div>
               ) : null}
             </article>
@@ -1885,10 +1940,8 @@ function Admin({ state, send, busy, setMsg }: Ctx) {
 
   return (
     <>
-      <Title icon="settings">Réglages</Title>
+      <ThemePicker />
       <div className="stack admin-grid">
-        <ThemePicker />
-        <OverlaySetup />
         {!c.persistent && (
           <div className="err">
             Pas de base de données branchée : les données ne sont pas sauvegardées durablement. Sur Vercel, crée une base « Neon » gratuite dans Storage et connecte-la (voir le README).
@@ -1954,7 +2007,7 @@ function Admin({ state, send, busy, setMsg }: Ctx) {
                 <div className="special">
                   <label className="muted" htmlFor={`pool-${p.puuid}`}>Champions imposés (séparés par des virgules, vide = tous)</label>
                   <input id={`pool-${p.puuid}`} className="field" placeholder="Veigar, Urgot" value={poolText} onChange={(e) => setPoolText(e.target.value)} />
-                  <p className="muted" style={{ margin: 0, fontSize: 13 }}>Roulette : un de ces champions et un poste au hasard. Contrats : défis sur ces champions. Thèmes : dispense tant qu&apos;un de ces champions est joué.</p>
+                  <p className="muted" style={{ margin: 0, fontSize: 13 }}>En mode collection, seuls les champions de ce pool ou les choix imposés rapportent de l’Elo. La roulette tire un de ces champions et un poste. Les contrats sont adaptés au pool.</p>
                   <div className="row wrap">
                     <button className={`chip-btn ${p.birthday ? "on" : ""}`} disabled={busy} onClick={() => send("setSpecial", { puuid: p.puuid, birthday: !p.birthday })} aria-pressed={p.birthday}><Icon name="cake" size={14} /> Anniversaire</button>
                     <button className="btn gold" disabled={busy} onClick={async () => { if (await send("setSpecial", { puuid: p.puuid, pool: poolText.split(",").map((x) => x.trim()) })) { setSpecial(undefined); setMsg({ ok: true, text: `Réglages de ${p.gameName} enregistrés` }); } }}>Enregistrer</button>
@@ -2003,6 +2056,7 @@ function Admin({ state, send, busy, setMsg }: Ctx) {
               onCommit={async (t) => { if (await send("setConfig", { startTime: t })) setMsg({ ok: true, text: "Date de début enregistrée" }); }} />
           </div>
         </Holo>
+        <OverlaySetup />
 
       </div>
 

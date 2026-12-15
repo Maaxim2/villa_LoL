@@ -1,0 +1,73 @@
+/* Portraits grow with zoom around the same stop in either projection. */
+.expedition .encounter-hit {
+  position:absolute; pointer-events:auto; z-index:5; border:none; padding:0; background:none;
+  transform:translate(-50%,-100%); cursor:pointer; touch-action:manipulation;
+}
+.encounter-marker { display:grid; justify-items:center; position:relative; padding-bottom:14px; }
+.encounter-seal {
+  --rim:var(--cyan); color:var(--rim); flex:none; position:relative; display:grid; place-items:center;
+  width:var(--seal,62px); aspect-ratio:1; filter:drop-shadow(0 3px 4px #010811bd);
+}
+.encounter-seal[data-done=true] { --rim:var(--gold); }
+.encounter-seal .encounter-rim { position:absolute; width:100%; height:100%; inset:0; }
+.encounter-art { width:60%; aspect-ratio:1; position:relative; display:grid; place-items:center; border-radius:50%; overflow:hidden; background:var(--deep); }
+.encounter-art img { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:50% 15%; }
+.encounter-seal i { position:absolute; display:grid; place-items:center; bottom:0; width:31%; aspect-ratio:1; border-radius:50%; border:1px solid; background:var(--sunken); }
+.encounter-seal i svg { width:75%; height:75%; }
+.encounter-label {
+  position:absolute; bottom:2px; left:50%; transform:translate(-50%,50%); background:var(--sunken);
+  border:1px solid var(--frame); color:var(--text); padding:3px 9px; white-space:nowrap; border-radius:3px;
+  font:700 13px/1.2 var(--f-ui); box-shadow:0 3px 9px #0007;
+}
+.encounter-label small { display:block; font-size:11px; color:var(--cyan); }
+.encounter-light {
+  position:absolute; bottom:0; width:80%; height:50%; background:linear-gradient(transparent,var(--cyan));
+  clip-path:polygon(0 0,100% 0,51% 100%,49% 100%); opacity:.65;
+}
+.layer-region .encounter-label { display:none; }
+.layer-region .lift .encounter-marker { padding-bottom:60px; }
+.layer-region .lift .encounter-light { width:3px; height:62px; opacity:.7; }
+.layer-region .lift .encounter-label { bottom:52px; }
+.vmap-stage .encounter-hit .encounter-seal { width:var(--portrait,48px); }
+.vmap-stage.close-up .encounter { z-index:5; }
+.vmap-stage.close-up .layer-region .encounter-label { display:block; }
+.chart-plane .encounter-marker { --seal:clamp(44px,calc(62px * var(--atlas-scale,1)),190px); }
+.encounter-locate { margin-top:12px; }
+:is(.vmap-stage.close-up,.chart-plane[data-zoomed=true]) .encounter-label {
+  font-size:15px; padding:4px 11px; max-width:none;
+}
+:is(.vmap-stage.close-up,.chart-plane[data-zoomed=true]) .encounter-label small { display:block; font-size:12px; }
+:is(.vmap-stage.close-up,.chart-plane[data-zoomed=true]) .encounter-marker { padding-bottom:21px; }
+.atlas-modal .encounter-detail .encounter-seal { width:clamp(76px,20vw,116px); }
+.chart-plane .encounter-hit { z-index:6; }
+.layer-region .encounter-seal { --seal:48px; }
+.layer-region .encounter-hit:is(:hover,:focus-visible) .encounter-label { display:block; }
+.below .encounter-hit { transform:translate(-50%,0); }
+.atlas-entry .encounter-seal { --seal:42px; }
+.encounter-detail {
+  display:flex; align-items:center; gap:16px; padding:18px 16px; margin:4px 0 14px; --seal:84px;
+  border:1px solid var(--frame); border-radius:6px; background:linear-gradient(105deg,rgb(var(--ink-rgb) / .86),var(--sunken) 92%), var(--city-art) center / cover;
+}
+.encounter-detail small { color:var(--cyan); text-transform:uppercase; font:600 11px var(--f-ui); letter-spacing:.12em; }
+.encounter-detail strong { display:block; color:var(--gold-hi); font:800 24px/1.2 var(--f-title); }
+.atlas-modal .encounter-detail p { margin:6px 0 0; color:var(--text); font-size:14px; }
+@media(prefers-reduced-motion:no-preference) {
+  .encounter-rim { animation:attune .74s cubic-bezier(.16,.76,.22,1.35) both; }
+  .encounter-dial { animation:calibrate 32s linear infinite; }
+  .encounter-light { animation:encounter-ray 2.8s ease-in-out infinite alternate; }
+  .encounter-hit:is(:hover,:focus-visible) .encounter-rim { filter:drop-shadow(0 0 4px var(--rim)); }
+  @keyframes attune { from { opacity:0; transform:rotate(-60deg) scale(1.7); } }
+  @keyframes encounter-ray { to { opacity:.22; transform:scaleX(.55); } }
+}
+@media(max-width:620px) {
+  .encounter-marker { padding-bottom:6px; --seal:43px; }
+  .vmap .layer-event .vmap-mark.event:not(.encounter) .tag { transform:translate(-50%,7px); }
+  .chart-plane .encounter-marker { --seal:calc(44px * var(--atlas-scale,1)); }
+  :is(.vmap-stage.close-up,.chart-plane[data-zoomed=true]) .encounter-label { font-size:13px; padding-inline:5px; }
+  .encounter-label { max-width:84px; overflow:hidden; text-overflow:ellipsis; }
+  .layer-region .encounter-seal { --seal:34px; }
+  .encounter-label { padding:2px 4px; bottom:0; font-size:11px; }
+  .encounter-label small { display:none; }
+  .encounter-detail { --seal:57px; padding:12px; gap:9px; }
+}
+[data-theme=zaun] .expedition .map-switch button[aria-pressed=true] { background:#29502a; box-shadow:inset 0 0 0 1px #bcfa6391; }

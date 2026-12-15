@@ -1,6 +1,6 @@
 /**
  * Villa Elo: the single progression number of the weekend. It comes from everything that makes you
- * progress (games, wins, kills, captures, builds respected, challenges, secrets...) and never drops,
+ * progress (games, wins, kills or assists, captures, builds respected, challenges, secrets...) and never drops,
  * so nobody is punished for a bad game. It drives the ranking and where your pin stands on the map.
  *
  * The XP earned is kept on the server; Elo = ELO_BASE + XP / XP_PER_ELO.
@@ -8,7 +8,7 @@
 
 export const ELO_BASE = 800;
 export const XP_PER_ELO = 5;
-/** Top of the road (sanctuary on Mount Targon): about 40 games. */
+/** Top of the road, independent of the number of games played. */
 export const ELO_SUMMIT = 2800;
 
 export const eloOf = (xp = 0) => ELO_BASE + Math.floor(Math.max(0, xp) / XP_PER_ELO);

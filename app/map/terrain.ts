@@ -1,23 +1,15 @@
-/**
- * Villa map: a procedural, hand-tuned landscape (coast, hills, forests, a river, mountains)
- * with the road the players climb as they level up. Pure data: no DOM here.
- * Everything is seeded, so every phone draws exactly the same world.
- */
+/** Heights in atlas pixels. Positive heights are dry, depth drives reef colour. */
+import { anchors, lands, WORLD } from "./trail";
 
-export const WORLD = { w: 1600, h: 1000 };
-/** Height grid (one cell = CELL world px). Upsampled with a bicubic filter in the shader. */
-export const CELL = 2;
-export const GRID = { w: WORLD.w / CELL, h: WORLD.h / CELL };
-/** Height 1.0 = this many world px of elevation (relief exaggeration for the shading). */
-export const RELIEF = 420;
+export const CELL = 4;
+// Extra water and the far side of the northern peak are visible when orbiting.
+export const PAD = 144;
+export const SPAN = { w: WORLD.w + PAD*2, h: WORLD.h + PAD*2 };
+export const GRID = { w: SPAN.w / CELL + 1, h: SPAN.h / CELL + 1 };
+export const BEACONS = [[365, 117], [780, 891], [1310, 758]];
+export type Terrain = { height: Float32Array; zone: Uint8Array };
 
-export type Pt = [number, number];
-
-/* ------------------------------------------------------------------ */
-/* Seeded simplex noise                                                */
-/* ------------------------------------------------------------------ */
-
-function mulberry32(a: number) {
+export function mulberry32(a: number) {
   return () => {
     a |= 0;
     a = (a + 0x6d2b79f5) | 0;
@@ -79,324 +71,125 @@ function makeNoise(seed: number) {
   };
 }
 
-const noise = makeNoise(5);
-const noise2 = makeNoise(17);
+export const noise = makeNoise(5);
 
-function fbm(x: number, y: number, oct = 6, n = noise) {
-  let a = 0.5, f = 1, s = 0;
-  for (let i = 0; i < oct; i++) {
-    s += a * n(x * f, y * f);
-    f *= 2.02;
-    a *= 0.5;
-  }
-  return s;
-}
-
-function ridged(x: number, y: number, oct = 6) {
-  let a = 0.5, f = 1, s = 0, w = 1;
-  for (let i = 0; i < oct; i++) {
-    let r = 1 - Math.abs(noise2(x * f, y * f));
-    r *= r;
-    r *= w;
-    w = Math.min(1, Math.max(0, r * 1.6));
-    s += a * r;
-    f *= 2.07;
-    a *= 0.5;
-  }
-  return s; // about 0..1
-}
-
-const clamp = (x: number, a = 0, b = 1) => Math.min(b, Math.max(a, x));
-const smooth = (a: number, b: number, x: number) => {
-  const t = clamp((x - a) / (b - a));
-  return t * t * (3 - 2 * t);
-};
-
-/* ------------------------------------------------------------------ */
-/* Paths                                                               */
-/* ------------------------------------------------------------------ */
-
-/** Catmull-Rom through the control points, resampled every `step` px, with cumulative length. */
-function spline(ctrl: Pt[], step = 3) {
-  const raw: Pt[] = [];
-  for (let i = 0; i < ctrl.length - 1; i++) {
-    const p0 = ctrl[Math.max(0, i - 1)], p1 = ctrl[i], p2 = ctrl[i + 1], p3 = ctrl[Math.min(ctrl.length - 1, i + 2)];
-    for (let k = 0; k < 40; k++) {
-      const t = k / 40, t2 = t * t, t3 = t2 * t;
-      const f = (a: number, b: number, c: number, d: number) => 0.5 * (2 * b + (-a + c) * t + (2 * a - 5 * b + 4 * c - d) * t2 + (-a + 3 * b - 3 * c + d) * t3);
-      raw.push([f(p0[0], p1[0], p2[0], p3[0]), f(p0[1], p1[1], p2[1], p3[1])]);
-    }
-  }
-  raw.push(ctrl[ctrl.length - 1]);
-  // resample at equal distances
-  const pts: Pt[] = [raw[0]];
-  const len: number[] = [0];
-  let acc = 0, carry = 0;
-  for (let i = 1; i < raw.length; i++) {
-    const [ax, ay] = raw[i - 1], [bx, by] = raw[i];
-    const d = Math.hypot(bx - ax, by - ay);
-    let u = step - carry;
-    while (u <= d) {
-      const r = u / d;
-      pts.push([ax + (bx - ax) * r, ay + (by - ay) * r]);
-      acc += step;
-      len.push(acc);
-      u += step;
-    }
-    carry = d - (u - step);
-  }
-  return { pts, len, total: acc };
-}
-
-/** The road, from the villa (level 1) to the summit (max level). */
-export const ROUTE_CTRL: Pt[] = [
-  [205, 792], [300, 770], [380, 712], [440, 648], [540, 626], [650, 668], [760, 668], [850, 610],
-  [880, 528], [830, 452], [868, 380], [960, 344], [1070, 330], [1160, 384], [1250, 392], [1312, 318],
-  [1318, 236], [1380, 178], [1432, 150],
+type Shelf = [x: number, y: number, radiusX: number, radiusY: number, elevation: number];
+// Each capital sits on a level terrace. The smaller shelves trace the bays,
+// peninsulas and outlying rocks in the illustration, in the same order as lands.
+const shores: [number, number, number, ...Shelf[]][] = [
+  [178,86,33, [118,761,104,144,52], [154,656,96,59,64], [318,700,110,66,42],
+    [185,871,76,45,29], [313,921,114,42,18], [487,956,44,28,21], [450,933,24,22,18],
+    [565,782,56,33,36], [634,845,61,44,31], [62,539,39,23,29], [165,573,31,20,22]],
+  [146,91,57, [243,404,138,76,38], [391,302,81,91,73], [491,388,90,54,46], [505,332,26,34,32],
+    [282,483,80,40,30], [510,460,55,26,21], [83,284,64,33,29],
+    [155,187,64,21,32], [365,105,107,34,26], [281,42,65,21,39]],
+  [199,117,65, [503,578,114,53,37], [652,652,101,63,39], [741,694,125,66,56],
+    [942,618,72,74,40], [924,438,60,50,45], [915,765,92,55,29],
+    [1084,714,43,23,24], [796,897,67,26,31], [1035,943,52,29,25]],
+  [239,119,53, [603,175,102,42,33], [686,232,112,48,35], [724,291,82,42,29],
+    [891,283,150,62,43], [910,144,125,77,47], [670,93,64,28,34], [1045,270,24,24,39]],
+  [184,116,50, [1122,538,85,76,27], [1408,533,83,98,36], [1294,608,107,54,47],
+    [1433,399,48,29,30], [1237,706,37,22,28], [1301,762,54,31,34], [1184,852,69,32,39]],
+  [191,117,74, [1138,229,67,51,43], [1209,270,77,39,42], [1434,218,87,56,45],
+    [1482,323,44,30,26], [1171,82,54,27,42], [1315,54,104,121,59]],
 ];
-export const route = spline(ROUTE_CTRL, 2);
 
-/** The river, from a mountain spring to the sea. */
-const RIVER_CTRL: Pt[] = [
-  [1188, 64], [1120, 140], [1066, 222], [1012, 300], [990, 386], [1006, 470], [1060, 560], [1030, 660],
-  [952, 742], [822, 806], [690, 870], [606, 950], [570, 1040],
+// The last field is the crater radius, if any.
+export const peaks = [
+  [106,693,60,92], [337,677,49,60], [369,260,68,124], [432,315,40,73],
+  [643,578,52,37], [915,438,32,70], [564,172,55,92], [650,245,65,81],
+  [707,158,66,118,10], [927,164,92,158,15], [1006,182,53,75],
+  [1173,88,36,55], [1212,209,71,84], [1406,169,83,115], [1463,215,58,75],
+  [1277,138,88,102], [1357,92,55,72], [1315,22,82,151],
 ];
-export const river = spline(RIVER_CTRL, 2);
-const riverWidth = (t: number) => 1.6 + 5.5 * t;
 
-/** Point on the road at fraction t (0..1), with the road direction. */
-export function routeAt(t: number) {
-  const target = clamp(t) * route.total;
-  let lo = 0, hi = route.len.length - 1;
-  while (lo < hi) {
-    const mid = (lo + hi) >> 1;
-    if (route.len[mid] < target) lo = mid + 1;
-    else hi = mid;
+/** The local waterfront curves east from Bilgewater's centre. */
+export const harbourFront = (x:number) => 87-Math.max(0,x-66)*.6;
+
+export function buildTerrain(): Terrain {
+  const size = GRID.w * GRID.h;
+  const height = new Float32Array(size).fill(-72);
+  const zone = new Uint8Array(size);
+  const coast = new Float32Array(size);
+  // One noise field shared between adjoining shelves keeps seams continuous.
+  for (let i = 0; i < size; i++) {
+    const x = (i % GRID.w) * CELL - PAD, y = Math.floor(i / GRID.w) * CELL - PAD;
+    coast[i] = noise(x / 65, y / 65) * 11 + noise(x / 22, y / 22) * 6 + noise(x / 9, y / 9) * 3;
   }
-  const i = Math.max(1, lo);
-  const a = route.pts[i - 1], b = route.pts[i];
-  const seg = route.len[i] - route.len[i - 1] || 1;
-  const r = clamp((target - route.len[i - 1]) / seg);
-  const dx = b[0] - a[0], dy = b[1] - a[1];
-  const d = Math.hypot(dx, dy) || 1;
-  return { x: a[0] + dx * r, y: a[1] + dy * r, nx: -dy / d, ny: dx / d };
-}
-
-/** Where the road crosses the river (the bridge), as a road fraction. */
-export const bridge = (() => {
-  let best = { t: 0.5, d: 1e9, x: 0, y: 0 };
-  for (let i = 0; i < route.pts.length; i += 2) {
-    const [x, y] = route.pts[i];
-    for (let j = 0; j < river.pts.length; j += 2) {
-      const d = Math.hypot(river.pts[j][0] - x, river.pts[j][1] - y);
-      if (d < best.d) best = { t: route.len[i] / route.total, d, x, y };
-    }
-  }
-  return best;
-})();
-
-/* ------------------------------------------------------------------ */
-/* Places                                                              */
-/* ------------------------------------------------------------------ */
-
-export const VILLA: Pt = [168, 812];
-
-/**
- * Regions of Runeterra (fan nods, original shapes). `biome` indexes the shader's biome table.
- * The road climbs Bilgewater -> Ionia -> Demacia -> Noxus -> Piltover -> Mont Targon.
- */
-export const REGIONS: { id: string; name: string; x: number; y: number; biome: number; label?: Pt }[] = [
-  { id: "bilgewater", name: "Bilgewater", x: 300, y: 885, biome: 0, label: [360, 930] },
-  { id: "ionia", name: "Ionia", x: 400, y: 560, biome: 1 },
-  { id: "demacia", name: "Demacia", x: 640, y: 790, biome: 2 },
-  { id: "noxus", name: "Noxus", x: 800, y: 440, biome: 3 },
-  { id: "piltover", name: "Piltover", x: 1150, y: 480, biome: 4 },
-  { id: "targon", name: "Mont Targon", x: 1470, y: 270, biome: 5, label: [1480, 330] },
-  { id: "freljord", name: "Freljord", x: 640, y: 140, biome: 6 },
-  { id: "shurima", name: "Shurima", x: 1390, y: 790, biome: 7 },
-  { id: "ixtal", name: "Ixtal", x: 1030, y: 860, biome: 8 },
-  { id: "shadow", name: "Îles Obscures", x: 80, y: 965, biome: 9 },
-  { id: "void", name: "Le Néant", x: 150, y: 170, biome: 10 },
-];
-/** Monument sites: the ground is levelled into a terrace under each one. [x, y, radius] */
-export const SITES: [number, number, number][] = [
-  [610, 735, 62], [740, 410, 48], [1135, 505, 72], [470, 600, 26], [620, 160, 52], [1330, 820, 78], [1070, 880, 48],
-];
-export const BARON_PIT: Pt = [1118, 600];
-export const DRAGON_PIT: Pt = [948, 610];
-const bowl = (x: number, y: number, cx: number, cy: number, r: number) => {
-  const d = Math.hypot(x - cx, y - cy) / r;
-  return d < 1 ? (1 - d * d) ** 2 : 0;
-};
-/** Where the hamlet sits along the road. */
-export const HAMLET_T = 0.2;
-export const BEACONS: Pt[] = [[600, 470], [1218, 618], [1500, 470]];
-
-/* ------------------------------------------------------------------ */
-/* Height field                                                        */
-/* ------------------------------------------------------------------ */
-
-/** Distance from every grid cell to a polyline (only near it), and the fraction along it. */
-function distanceField(path: { pts: Pt[]; len: number[]; total: number }, reach: number) {
-  const dist = new Float32Array(GRID.w * GRID.h).fill(1e6);
-  const along = new Float32Array(GRID.w * GRID.h);
-  const rc = Math.ceil(reach / CELL);
-  for (let k = 0; k < path.pts.length - 1; k++) {
-    const [ax, ay] = path.pts[k], [bx, by] = path.pts[k + 1];
-    const vx = bx - ax, vy = by - ay;
-    const l2 = vx * vx + vy * vy || 1;
-    const gx0 = Math.max(0, Math.floor(Math.min(ax, bx) / CELL) - rc), gx1 = Math.min(GRID.w - 1, Math.ceil(Math.max(ax, bx) / CELL) + rc);
-    const gy0 = Math.max(0, Math.floor(Math.min(ay, by) / CELL) - rc), gy1 = Math.min(GRID.h - 1, Math.ceil(Math.max(ay, by) / CELL) + rc);
-    for (let gy = gy0; gy <= gy1; gy++) {
-      for (let gx = gx0; gx <= gx1; gx++) {
-        const px = (gx + 0.5) * CELL, py = (gy + 0.5) * CELL;
-        const u = clamp(((px - ax) * vx + (py - ay) * vy) / l2);
-        const d = Math.hypot(px - ax - vx * u, py - ay - vy * u);
-        const i = gy * GRID.w + gx;
-        if (d < dist[i]) {
-          dist[i] = d;
-          along[i] = (path.len[k] + u * (path.len[k + 1] - path.len[k])) / path.total;
+  shores.forEach(([w, h, top, ...satellites], z) => {
+    const { x, y } = lands[z];
+    const shelves: Shelf[] = [[x,y,w,h,top], ...satellites];
+    for (const [cx, cy, rx, ry, level] of shelves) {
+      const margin = 94;
+      for (let row = Math.max(0, Math.floor((cy-ry-margin+PAD)/CELL)); row < GRID.h && row*CELL < cy+ry+margin+PAD; row++) {
+        for (let col = Math.max(0, Math.floor((cx-rx-margin+PAD)/CELL)); col < GRID.w && col*CELL < cx+rx+margin+PAD; col++) {
+          const i = row*GRID.w + col;
+          const dx = col*CELL-PAD-cx, dy = row*CELL-PAD-cy;
+          const radius = Math.hypot(dx/rx, dy/ry);
+          const edge = radius < 1 ? Math.min(rx, ry) : Math.hypot(dx,dy)/radius;
+          const d = (1-radius)*edge + coast[i];
+          // Gentle scree at the water's edge, steep faces and a rounded lip on top.
+          const slope = 1.65 + .44 * noise(col / 24, row / 24);
+          const rise = d * slope, top = level + coast[i]*.29;
+          const lip = Math.max(0, 1 - Math.abs(top-rise)/14);
+          const value = d < 0 ? d : Math.min(top, rise) - lip*lip*3.5;
+          if (value > height[i]) { height[i] = value; zone[i] = z; }
         }
       }
     }
-  }
-  return { dist, along };
-}
-
-function rawHeight(x: number, y: number) {
-  // Land rises from the south-west coast to the north-east mountains.
-  const coast = ((WORLD.h - y) * 0.9 + x * 0.45 - 262) / 700 + fbm(x / 300 + 11, y / 300, 4) * 0.13;
-  const wx = x + 70 * fbm(x / 520 + 3.1, y / 520 + 1.7, 3);
-  const wy = y + 70 * fbm(x / 520 - 4.2, y / 520 + 8.3, 3);
-  const hills = fbm(wx / 300, wy / 300, 6);
-  const mount = smooth(0.62, 1.3, coast);
-  const r = ridged(wx / 300, wy / 300, 5);
-  let h: number;
-  if (coast < 0) h = coast * 0.5 + hills * 0.03;
-  else h = coast * 0.36 + hills * 0.085 * (0.45 + coast) + r * 0.5 * mount + mount * 0.05;
-  // the summit
-  const ds = Math.hypot(x - 1432, y - 150);
-  h += 0.14 * Math.exp(-(ds * ds) / (2 * 110 * 110));
-  // Shurima: a wide, flat desert with long dunes
-  const desert = smooth(330, 160, Math.hypot((x - 1390) * 0.85, y - 800));
-  if (desert > 0) h += (0.13 + 0.012 * Math.sin((x * 0.6 + y) / 26 + fbm(x / 200, y / 200, 2) * 5) + fbm(x / 160, y / 160, 3) * 0.03 - h) * desert * 0.85;
-  // The Shadow Isles: a dark island off the coast
-  const isle = Math.hypot((x - 80) * 0.85, y - 965);
-  if (isle < 160) h = Math.min(h, -0.03 * smooth(160, 100, isle) + h * (1 - smooth(160, 100, isle)));
-  if (isle < 85) h = Math.max(h, (0.07 + fbm(x / 60, y / 60, 4) * 0.05) * smooth(85, 35, isle) - 0.01);
-  // The Void: a scarred crater
-  h -= 0.13 * bowl(x, y, 150, 170, 120);
-  h += 0.03 * bowl(x, y, 150, 170, 40);
-  // The Rift's pits by the river
-  h -= 0.035 * bowl(x, y, BARON_PIT[0], BARON_PIT[1], 30);
-  h -= 0.035 * bowl(x, y, DRAGON_PIT[0], DRAGON_PIT[1], 30);
-  return h;
-}
-
-export interface Terrain {
-  height: Float32Array; // GRID, sea level = 0
-  /** R: road distance, G: river signed distance to its bank, B: fields, A: clearings (no trees). */
-  masks: Uint8Array;
-  roadY: Float32Array;
-}
-
-let cached: Terrain | undefined;
-
-export function buildTerrain(): Terrain {
-  if (cached) return cached;
-  const { w, h } = GRID;
-  const height = new Float32Array(w * h);
-  for (let gy = 0; gy < h; gy++) for (let gx = 0; gx < w; gx++) height[gy * w + gx] = rawHeight((gx + 0.5) * CELL, (gy + 0.5) * CELL);
-
-  const sample = (x: number, y: number) => {
-    const gx = clamp(Math.round(x / CELL - 0.5), 0, w - 1), gy = clamp(Math.round(y / CELL - 0.5), 0, h - 1);
-    return height[gy * w + gx];
-  };
-
-  // River: carve a valley and keep its bed going downhill.
-  const rv = distanceField(river, 70);
-  const bed = river.pts.map(([x, y]) => sample(x, y));
-  for (let i = 1; i < bed.length; i++) bed[i] = Math.min(bed[i], bed[i - 1] - 0.0002);
-  const bedLow = (t: number) => bed[Math.min(bed.length - 1, Math.round(t * (bed.length - 1)))];
-  for (let i = 0; i < w * h; i++) {
-    const d = rv.dist[i];
-    if (d > 70) continue;
-    const t = rv.along[i];
-    const target = Math.max(bedLow(t) - 0.012, -0.03);
-    const k = Math.exp(-((d / (riverWidth(t) * 3.2)) ** 2));
-    const valley = Math.exp(-((d / 60) ** 2)) * 0.35;
-    height[i] = height[i] + (target - height[i]) * Math.max(k, valley * (height[i] > target ? 1 : 0));
-  }
-
-  // Road: a smoothed profile, the terrain eases into it.
-  const rd = distanceField(route, 40);
-  const prof = route.pts.map(([x, y]) => sample(x, y));
-  const win = 30;
-  const smoothProf = prof.map((_, i) => {
-    let s = 0, n = 0;
-    for (let k = Math.max(0, i - win); k <= Math.min(prof.length - 1, i + win); k++) { s += prof[k]; n++; }
-    return s / n;
   });
-  const roadH = (t: number) => Math.max(0.018 + t * 0.02, smoothProf[Math.min(smoothProf.length - 1, Math.round(t * (smoothProf.length - 1)))]);
-  for (let i = 0; i < w * h; i++) {
-    const d = rd.dist[i];
-    if (d > 40) continue;
-    const k = smooth(38, 7, d) * 0.92;
-    height[i] = height[i] + (roadH(rd.along[i]) - height[i]) * k;
-  }
-  // The villa sits on a flat terrace by the sea.
-  for (let gy = 0; gy < h; gy++) for (let gx = 0; gx < w; gx++) {
-    const x = (gx + 0.5) * CELL, y = (gy + 0.5) * CELL;
-    const d = Math.hypot(x - VILLA[0], y - VILLA[1]);
-    if (d < 90) {
-      const i = gy * w + gx;
-      height[i] += (0.022 - height[i]) * smooth(90, 40, d);
+  for (const [cx, cy, r, h, crater = 0] of peaks) {
+    for (let row = 0; row < GRID.h; row++) {
+      if (Math.abs(row*CELL-PAD-cy) > r) continue;
+      for (let col = 0; col < GRID.w; col++) {
+        const i = row*GRID.w + col;
+        const x = col*CELL-PAD-cx, y = row*CELL-PAD-cy;
+        const d = Math.hypot(x, y);
+        if (d >= r || height[i] <= 0) continue;
+        const angle = Math.atan2(y,x);
+        const ridge = Math.sin(7*angle + d*.025)*.11 + Math.cos(13*angle)*.07
+          + Math.abs(noise(x/18,y/23))*.13 - .055;
+        const t = Math.max(0,(d-crater)/(r-crater));
+        height[i] += (1-t) * (h*(1+ridge*Math.min(1,t*5)) + coast[i]);
+      }
     }
   }
-
-  // Terraces under the monuments: level to the mean height, ease out around.
-  for (const [sx, sy, sr] of SITES) {
-    let sum = 0, n = 0;
-    for (let gy = Math.floor((sy - sr) / CELL); gy <= (sy + sr) / CELL; gy++) for (let gx = Math.floor((sx - sr) / CELL); gx <= (sx + sr) / CELL; gx++) {
-      if (gx < 0 || gy < 0 || gx >= w || gy >= h) continue;
-      if (Math.hypot((gx + 0.5) * CELL - sx, (gy + 0.5) * CELL - sy) < sr) { sum += height[gy * w + gx]; n++; }
-    }
-    const level = n ? sum / n : 0;
-    const R = sr * 1.9;
-    for (let gy = Math.floor((sy - R) / CELL); gy <= (sy + R) / CELL; gy++) for (let gx = Math.floor((sx - R) / CELL); gx <= (sx + R) / CELL; gx++) {
-      if (gx < 0 || gy < 0 || gx >= w || gy >= h) continue;
-      const d = Math.hypot((gx + 0.5) * CELL - sx, (gy + 0.5) * CELL - sy);
-      const k = smooth(R, sr, d);
-      const i = gy * w + gx;
-      height[i] += (level - height[i]) * k;
+  // Carve the inlet and the two slipways below the harbour. The same
+  // elevation field drives the mesh, the vegetation and the surf.
+  for (let row=0; row<GRID.h; row++) {
+    const z=row*CELL-PAD-lands[0].y;
+    if(z<19 || z>180) continue;
+    for(let col=0; col<GRID.w; col++){
+      const x=col*CELL-PAD-lands[0].x;
+      const weight=Math.max(0,Math.min(1,(x+13)/31,(154-x)/34,(180-z)/38));
+      const i=row*GRID.w+col;
+      const ramp=harbourFront(x)-z;
+      const bank=Math.max(-36,Math.min(4+ramp*.72,ramp*1.72));
+      height[i]+=weight*(Math.min(height[i],bank)-height[i]);
     }
   }
-
-  // Masks
-  const masks = new Uint8Array(w * h * 4);
-  const hamlet = routeAt(HAMLET_T);
-  for (let gy = 0; gy < h; gy++) for (let gx = 0; gx < w; gx++) {
-    const i = gy * w + gx;
-    const x = (gx + 0.5) * CELL, y = (gy + 0.5) * CELL;
-    const t = rv.along[i];
-    masks[i * 4] = Math.round(clamp(rd.dist[i] / 32) * 255);
-    masks[i * 4 + 1] = Math.round(clamp((rv.dist[i] - riverWidth(t) + 8) / 32) * 255);
-    const dv = Math.hypot(x - VILLA[0] - 120, y - VILLA[1] + 40);
-    const dh = Math.hypot(x - hamlet.x, y - hamlet.y);
-    const dd = Math.hypot(x - 600, y - 800);
-    const fields = Math.max(smooth(190, 90, dv), smooth(150, 60, dh), smooth(190, 90, dd)) * smooth(0.14, 0.05, height[i]);
-    masks[i * 4 + 2] = Math.round(clamp(fields + fbm(x / 90, y / 90, 3) * 0.3) * 255);
-    const clear = Math.max(smooth(110, 60, Math.hypot(x - VILLA[0], y - VILLA[1])), smooth(70, 30, dh));
-    masks[i * 4 + 3] = Math.round(clamp(clear) * 255);
-  }
-
-  const roadY = new Float32Array(route.pts.length);
-  cached = { height, masks, roadY };
-  return cached;
+  return { height, zone };
 }
 
-/** Terrain height (sea = 0) at a world point. */
-export function heightAt(t: Terrain, x: number, y: number) {
-  const gx = clamp(Math.round(x / CELL - 0.5), 0, GRID.w - 1), gy = clamp(Math.round(y / CELL - 0.5), 0, GRID.h - 1);
-  return t.height[gy * GRID.w + gx];
+export function groundY({ height }: Terrain, x: number, y: number) {
+  const u = Math.min(GRID.w-1.001, Math.max(0, (x+PAD)/CELL));
+  const v = Math.min(GRID.h-1.001, Math.max(0, (y+PAD)/CELL));
+  const i = Math.floor(v)*GRID.w + Math.floor(u);
+  const a = u % 1, b = v % 1;
+  return Math.max(0,
+    (height[i]*(1-a) + height[i+1]*a)*(1-b) +
+    (height[i+GRID.w]*(1-a) + height[i+GRID.w+1]*a)*b);
+}
+
+// Between mapped stops the dotted line floats smoothly above the coast.
+// Pins and route use the same height, even midway through a walk animation.
+export function routeElevation(terrain: Terrain) {
+  const keys = anchors.map(([elo,x,y]) => ({ elo, h: groundY(terrain,x,y) }));
+  return (elo: number) => {
+    const i = keys.findIndex(k => k.elo >= elo);
+    if (i <= 0) return keys[i === 0 ? 0 : keys.length-1].h;
+    const a = keys[i-1], b = keys[i];
+    const t = (elo-a.elo)/(b.elo-a.elo);
+    return a.h + (b.h-a.h)*t*t*(3-2*t);
+  };
 }

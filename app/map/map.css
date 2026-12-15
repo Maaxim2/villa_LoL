@@ -1,37 +1,51 @@
-/* La carte de la villa (2.5D). Matte in both themes: no glow, soft real shadows. */
-.vmap { position: relative; }
-.vmap-stage {
-  position: relative; width: 100%; height: clamp(420px, 62vw, 760px); overflow: hidden;
-  border-radius: 14px; touch-action: pan-y; user-select: none; cursor: grab;
-  background: radial-gradient(120% 90% at 50% 40%, #2a3036 0%, #15191d 100%);
+/* Projected markers stay legible at any camera angle. */
+.vmap, .vmap-stage, .vmap-stage canvas, .vmap-wait, .vmap-layer { position: absolute; inset: 0; width: 100%; height: 100%; }
+.vmap { isolation: isolate; container-type: inline-size; background: #0c344f; }
+.vmap-stage { overflow: hidden; user-select: none; }
+.vmap-stage .vmap-layer button { touch-action:none; }
+.vmap-stage[data-motion=false] .vmap-layer :is(.encounter-dial,.encounter-light) { animation-play-state:paused; }
+.vmap-stage canvas { opacity: 0; touch-action: none; cursor: grab; }
+.vmap-stage canvas:active { cursor: grabbing; }
+.vmap-wait { display: grid; place-content: center; gap: 14px; color: #fff3d4; font-size: 15px; }
+.vmap-layer { box-shadow: inset 0 0 56px #020e2180; pointer-events: none; opacity: 0; }
+.vmap-layer.on, .vmap-stage canvas.on { opacity: 1; }
+.vmap-mark { position: absolute; left: 0; top: 0; }
+.vmap-mark .tag, .vmap-tools button, .vmap-tools select, .vmap-expand {
+  display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; color: #ffebc4;
+  border: 1px solid #b2d8d580; background: #031525e8; padding: 6px 11px; border-radius: 4px;
+  box-shadow: 0 3px 8px #0005; font: 600 14px var(--f-ui); white-space: nowrap;
 }
-.vmap.day .vmap-stage { background: radial-gradient(120% 90% at 50% 35%, #3a4550 0%, #1b2128 100%); }
-.vmap-stage:active { cursor: grabbing; }
-.vmap-stage canvas { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; transition: opacity 1.2s ease; }
-.vmap-stage canvas.on { opacity: 1; }
-.vmap-wait { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); font-size: 13px; letter-spacing: 0.08em; }
-.vmap-layer { position: absolute; inset: 0; pointer-events: none; opacity: 0; transition: opacity 1s ease 0.6s; }
-.vmap-layer.on { opacity: 1; }
-
-.vmap-mark { position: absolute; left: 0; top: 0; will-change: transform; }
-.vmap-mark .tag {
-  position: absolute; transform: translate(-50%, -100%); white-space: nowrap; text-align: center;
-  font-family: Cinzel, var(--f-title), serif; font-weight: 700; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase;
-  color: #f6eedb; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.85), 0 0 8px rgba(0, 0, 0, 0.45);
+.vmap-expand { position:absolute; top:max(14px,env(safe-area-inset-top)); right:max(14px,env(safe-area-inset-right)); height:40px; }
+.vmap-tools button:hover, .vmap-expand:hover, .vmap-mark .tag:hover { background: #155062; }
+.vmap-mark.region .tag { letter-spacing:.035em; color:white; }
+.vmap-mark.region svg, .vmap-expand svg { color:var(--cyan); }
+.vmap-tools { position: absolute; left: 14px; right: 14px; bottom: max(14px,env(safe-area-inset-bottom)); display: flex; align-items: center; gap: 6px; pointer-events: none; }
+.vmap-tools button, .vmap-tools select { height: 39px; pointer-events: auto; }
+.vmap-nav { margin-left: auto; display: flex; }
+/* Keep the layer selector clear of the Next.js badge in local previews. */
+@container (min-width: 520px) {
+  body:has(nextjs-portal) .vmap[data-expanded=true] .vmap-tools { left: 68px; }
 }
-.vmap-mark .tag small { display: block; font-family: var(--f-ui); font-weight: 500; font-size: 10px; letter-spacing: 0.04em; text-transform: none; color: #d9d2c2; opacity: 0.9; }
-.vmap-mark.place .tag { transform: translate(-50%, 10px); }
-.vmap-mark.beacon .tag b { color: #c9c3b6; }
-.vmap-mark.beacon.lit .tag b { color: #ffd38a; }
-.vmap-mark.rank .lv {
-  position: absolute; transform: translate(-50%, -50%); padding: 3px 7px 2px; border-radius: 3px; white-space: nowrap; text-align: center;
-  clip-path: polygon(6px 0, calc(100% - 6px) 0, 100% 50%, calc(100% - 6px) 100%, 6px 100%, 0 50%);
-  font: 700 8.5px/1.05 var(--f-title); letter-spacing: 0.08em; text-transform: uppercase; color: #1d1a14;
-  background: var(--rk, #e8dcc0); box-shadow: 0 1px 3px rgba(0, 0, 0, 0.6);
+@container (max-width: 519px) {
+  body:has(nextjs-portal) .vmap[data-expanded=true] .vmap-tools { bottom: max(66px,env(safe-area-inset-bottom)); }
 }
-.vmap-mark.rank .lv b, .vmap-mark.rank .lv small { display: block; }
-.vmap-mark.rank span.road-emblem { position: absolute; left: 0; top: 0; transform: translate(-50%, calc(-100% - 10px)); }
-.vmap-mark.rank .lv small { font: 600 8px/1 var(--f-ui); letter-spacing: 0; opacity: 0.75; }
+.vmap-nav button { border-radius: 0; }
+.vmap-nav button:first-child { border-radius: 6px 0 0 6px; }
+.vmap-nav button:last-child { border-radius: 0 6px 6px 0; }
+.vmap-nav button:nth-child(-n+2) { width: 40px; font-size: 21px; }
+.vmap-nav button + button { border-left: none; }
+.vmap-mark .tag { position: absolute; transform: translate(-50%,8px); font: 700 clamp(11px,1.52cqw,15px) var(--f-title); }
+.vmap-mark button.tag { pointer-events: auto; }
+.vmap-mark.region .tag[aria-pressed=true] { background: #ffe0a2; color: #08182b; border-color: #ffedc5; }
+.vmap-mark .tag[aria-pressed=true] svg { color:inherit; }
+.vmap-mark:is(.rank,.beacon,.event) .tag { transform: translate(-50%,-100%); font: 600 12px var(--f-ui); padding: 4px 7px; }
+.vmap-mark.event .tag small { display: none; }
+.vmap-mark.rank .tag { flex-direction: column; font-size: 11px; gap: 2px; }
+.vmap-layer:not(.layer-region) .vmap-mark.region,
+.vmap-layer:not(.layer-rank) .vmap-mark.rank,
+.vmap-layer:not(.layer-event) .vmap-mark:is(.event:not(.encounter), .beacon),
+.vmap-layer:not(.layer-event,.layer-region) .encounter, .layer-region .encounter.crowded,
+.vmap-layer:is(.layer-none,.layer-event,.layer-rank) .vmap-pin, .vmap-layer.layer-none .trail { display: none; }
 .vmap-pin { position: absolute; left: 0; top: 0; padding: 0; border: 0; background: none; pointer-events: auto; cursor: pointer; will-change: transform; }
 .vmap-pin .stem { position: absolute; left: -1px; bottom: 0; width: 2px; height: 30px; background: linear-gradient(#e4d4a8, #6f5f3c); box-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
 .vmap-pin .stem::after { content: ""; position: absolute; left: -5px; bottom: -3px; width: 12px; height: 6px; border-radius: 50%; background: rgba(0, 0, 0, 0.45); filter: blur(1.5px); }
@@ -50,20 +64,16 @@
 .vmap-pin .name em { font-style: normal; color: #e4d4a8; margin-left: 6px; font-weight: 600; }
 .vmap-pin.me .head { border-color: #8dbcc1; }
 .vmap-pin.me .stem { background: linear-gradient(#8dbcc1, #3e5a5e); }
-.vmap-pin.lead .head { border-width: 3px; }
-.vmap-pin:hover .head { transform: scale(1.08); }
 
-.vmap-legend {
-  position: absolute; left: 12px; top: 12px; padding: 8px 12px; border-radius: 10px;
-  background: rgba(18, 22, 26, 0.78); color: #e4e6e3; font-size: 11px; display: grid; gap: 2px; pointer-events: none;
-}
-.vmap-legend b { font-family: var(--f-title); letter-spacing: 0.1em; text-transform: uppercase; font-size: 10px; color: #e4d4a8; }
-.vmap-beacons { display: flex; gap: 6px; margin-top: 4px; }
-.vmap-beacons i { font-style: normal; font: 700 10px var(--f-title); padding: 2px 6px; border-radius: 6px; border: 1px solid rgba(255, 255, 255, 0.18); color: #9aa1a5; }
-.vmap-beacons i.lit { color: #2b2418; background: #ffcf80; border-color: #ffcf80; }
-
+.vmap-pin .head, .vmap-pin .name { margin-left: var(--spread); }
+.vmap-pin .stem { transform-origin: bottom; transform: skewX(atan2(calc(-1 * var(--spread)), 30px)); }
+.vmap-pin:not(.me, :hover, :focus-visible) .name { display: none; }
+.vmap-pin.peak .head { top: 12px; bottom: auto; }
+.vmap-pin.peak .stem { top: 0; bottom: auto; transform-origin: top; transform: skewX(atan2(var(--spread),30px)); }
+.vmap-pin.peak .name { top: 48px; bottom: auto; }
+.vmap-pin:hover, .vmap-pin:focus-visible { z-index: 1; }
 .vmap-card {
-  position: absolute; right: 12px; top: 12px; width: min(300px, calc(100% - 24px)); padding: 12px 14px; border-radius: 12px;
+  position: absolute; right: 12px; top: calc(max(14px,env(safe-area-inset-top)) + 48px); width: min(300px, calc(100% - 24px)); padding: 12px 14px; border-radius: 12px;
   background: var(--glass, #1d2328); border: 1px solid var(--line-strong, rgba(255,255,255,.14)); box-shadow: 0 12px 28px -10px rgba(0, 0, 0, 0.7);
 }
 .vmap-card p { margin: 8px 0 0; font-size: 12.5px; }
@@ -71,37 +81,6 @@
 .vmap-stats b { display: block; font: 800 18px var(--f-title); color: var(--gold-hi); }
 .vmap-stats .rk { display: grid; justify-items: center; gap: 2px; }
 .vmap-stats .rk b { font-size: 12px; }
-.vmap-stage { touch-action: none; }
-.vmap-tools { position: absolute; right: 12px; bottom: 12px; display: flex; gap: 6px; }
-.vmap-tools .btn { background: rgba(18, 22, 26, 0.78); }
-
-@media (max-width: 760px) {
-  .vmap-stage { height: min(74vh, 640px); border-radius: 12px; }
-  .vmap-legend { top: 10px; bottom: auto; left: 10px; }
-  .vmap-tools { right: 10px; bottom: 10px; }
-  .vmap-mark .tag { font-size: 10px; }
-  .vmap-mark .tag small { display: none; }
-  .vmap-pin .head { width: 32px; height: 32px; left: -16px; bottom: 26px; }
-  .vmap-pin .stem { height: 28px; }
-  .vmap-pin .name { bottom: 61px; font-size: 10px; }
-  .vmap-card { top: auto; bottom: 54px; right: 10px; }
-}
-
-.vmap-mark.region .tag {
-  transform: translate(-50%, -50%); font-family: Cinzel, serif; font-weight: 900; font-size: 16px; letter-spacing: 0.22em;
-  color: #f3e3b8; text-shadow: 0 2px 3px rgba(0, 0, 0, 0.9), 0 0 14px rgba(0, 0, 0, 0.55);
-}
-.vmap-mark.region .tag::after { content: ""; display: block; margin: 3px auto 0; width: 70%; height: 1px; background: linear-gradient(90deg, transparent, #c9a560, transparent); }
-.vmap.night .vmap-mark.region .tag { color: #d9cfb4; }
-.vmap-legend .eggs, .vmap-card .eggs { color: #c9a560; font-size: 10.5px; letter-spacing: 0.04em; }
-.vmap-card.egg { border-color: rgba(201, 165, 96, 0.6); }
-.vmap-card.egg b { font-family: Cinzel, serif; letter-spacing: 0.08em; color: #f0e5c3; }
-@media (max-width: 760px) { .vmap-mark.region .tag { font-size: 13px; letter-spacing: 0.16em; } }
-
-.vmap-card .reward { color: #e4d4a8; font-weight: 700; margin-top: 6px; }
-.vmap-legend .eggs-hint { color: #9aa1a5; font-size: 10px; max-width: 220px; }
-@media (max-width: 760px) { .vmap-legend .eggs-hint { display: none; } }
-
 /* A player walking up the road */
 .vmap-pin .gain {
   position: absolute; left: 0; bottom: 94px; transform: translateX(-50%); white-space: nowrap;
@@ -113,25 +92,22 @@
 @keyframes vmap-step { from { translate: 0 0; } to { translate: 0 -4px; } }
 @media (prefers-reduced-motion: reduce) { .vmap-pin.walking .head, .vmap-pin .gain { animation: none; } }
 
-/* Places on the road and clickable region names */
-.vmap-mark button.tag { background: none; border: 0; padding: 0; cursor: pointer; pointer-events: auto; }
-.vmap-mark.event .tag { transform: translate(-50%, -100%); }
-.vmap-mark.event .tag b { font-size: 10.5px; letter-spacing: 0.1em; }
-.vmap-mark.event .tag small { color: #c9a560; }
-.vmap-mark.event .glyph, .vmap-card .glyph { display: block; margin: 0 auto 2px; filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.8)); }
-.vmap-card .glyph { display: inline-block; vertical-align: -2px; margin: 0 4px 0 0; }
-.glyph.champion { color: #e4d4a8; }
-.glyph.theme { color: #f0a85a; }
-.glyph.draft { color: #d9574a; }
-.glyph.contracts { color: #e6d6b0; }
-.glyph.roulette { color: #7fd6e0; }
-.vmap-mark.event .tag:hover b, .vmap-mark.region button.tag:hover b { color: #f0e5c3; }
-.vmap-card.event { border-color: rgba(201, 165, 96, 0.5); }
-.vmap-card.event.draft { border-color: rgba(217, 87, 74, 0.55); }
-.vmap-card.event.theme { border-color: rgba(240, 168, 90, 0.55); }
-.vmap-card.event.roulette { border-color: rgba(127, 214, 224, 0.5); }
-.vmap-card.event > .row b { font-family: Cinzel, serif; letter-spacing: 0.08em; color: #f0e5c3; }
-.vmap-card .ev { font-size: 12px; color: #d9cfb4; }
-.vmap-card .ev b { color: #e4d4a8; }
-.vmap-card .champs { font-size: 11px; color: var(--muted); line-height: 1.5; }
-@media (max-width: 760px) { .vmap-mark.event .tag small { display: none; } .vmap-mark.event .tag b { font-size: 9px; } }
+
+@container (max-width: 580px) {
+  .vmap-expand { right:6px; padding:7px; height:36px; }
+  .vmap-expand span, .water-motion span { display:none; }
+  .vmap-tools .water-motion { position:absolute; top:max(14px,env(safe-area-inset-top)); left:2px; width:36px; }
+  .vmap-tools { top:0; align-items:flex-end; bottom: max(6px,env(safe-area-inset-bottom)); left: 6px; right: 6px; gap: 4px; }
+  .vmap-tools button, .vmap-tools select { height: 34px; font-size: 12px; padding: 4px 7px; }
+  .vmap-nav button:nth-child(-n+2) { width: 30px; font-size: 18px; }
+  .vmap-mark .tag, .vmap-mark:is(.rank,.beacon,.event) .tag { font: 650 11px var(--f-ui); padding: 4px 5px; }
+  .vmap-mark:is(.rank,.beacon,.event) .tag { white-space: normal; max-width: 72px; line-height: 1.05; font-size: 10px; }
+  .vmap-mark .tag svg, .vmap-mark.event .tag span { display: none; }
+  .vmap-mark.event .tag small { display: block; font-size: 11px; }
+  .vmap-mark.event .tag { padding: 6px; border-radius: 12px; }
+  .vmap-mark.rank .tag { padding: 3px; }
+  .vmap-mark.beacon { display: none; }
+  .vmap-pin .head { width: 25px; height: 25px; left: -12px; bottom: 21px; }
+  .vmap-pin .name { display: none; }
+  .vmap-card { max-height: calc(100% - 128px - env(safe-area-inset-top)); overflow: auto; }
+}

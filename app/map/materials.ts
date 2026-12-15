@@ -227,36 +227,3 @@ export function skyEnv(renderer: THREE.WebGLRenderer, night: boolean) {
   pm.dispose();
   return env;
 }
-
-/** A tiling normal map of small waves. */
-export function waveNormals() {
-  const S = 256;
-  const h = new Float32Array(S * S);
-  const waves = Array.from({ length: 22 }, () => ({ a: rnd() * Math.PI * 2, f: 2 + Math.floor(rnd() * 9), p: rnd() * 6.28, amp: 0.4 + rnd() }));
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    let v = 0;
-    for (const w of waves) {
-      const kx = Math.round(Math.cos(w.a) * w.f), ky = Math.round(Math.sin(w.a) * w.f);
-      v += (w.amp / w.f) * Math.sin(((kx * x + ky * y) / S) * Math.PI * 2 + w.p);
-    }
-    h[y * S + x] = v;
-  }
-  const c = document.createElement("canvas");
-  c.width = c.height = S;
-  const g = c.getContext("2d")!;
-  const img = g.createImageData(S, S);
-  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
-    const dx = h[y * S + ((x + 1) % S)] - h[y * S + ((x - 1 + S) % S)];
-    const dy = h[((y + 1) % S) * S + x] - h[((y - 1 + S) % S) * S + x];
-    const n = new THREE.Vector3(-dx * 6, -dy * 6, 1).normalize();
-    const i = (y * S + x) * 4;
-    img.data[i] = (n.x * 0.5 + 0.5) * 255;
-    img.data[i + 1] = (n.y * 0.5 + 0.5) * 255;
-    img.data[i + 2] = (n.z * 0.5 + 0.5) * 255;
-    img.data[i + 3] = 255;
-  }
-  g.putImageData(img, 0, 0);
-  const t = new THREE.CanvasTexture(c);
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  return t;
-}

@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
+import { cardRankGain, cardStanding, CARD_RANKS, MAX_TIER } from "../lib/card-rank";
+import { receiveCard } from "../lib/collection";
 import { addCapture, addXp, allowedChamps, themeLoans, champLevel, CAPTURE, FATIGUE, fatigueList, fatigueOf, captureMods, captureOdds, gameCounts, goalResults, involvements, rollCaptures, XP, XP_PER_POINT } from "../lib/collection";
-import { processMatch, totals } from "../lib/challenges";
+import { processMatch, scoreFor, totals } from "../lib/challenges";
+import { trophiesView } from "../lib/trophies";
+import { publicView } from "../lib/state";
 import { ELO_BASE, eloOf, rankOf, xpForElo } from "../lib/elo";
 import { defaultState } from "../lib/state";
 import type { MatchSummary, PartSummary, Player, State } from "../lib/types";
@@ -82,8 +86,9 @@ describe("captures", () => {
     const s = setup();
     expect(addCapture(s.players[0], "Garen", 0, ["Garen", "Lux", "Teemo"], () => 0)).toEqual({ result: "new", champ: "Lux", dup: "Garen" });
     expect(s.players[0].collection!.cards.map((c) => [c.champ, c.tier])).toEqual([["Garen", 1], ["Lux", 1]]);
-    // Without a champion list, the old card upgrade is the fallback.
-    expect(addCapture(s.players[0], "Garen", 0)).toEqual({ result: "upgrade", champ: "Garen" });
+    expect(addCapture(s.players[0], "Garen", 0)).toEqual({ result: "plan", champ: "Garen" });
+    expect(s.players[0].collection!.tokens.build).toBe(1);
+    expect(s.players[0].collection!.cards[0].tier).toBe(1);
   });
   it("keeps gifts for fixed-pool players, a new one for a double", () => {
     const s = setup();
@@ -171,7 +176,9 @@ describe("theme loans and chest", () => {
     processMatch(s, match([part({ puuid: "a", champion: "Teemo" }), part({ puuid: "b", champion: "Lux" })]), () => undefined, never, { kills: [], champions: ["Lux", "Teemo", "Zed"] });
     expect(s.players[0].collection!.cards.some((c) => c.champ === "Teemo")).toBe(true);
     const b = s.players[1].collection!.cards;
-    expect(b.find((c) => c.champ === "Lux")!.tier).toBe(1);
+    // Both champions earned two marks from playing and winning.
+    expect(b.find((c) => c.champ === "Lux")).toMatchObject({tier:2, rankMarks:2});
+    expect(s.players[0].collection!.cards.find(c=>c.champ==="Teemo")).toMatchObject({tier:2,rankMarks:2});
     expect(b.length).toBe(2);
     expect(s.matches[0].notes.some((n) => n.includes("a déjà Lux"))).toBe(true);
   });
@@ -185,6 +192,7 @@ describe("champion fatigue", () => {
 
   it("lowers the Elo of a champion played again and again", () => {
     const s = setup();
+    addCapture(s.players[0], "Lux", 0);
     for (let i = 1; i <= 6; i++) solo(s, "a", "Garen", i * 10_000);
     const gains = [1, 2, 3, 4, 5, 6].map((i) => gainOf(s, `G${i * 10_000}`, "a"));
     const full = XP.game;
@@ -216,6 +224,115 @@ describe("champion fatigue", () => {
 });
 const POINTS_ROULETTE_XP = 2 * XP_PER_POINT; // roulettePlayed, lost game
 
+describe("weekend balance", () => {
+  it("enforces the fixed pool and still accepts a previously imposed champion", () => {
+    const s = setup(), pl = s.players[2];
+    expect(gameCounts(s, pl, "Veigar", 100)).toBe(true);
+    expect(gameCounts(s, pl, "Ashe", 100)).toBe(false);
+    s.imposed = [{ id: "x", target: pl.puuid, at: 200, by: "a", champ: "Ashe", reason: "mvp" }];
+    expect(gameCounts(s, pl, "Ashe", 100)).toBe(false);
+    expect(gameCounts(s, pl, "Ashe", 300)).toBe(true);
+  });
+
+  it("includes the map encounter once in the match, rank and mastery totals", () => {
+    const s = setup();
+    s.imposed = [{ id: "x", by: "map", reason: "map", target: "a", at: 1, build: { id: "b", items: [3078, 6610, 3053] } }];
+    processMatch(s, match([part({ puuid: "a" })]), () => undefined);
+    const t = s.matches[0].tracked[0];
+    const total = t.rewards!.reduce((sum, r) => sum + r.xp, 0);
+    expect(t.rewards!.filter((r) => r.label === "Rencontre")).toHaveLength(1);
+    expect(total).toBe(t.xp);
+    expect(s.players[0].collection!.cards[0].xp).toBe(total);
+    expect(s.players[0].collection!.xp).toBe(total);
+    expect(s.imposed).toBeUndefined();
+  });
+
+  it("rewards assists and kills equally, up to 18 participations", () => {
+    const solo = (kills: number, assists: number) => {
+      const s = setup();
+      processMatch(s, match([part({ puuid: "a", items: [], kills, assists })]), () => undefined);
+      return s.matches[0].tracked[0].xp!;
+    };
+    expect(solo(12, 4)).toBe(solo(2, 14));
+    expect(solo(0, 60)).toBe(solo(18, 0));
+    expect(solo(0, 60)).toBe(XP.game + XP.win + XP.combatCap);
+  });
+
+  it("preserves all bonuses when tired and never penalizes the only card", () => {
+    const s = setup();
+    const play = (n: number) => {
+      processMatch(s, { ...match([part({ puuid: "a" })]), start: n, id: String(n) }, () => undefined);
+      return s.matches[0].tracked[0].xp!;
+    };
+    const first = play(1);
+    expect(play(2)).toBe(first);
+    addCapture(s.players[0], "Ashe", 2);
+    expect(play(3)).toBe(first - XP.game / 2);
+    s.players[0].roulette = { key: "Garen", createdAt: 4 };
+    expect(play(4)).toBeGreaterThan(first);
+  });
+
+  it("credits at most one build even if all four role goals are met", () => {
+    const s = setup();
+    s.players[0].pool = ["Garen"];
+    processMatch(s, match([part({ puuid: "a", damage: 26000, cs: 250, vision: 50 })]), () => undefined);
+    const t = s.matches[0].tracked[0];
+    expect(t.xp).toBe(XP.game + XP.win + 2 * XP.kill + XP.assist + XP.build);
+    expect(t.rewards?.reduce((sum, r) => sum + r.xp, 0)).toBe(t.xp);
+    expect(4 * XP.goal).toBe(XP.build);
+  });
+
+  it("gives comparable MVP scores at the targets of two different roles", () => {
+    const bot = part({ position: "BOTTOM", kills: 12, assists: 3, damage: 22500, vision: 15 });
+    const sup = part({ position: "UTILITY", kills: 2, assists: 13, damage: 10500, vision: 60 });
+    const m = match([bot, sup]);
+    expect(scoreFor(sup, m)).toBeCloseTo(scoreFor(bot, m));
+    expect(scoreFor({ ...sup, assists: 999, deaths: 0 }, m)).toBeLessThan(14);
+  });
+
+  it("ignores an ineligible player's kills, wins, awards and encounter rewards", () => {
+    const s = setup();
+    s.imposed = [{ id: "x", by: "map", reason: "map", target: "b", at: 1, build: { id: "b", items: [3078, 6610, 3053] } }];
+    processMatch(s, match([part({ puuid: "a" }), part({ puuid: "b", kills: 40 })]), () => undefined);
+    expect(s.matches[0].mvp).toBeUndefined();
+    expect(s.mvpOrder).toBeUndefined();
+    expect(s.imposed).toHaveLength(1);
+    expect(s.players[1].rerolls).toBeUndefined();
+    expect(totals(s).find((p) => p.puuid === "b")).toMatchObject({ games: 0, wins: 0, elo: ELO_BASE });
+    expect(trophiesView(s).find((t) => t.key === "butcher")?.winner).toBe("a");
+  });
+
+  it("replays live misses, including assists, and freezes the guarantee at cap", () => {
+    const s = setup();
+    const inv = Array.from({ length: CAPTURE.pity }, (_, i) => ({ kind: "assist" as const, n: i + 1, victim: "Zed" }));
+    const pre = rollCaptures(inv.slice(0, -1), 0, never);
+    processMatch(s, match([part({ puuid: "a" })]), () => undefined, never, { presets: { a: pre.rolls } });
+    expect(s.players[0].collection!.pity).toBe(CAPTURE.pity - 1);
+    expect(rollCaptures(inv, 0, never, pre.rolls).rolls.at(-1)?.captured).toBe(true);
+    expect(rollCaptures(inv, 0, always, [], { max: 1 }).pity).toBe(0);
+  });
+
+  it("replaces the regional bonus for one counted game, respecting its start time", () => {
+    const s = setup();
+    const pl = s.players[0];
+    pl.collection!.hunt = { region: "freljord", at: 4000 };
+    expect(captureMods(pl, 3000).region).toBe("bilgewater");
+    expect(captureMods(pl, 5000).region).toBe("freljord");
+    expect(publicView(s).players[0].collection).toMatchObject({ region: "bilgewater", hunt: "freljord" });
+    const game = (id: string, start: number, champion: string) => {
+      const m = match([part({ puuid: "a", champion }), part({ puuid: "x", champion: "Ashe", teamId: 200 })]);
+      processMatch(s, { ...m, id, start }, () => undefined, () => .09, { kills: [{ killer: "a", victim: "x", assisters: [], t: 1 }] });
+    };
+    game("prev", 3000, "Garen");
+    game("invalid", 4500, "Zed");
+    expect(pl.collection!.hunt).toBeDefined();
+    expect(pl.collection!.cards).toHaveLength(1);
+    game("ok", 5000, "Garen");
+    expect(pl.collection!.hunt).toBeUndefined();
+    expect(pl.collection!.cards[1].champ).toBe("Ashe");
+  });
+});
+
 describe("captures per game", () => {
   const many = (killer: string, n: number): KillEvent[] => Array.from({ length: n }, (_, i) => ({ t: i + 1, killer, victim: i % 2 ? "z" : "y", assisters: [] }));
   const game = (puuid: string, champion: string) =>
@@ -235,7 +352,7 @@ describe("captures per game", () => {
     expect(s.players[2].collection!.gifts).toHaveLength(CAPTURE.poolPerGame);
     const pal = captureMods(s.players[2]);
     expect(captureOdds({ kind: "kill", victim: "Zed" }, pal)).toBeCloseTo(CAPTURE.kill * CAPTURE.poolOdds);
-    // A roll at 0.05 captures for everyone else (8 %) but not for him (4 %).
+    // A roll at 0.05 captures at normal odds but not at half odds.
     expect(rollCaptures([{ kind: "kill", n: 1, victim: "Zed" }], 0, () => 0.05, [], pal).rolls[0].captured).toBe(false);
     expect(rollCaptures([{ kind: "kill", n: 1, victim: "Zed" }], 0, () => 0.05, [], captureMods(s.players[0])).rolls[0].captured).toBe(true);
   });
@@ -253,11 +370,79 @@ describe("captures drawn live by the overlay", () => {
   it("turns a capture of a champion you have into a new one", () => {
     const s = setup();
     const m = match([part({ puuid: "a", champion: "Garen", kills: 1 }), part({ puuid: "z", champion: "Garen", teamId: 200 })]);
-    // Rolls in order: capture (0.01 < 8 %), no wild capture (0.5), then the random new champion.
+    // Rolls in order: capture (0.01 < 6 %), no wild capture (0.5), then the random new champion.
     const seq = [0.01, 0.5, 0];
     processMatch(s, m, () => undefined, () => seq.shift() ?? 0.99, { kills: [{ t: 1, killer: "a", victim: "z", assisters: [] }], champions: ["Garen", "Teemo"] });
-    expect(s.players[0].collection!.cards.map((c) => [c.champ, c.tier])).toEqual([["Garen", 1], ["Teemo", 1]]);
+    expect(s.players[0].collection!.cards.map((c) => [c.champ, c.tier])).toEqual([["Garen", 2], ["Teemo", 1]]);
+    expect(s.matches[0].tracked[0].captures).toEqual([{champ:"Teemo", result:"new"}]);
     expect(s.matches[0].notes.some((n) => n.includes("a déjà Garen : Teemo le remplace"))).toBe(true);
+  });
+});
+
+describe("card ranks", () => {
+  const loss = {win:false, kills:0, assists:0, build:false};
+  it("uses the same objective for all roles, with at most one bonus", () => {
+    const card = { tier: 1 };
+    expect(cardRankGain(card, loss)).toMatchObject({tier:1, gained:1, bonus:null});
+    expect(cardRankGain(card, {...loss, assists:9})).toMatchObject({tier:1, gained:1});
+    expect(cardRankGain(card, {...loss, assists:10})).toMatchObject({tier:2, gained:2, bonus:"impact"});
+    expect(cardRankGain(card, {...loss, kills:4, assists:6, win:true})).toMatchObject({gained:3, builds:1});
+    expect(cardRankGain(card, {...loss, assists:10, build:true, win:true})).toMatchObject({gained:3, bonus:"build"});
+  });
+  it("preserves old frames and awards every crossed milestone exactly once", () => {
+    expect(cardStanding({tier:3}).marks).toBe(4);
+    const a=cardRankGain({tier:3},loss);
+    expect(a).toMatchObject({tier:3,total:5,builds:0});
+    const b=cardRankGain({tier:a.tier,rankMarks:a.total},{...loss,win:true,build:true});
+    expect(b).toMatchObject({tier:5,total:8,builds:1});
+  });
+  it("keeps all 18 marks until the third win, even if the last game awards zero extra marks", () => {
+    const a=cardRankGain({tier:8,rankMarks:17,wins:2},{...loss,build:true});
+    expect(a).toMatchObject({tier:8,gained:1,total:18,plans:0});
+    const b=cardRankGain({tier:8,rankMarks:a.total,wins:2},{...loss,win:true});
+    expect(b).toMatchObject({tier:9,gained:0,total:18,plans:1});
+    expect(cardRankGain({tier:9,rankMarks:18,wins:3},loss)).toMatchObject({tier:9,gained:0,plans:0,builds:0});
+  });
+  it("keeps rank promotions out of the capture count and ignores replayed match IDs", () => {
+    const s=setup();
+    const pl=s.players[0], c=pl.collection!;
+    receiveCard(pl,"Ahri","gift",0);
+    for(let i=1;i<=6;i++){
+      const m={...match([part({puuid:"a"})]),id:"rank"+i,start:5000*i};
+      processMatch(s,m,()=>undefined,never);
+      processMatch(s,m,()=>undefined,never);
+      expect(s.matches[0].tracked[0].cardRank).toMatchObject({gained:3,total:i*3});
+      expect(s.matches[0].tracked[0].captures).toBeUndefined();
+    }
+    expect(CARD_RANKS.map(r=>r.name)).toEqual(["Bronze","Argent","Or","Platine","Émeraude","Diamant","Maître","Grand Maître","Challenger"]);
+    expect(c.cards[0]).toMatchObject({tier:MAX_TIER,games:6,wins:6,rankMarks:18,pendingBuilds:4});
+    expect(c.tokens.build).toBe(1+Math.floor(c.xp/500));
+    expect(c.cards[1]).toMatchObject({tier:1,rankMarks:0});
+    expect(receiveCard(pl,"AHRI","gift",0)).toBe("plan");
+    expect(c.cards[1]).toMatchObject({tier:1,rankMarks:0});
+    expect(c.tokens.build).toBe(2+Math.floor(c.xp/500));
+  });
+  it("awards the same marks with a fixed roster and keeps a gift separate", () => {
+    const s=setup();
+    const pl=s.players[2];
+    pl.collection={...s.players[1].collection!,cards:[{champ:"Veigar",tier:1,builds:[],from:"starter",at:0}]};
+    processMatch(s,match([part({puuid:"p",champion:"Veigar",win:false,assists:12})]),()=>undefined,never);
+    expect(pl.collection.cards[0]).toMatchObject({tier:2,rankMarks:2,pendingBuilds:1});
+    expect(addCapture(pl,"Ahri",6000).result).toBe("gift");
+    expect(pl.collection.cards).toHaveLength(1);
+    expect(pl.collection.gifts).toEqual(["Ahri"]);
+  });
+  it("leaves unowned loans, ignored results and remakes out of rank gains", () => {
+    const s=setup();
+    const pl=s.players[0];
+    for(const [id,champion,duration] of [["invalid","Lux",1900],["remake","Garen",200],["loan","Vex",1900]] as const) {
+      if(id==="loan") s.theme={key:"big",createdAt:100,loans:{a:champion}};
+      processMatch(s,{...match([part({puuid:"a", champion})]),duration,id},()=>undefined,never);
+    }
+    expect(s.matches).toHaveLength(2);
+    expect(s.matches.every(m=>!m.tracked[0].cardRank)).toBe(true);
+    expect(pl.collection!.cards).toHaveLength(1);
+    expect(pl.collection!.cards[0].tier).toBe(1);
   });
 });
 
@@ -278,9 +463,10 @@ describe("wild captures and fatigue panel", () => {
     const solo = (champion: string, start: number) =>
       processMatch(s, { ...match([part({ puuid: "a", champion, win: false, items: [] })]), id: `G${start}`, start }, () => undefined, never, { kills: [] });
     solo("Garen", 10_000);
+    expect(fatigueList(s, s.players[0])).toEqual([]);
+    addCapture(s.players[0], "Darius", 15_000);
     // One game on Garen: playing it again next is the 2nd out of 3.
     expect(fatigueList(s, s.players[0])).toEqual([{ champ: "Garen", games: 1, mult: FATIGUE.mult[1], restIn: 2 }]);
-    s.players[0].collection!.cards.push({ champ: "Darius", tier: 1, builds: [], from: "capture", at: 0 });
     solo("Darius", 20_000);
     expect(fatigueList(s, s.players[0]).find((f) => f.champ === "Garen")?.restIn).toBe(1);
     expect(fatigueList(s, s.players[2])).toEqual([]);

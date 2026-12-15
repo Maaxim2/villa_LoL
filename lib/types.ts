@@ -74,7 +74,7 @@ export interface Player {
   birthday?: boolean;
   roulette?: Pending; // key = champion id
   contract?: Pending; // key = contract key
-  /** Chest re-rolls earned in games (MVP, roulette won, contract done). */
+  /** Shared re-rolls for chests and contracts. */
   rerolls?: number;
   /** Champion collection, XP and tokens. */
   collection?: Collection;
@@ -90,8 +90,10 @@ export interface CardBuild {
 /** A champion card: owning it lets you play the champion and progress. */
 export interface Card {
   champ: string;
-  /** 1 bronze, 2 silver, 3 gold: each new capture of an owned champion upgrades it. */
+  /** 1 Bronze to 9 Challenger. Promotions come from games on this card. */
   tier: number;
+  /** Missing on old cards, which keep the minimum for their saved tier. */
+  rankMarks?: number;
   /** Builds unlocked on this champion, among its most played ones. */
   builds: CardBuild[];
   /** Builds still to draw (filled in after the game, once the stats are fetched). */
@@ -110,8 +112,10 @@ export interface Collection {
   cards: Card[];
   /** Total XP of the weekend; the level is derived from it. */
   xp: number;
-  /** Kills in a row without a capture. */
+  /** Eligible kills and assists since the last capture. */
   pity: number;
+  /** Optional off-road destination for the next eligible game. */
+  hunt?: { region: import("./regions").RegionId; at: number };
   tokens: { build: number; impose: number; mode: number };
   mvps: number;
   /** Fixed-pool players (LePalouf) keep their captures here to offer them. */
@@ -170,7 +174,11 @@ export interface TrackedGame {
   points?: number;
   /** XP earned in this game. */
   xp?: number;
-  /** Champions captured in this game (new card, upgrade, or card to offer). */
+  /** Individual XP contributions, absent on older records. */
+  rewards?: { label: string; xp: number }[];
+  /** Personal card progression, kept separately from captures and Elo. */
+  cardRank?: import("./card-rank").CardRankGain;
+  /** "upgrade" is retained for replays of matches before card ranks. */
   captures?: { champ: string; result: "new" | "upgrade" | "gift" }[];
   /** Map places reached thanks to this game. */
   spots?: string[];
@@ -227,9 +235,11 @@ export interface State {
   /** The last MVP picks the boulet's champion and role for the next game. */
   mvpOrder?: { by: string; target: string; matchId: string };
   /** Game mode picked with a "Choix du mode" token. */
-  mode?: { by: string; mode: string; at: number };
+  mode?: { by: string; mode: string; key?: ActivityKey; at: number };
   /** Team collection milestones already reached. */
   teamMilestones?: number[];
+  /** Group events already launched, once per villa. */
+  mapModes?: string[];
   processed: string[];
   matches: MatchRecord[];
   ledger: LedgerEntry[];

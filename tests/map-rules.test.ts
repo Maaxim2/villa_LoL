@@ -3,7 +3,7 @@ vi.mock("../lib/builds", () => ({ getBuilds: async (champ: string) => ({ champ, 
 import { addXp, CAPTURE, captureMods, captureOdds, involvements, MAP_SPOTS, REGION_BONUS, spotChampion, streakOf } from "../lib/collection";
 import { resolveSpots } from "../lib/collection-server";
 import { championsOf } from "../lib/regions";
-import { defaultState } from "../lib/state";
+import { defaultState, publicView } from "../lib/state";
 import { champRegion, regionAtElo } from "../lib/regions";
 import { ELO_SUMMIT, eloOf, xpForElo } from "../lib/elo";
 import type { MatchSummary, PartSummary, Player } from "../lib/types";
@@ -47,6 +47,43 @@ describe("kill streaks", () => {
 });
 
 describe("map places", () => {
+  it("reads legacy shared stops without replaying them for a slower player", async () => {
+    const s = defaultState();
+    const a = player(), b = { ...player(), puuid: "b" };
+    s.players = [a, b];
+    a.collection!.eventsSeen = ["taverne"];
+    addXp(b, xpForElo(900));
+    expect(publicView(s).mapModes).toEqual(["taverne"]);
+    await resolveSpots(s);
+    expect(s.mode).toBeUndefined();
+    expect(b.collection!.pendingSpots).toBeUndefined();
+  });
+
+  it("runs a shared event only once and keeps blocked encounters in order", async () => {
+    const s = defaultState();
+    const a = player(), b = { ...player(), puuid: "b" };
+    s.players = [a, b];
+    s.activity = { key: "roulette", createdAt: 1 };
+    addXp(a, xpForElo(1450));
+    addXp(b, xpForElo(900));
+    await resolveSpots(s, 1000);
+    expect(s.mode).toBeUndefined();
+    expect(a.collection!.pendingSpots).toEqual(["taverne", "temple", "remparts"]);
+    expect(s.imposed).toHaveLength(1);
+    s.activity = undefined;
+    await resolveSpots(s, 2000);
+    expect(s.mapModes).toEqual(["taverne"]);
+    expect(b.collection!.pendingSpots).toBeUndefined();
+    expect(a.collection!.pendingSpots).toEqual(["temple", "remparts"]);
+    expect(s.imposed).toHaveLength(1);
+    expect(s.mode?.at).toBe(2000);
+    s.imposed = undefined;
+    await resolveSpots(s, 3000);
+    expect(s.imposed).toHaveLength(1);
+    expect(a.collection!.pendingSpots).toEqual(["temple"]);
+    expect(s.mode?.at).toBe(2000);
+  });
+
   it("trigger once when their Elo is reached", () => {
     const pl = player();
     addXp(pl, xpForElo(1000));

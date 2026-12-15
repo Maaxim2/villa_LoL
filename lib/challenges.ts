@@ -1,5 +1,5 @@
 import { eloOf, rankOf } from "./elo";
-import { addCapture, applyCollection, gameCounts, isGivenChamp, XP_PER_POINT, type CollectionInput } from "./collection";
+import { addCapture, applyCollection, gameCounts, goalsFor, isGivenChamp, XP_PER_POINT, type CollectionInput } from "./collection";
 import type {
   ChampInfo,
   LedgerEntry,
@@ -22,8 +22,8 @@ const teammates = (p: PartSummary, m: MatchSummary) =>
 
 export const CONTRACTS: Record<string, { label: string; test: Test }> = {
   pacifist: {
-    label: "Gagner avec plus d'assists que de kills (x2)",
-    test: (p) => p.win && p.assists >= p.kills * 2,
+    label: "Gagner avec au moins une assist et deux fois plus d’assists que de kills",
+    test: (p) => p.win && p.assists > 0 && p.assists >= p.kills * 2,
   },
   pinks: { label: "Acheter au moins 4 Pink wards", test: (p) => p.pinks >= 4 },
   clean: {
@@ -283,17 +283,21 @@ export function rouletteDraw(champions: string[], pool: string[] | undefined, rn
 }
 
 export function scoreFor(p: PartSummary, m: MatchSummary): number {
-  const team = teammates(p, m);
-  const teamDmg = team.reduce((s, t) => s + t.damage, 0) || 1;
-  const kda = (p.kills + p.assists) / Math.max(1, p.deaths);
-  return kda + (p.damage / teamDmg) * 10 + (p.vision / minutes(m)) * 2 + (p.win ? 2 : 0);
+  // No single stat can dominate. A support and a carry meeting their role
+  // targets get the same credit for damage and vision.
+  const g = goalsFor(p.position);
+  const ratio = kda(p);
+  const participation = Math.min(1, Math.max(0, p.killParticipation));
+  const dmg = Math.min(1.5, p.damage / minutes(m) / g.dmg);
+  const vision = Math.min(1.5, p.vision / minutes(m) / g.vision);
+  return 4 * ratio / (ratio + 3) + 4 * participation + dmg + vision + (p.win ? 2 : 0);
 }
 
 /** The ranking: by Elo (progression of the weekend), then by wins. */
 export function totals(state: State) {
   return state.players
     .map((pl) => {
-      const games = state.matches.filter((m) => m.tracked.some((t) => t.puuid === pl.puuid));
+      const games = state.matches.filter((m) => m.tracked.some((t) => t.puuid === pl.puuid && t.counted !== false));
       const elo = eloOf(pl.collection?.xp);
       const rank = rankOf(elo);
       return {
@@ -304,8 +308,8 @@ export function totals(state: State) {
         cards: (pl.collection?.cards.length ?? 0) + (pl.collection?.gifts?.length ?? 0),
         games: games.length,
         wins: games.filter((m) => m.tracked.find((t) => t.puuid === pl.puuid)?.win).length,
-        mvps: state.matches.filter((m) => m.mvp === pl.puuid).length,
-        boulets: state.matches.filter((m) => m.boulet === pl.puuid).length,
+        mvps: games.filter((m) => m.mvp === pl.puuid).length,
+        boulets: games.filter((m) => m.boulet === pl.puuid).length,
         lastChampion: games[0]?.tracked.find((t) => t.puuid === pl.puuid)?.champion,
         profileIcon: pl.profileIcon,
         birthday: !!pl.birthday,
@@ -386,7 +390,7 @@ export function processMatch(
     tracked.map((p) => {
       const c = byPuuid.get(p.puuid)!.collection;
       return [p.puuid, {
-        tiers: new Map((c?.cards ?? []).map((x) => [x.champ, x.tier])),
+        owned: new Set((c?.cards ?? []).map((x) => x.champ)),
         gifts: c?.gifts?.length ?? 0,
         xp: c?.xp ?? 0,
         seen: c?.eventsSeen?.length ?? 0,
@@ -425,10 +429,10 @@ export function processMatch(
         if (p.win) add(p.puuid, POINTS.rouletteWin, `Roulette : victoire avec ${wanted}`);
         notes.push(`[chest] ${pl.gameName} a joué ${wanted} (roulette)${p.win ? " et a gagné !" : ""}`);
         if (p.win) reroll(p.puuid, "victoire avec le coffre");
-        // Collection: winning with the chest champion captures it (or upgrades the card).
+        // Winning the chest grants a capture. Only playing the card increases its rank.
         if (p.win && state.collectionOn && !pl.pool?.length) {
           const res = addCapture(pl, pl.roulette.key, m.start, input.champions, rnd);
-          const what = res.dup ? `a déjà ${res.dup} : capture ${res.champ} à la place` : res.result === "new" ? `capture sa carte ${res.champ}` : res.result === "upgrade" ? `améliore sa carte ${res.champ}` : `a déjà sa carte ${res.champ} au max`;
+          const what = res.dup ? `a déjà ${res.dup} : capture ${res.champ} à la place` : res.result === "new" ? `capture sa carte ${res.champ}` : `reçoit un plan de stuff pour le doublon de ${res.champ}`;
           notes.push(`[capture] Coffre gagné : ${pl.gameName} ${what}`);
         }
       } else {
@@ -461,7 +465,8 @@ export function processMatch(
   }
 
   // Group challenges need at least 2 of us in the same game.
-  if (tracked.length >= 2) {
+  const eligible = tracked.filter((p) => counts(p.puuid));
+  if (eligible.length >= 2) {
     // Theme
     const theme = state.theme;
     if (theme && m.start >= theme.createdAt) {
@@ -469,35 +474,42 @@ export function processMatch(
       if (t) {
         // Fixed-pool players are exempt: they only need to be on one of their champions.
         const fixed = (p: PartSummary) => !!byPuuid.get(p.puuid)?.pool?.length;
-        const poolOk = tracked.filter(fixed).every((p) => byPuuid.get(p.puuid)!.pool!.some((c) => c.toLowerCase() === p.champion.toLowerCase()));
-        const others = tracked.filter((p) => !fixed(p)).map((p) => p.champion);
+        const poolOk = eligible.filter(fixed).every((p) => byPuuid.get(p.puuid)!.pool!.some((c) => c.toLowerCase() === p.champion.toLowerCase()));
+        const others = eligible.filter((p) => !fixed(p)).map((p) => p.champion);
         const ok = poolOk && (others.length === 0 || t.test(others, champInfo));
-        if (ok) for (const p of tracked) add(p.puuid, POINTS.theme, `Thème : ${t.label}`);
+        if (ok) for (const p of eligible) add(p.puuid, POINTS.theme, `Thème : ${t.label}`);
         notes.push(`[theme] Thème « ${t.label} » ${ok ? "respecté" : "pas respecté"}`);
       }
       state.theme = undefined;
     }
 
     // MVP / Boulet
-    const scored = tracked.map((p) => ({ p, s: scoreFor(p, m) })).sort((a, b) => b.s - a.s);
-    rec.mvp = scored[0].p.puuid;
-    rec.boulet = scored[scored.length - 1].p.puuid;
-    rec.gage = pick(GAGES, rnd);
-    if (byPuuid.get(rec.boulet)?.pool?.length) rec.gage = rec.gage.replace("le champion choisi", "le poste choisi");
-    add(rec.mvp, POINTS.mvp, "MVP de la game");
-    reroll(rec.mvp, "MVP");
+    const scored = eligible.map((p) => ({ p, s: scoreFor(p, m) })).sort((a, b) => b.s - a.s);
+    if (scored[0].s !== scored[scored.length - 1].s) {
+      // Break exact ties within each extreme without favoring Riot's participant order.
+      const tied = (score: number) => pick(scored.filter((x) => x.s === score), rnd).p.puuid;
+      rec.mvp = tied(scored[0].s);
+      rec.boulet = tied(scored[scored.length - 1].s);
+      rec.gage = pick(GAGES, rnd);
+      if (byPuuid.get(rec.boulet)?.pool?.length) rec.gage = rec.gage.replace("le champion choisi", "le poste choisi");
+      add(rec.mvp, POINTS.mvp, "MVP de la game");
+      reroll(rec.mvp, "MVP");
+    }
   }
 
-  // The pre-game draw was for this game: a new one can be drawn.
-  if (state.activity && m.start >= state.activity.createdAt) state.activity = undefined;
+  // Solo games cannot consume a theme that still needs a group.
+  if (eligible.length) {
+    if (state.activity && m.start >= state.activity.createdAt && !(state.activity.key === "theme" && state.theme)) state.activity = undefined;
+    if (state.mode && m.start >= state.mode.at && !(state.mode.key === "theme" && state.theme)) state.mode = undefined;
+  }
 
-  // Challenges bring Elo: every point is worth XP_PER_POINT XP. Wins and MVP already give XP.
+  // Wins and MVP already give XP.
   const bonusXp: Record<string, number> = {};
   for (const e of ledger) {
     if (!counts(e.puuid) || e.label === "Victoire" || e.label === "MVP de la game") continue;
     bonusXp[e.puuid] = (bonusXp[e.puuid] ?? 0) + e.points * XP_PER_POINT;
   }
-  applyCollection(state, m, tracked, counts, rec.mvp, notes, { ...input, bonusXp, given }, rnd);
+  const { rewards, cardRanks } = applyCollection(state, m, tracked, counts, rec.mvp, notes, { ...input, bonusXp, given }, rnd);
 
   // The MVP picks the boulet's champion and role for the next game.
   if (rec.mvp && rec.boulet && rec.mvp !== rec.boulet && state.collectionOn) {
@@ -517,13 +529,16 @@ export function processMatch(
     if (!c || !b) continue;
     const caps: NonNullable<typeof t.captures> = [];
     for (const card of c.cards) {
-      const was = b.tiers.get(card.champ);
-      if (was == null) caps.push({ champ: card.champ, result: "new" });
-      else if (card.tier > was) caps.push({ champ: card.champ, result: "upgrade" });
+      if (!b.owned.has(card.champ)) caps.push({ champ: card.champ, result: "new" });
     }
     for (const g of (c.gifts ?? []).slice(b.gifts)) caps.push({ champ: g, result: "gift" });
     if (caps.length) t.captures = caps;
-    if (c.xp > b.xp) t.xp = c.xp - b.xp;
+    const gain = cardRanks.get(t.puuid);
+    if (gain) t.cardRank = gain;
+    if (c.xp > b.xp) {
+      t.xp = c.xp - b.xp;
+      t.rewards = rewards.get(t.puuid);
+    }
     const spots = (c.eventsSeen ?? []).slice(b.seen);
     if (spots.length) t.spots = spots;
   }
