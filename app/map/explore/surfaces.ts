@@ -4,14 +4,15 @@ import { WORLD } from "../trail";
 
 // Physics uses the atlas coordinates (x east, z south) and world heights.
 // Interpolate the actual two triangles of each cell, including the shoreline.
-export function terrainHeight(t: Terrain, x: number, z: number) {
+export function terrainHeight(t: Terrain, x: number, z: number, submerged = false) {
   const u = THREE.MathUtils.clamp((x + PAD) / CELL, 0, GRID.w - 1.001);
   const v = THREE.MathUtils.clamp((z + PAD) / CELL, 0, GRID.h - 1.001);
   const i = Math.floor(v) * GRID.w + Math.floor(u);
   const a = u % 1, b = v % 1, h = t.height;
-  return Math.max(0, a + b <= 1
+  const level = a + b <= 1
     ? h[i] * (1 - a - b) + h[i + 1] * a + h[i + GRID.w] * b
-    : h[i + GRID.w + 1] * (a + b - 1) + h[i + 1] * (1 - b) + h[i + GRID.w] * (1 - a));
+    : h[i + GRID.w + 1] * (a + b - 1) + h[i + 1] * (1 - b) + h[i + GRID.w] * (1 - a);
+  return submerged ? level : Math.max(0,level);
 }
 
 type Solid = {
@@ -27,7 +28,7 @@ const rounded = new Set(["round", "taper", "flare", "stone", "spur", "spire", "d
 
 /** Build a small spatial index from the scenery's own transforms. A move only
  * tests nearby solids, never raycasts every tree or every house in a city. */
-export function buildSurfaces(terrain: Terrain, world: THREE.Scene, galleon?: THREE.Group) {
+export function buildSurfaces(terrain: Terrain | number, world: THREE.Object3D, galleon?: THREE.Group) {
   const cells: Solid[][] = [];
   const transform = new THREE.Matrix4(), centre = new THREE.Vector3(), size = new THREE.Vector3();
   function add(mesh: THREE.Mesh, matrix: THREE.Matrix4) {
@@ -57,7 +58,7 @@ export function buildSurfaces(terrain: Terrain, world: THREE.Scene, galleon?: TH
   }
   world.updateMatrixWorld(true);
   world.traverseVisible(o => {
-    if (!(o instanceof THREE.Mesh) || o.parent === galleon || !o.material.visible || decoration.has(o.name)) return;
+    if (!(o instanceof THREE.Mesh) || o.parent === galleon || !o.material.visible || decoration.has(o.name) || o.userData.decorative) return;
     if ((o.geometry instanceof THREE.PlaneGeometry && o.name !== "eaves") || o.geometry instanceof THREE.TorusGeometry) return;
     if (o instanceof THREE.InstancedMesh) {
       for (let i = 0; i < o.count; i++) {
@@ -75,8 +76,8 @@ export function buildSurfaces(terrain: Terrain, world: THREE.Scene, galleon?: TH
 
   // Query both sides of an opening. It is possible to land on a bridge,
   // walk across it, or glide through the arch below it.
-  function sample(x: number, z: number, head: number, radius = 0) {
-    const land = terrainHeight(terrain, x, z);
+  function sample(x: number, z: number, head: number, radius = 0, submerged = false) {
+    const land = typeof terrain === "number" ? terrain : terrainHeight(terrain,x,z,submerged);
     let floor = land, ceiling = Infinity;
     if (deck && galleon) {
       const X = x-WORLD.w/2, Z = z-WORLD.h/2;
@@ -84,7 +85,11 @@ export function buildSurfaces(terrain: Terrain, world: THREE.Scene, galleon?: TH
         ray.ray.origin.set(X,120,Z);
         hits.length = 0;
         ray.intersectObjects(deck,false,hits);
-        if (hits.length) floor = Math.max(floor,hits[0].point.y);
+        if (hits.length) {
+          const keel = galleon.position.y - 2*galleon.scale.y;
+          if (head < keel) ceiling = keel;
+          else floor = Math.max(floor,hits[0].point.y);
+        }
       }
     }
     const nearby = cells[bucket(z)*columns + bucket(x)];

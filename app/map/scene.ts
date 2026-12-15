@@ -24,6 +24,7 @@ export interface MapScene {
   /** Centre the camera on a map point. */
   focus(x: number, y: number, encounter?:boolean): void;
   setNight(night: boolean): void;
+  setTracing(on:boolean): void;
   setLandscape(hide: boolean): void;
   setBeacons(lit: boolean[]): void;
   /** Places on the road: champions met and mode places. Tapping one picks "spot:<id>". */
@@ -50,7 +51,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-1,1,1,-1,1,8000);
   const cached = backdrop(renderer,small);
-  const water = buildArchipelago(scene,terrain,cached.texture);
+  const water = buildArchipelago(scene,terrain,cached.texture,cached.depth);
   let moving = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let previous = 0, elapsed = 0;
   const interval = 1000/(small ? 22 : 30);
@@ -114,6 +115,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   let spots: Spots | undefined;
   let landscape = false;
   let exploring = false;
+  let lastWorld = scene;
   let tour: ReturnType<typeof createExploration> | undefined;
   const summit = toScene(terrain,1315,22,82).y;
   let overview = true;
@@ -245,6 +247,11 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
       dirty = true;
     },
     setNight: applyNight,
+    setTracing(on) {
+      water.setTracing(on);
+      cached.setTracing(on);
+      dirty = true;
+    },
     setLandscape(hide) {
       if (landscape === hide) return;
       landscape = hide;
@@ -317,13 +324,20 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
       if (!active && !dirty && skipAmbient) return false;
       const changed = dirty;
       dirty = false;
+      if(changed) water.fadeLights(active?.camera.position);
       if (moving) {
         if (previous) elapsed += Math.min(time-previous,130)/1000;
         previous = time;
         water.animate(elapsed);
         traffic(elapsed);
       }
-      cached.draw(scene,water.effects,active?.camera ?? camera,changed,night);
+      const world=active?.world ?? scene;
+      if(world!==lastWorld) {
+        renderer.shadowMap.needsUpdate=true;
+        lastWorld=world;
+      }
+      cached.draw(world,active?.effects ?? water.effects,active?.camera ?? camera,
+        changed,night,active?.sun ?? sun.position,active?.submerged,elapsed);
       return !active && changed;
     },
     dispose() {

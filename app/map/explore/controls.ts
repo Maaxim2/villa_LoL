@@ -39,7 +39,7 @@ export function bindControls(
     player.stop();
   }
   const commands = new Set(["z","q","s","d","w","a","arrowup","arrowdown","arrowleft","arrowright",
-    "shift"," ","c","i","j","k","l","r","m","?","+","-","="]);
+    "shift"," ","c","e","i","j","k","l","r","m","?","+","-","="]);
   function keyboard(e: KeyboardEvent) {
     const key = e.key.toLowerCase();
     if (!commands.has(key)) return;
@@ -51,7 +51,9 @@ export function bindControls(
     if (e.repeat) return;
     keys.add(key);
     if (key==="m" || key==="?") { reset(); open(key==="m" ? "travel" : "help"); return; }
+    if (key==="e" && (player.inside || player.door)) { reset(); player.interact(); return; }
     if (key===" ") input.jump = true;
+    if (key==="c") input.dive = true;
     if (key==="r") player.look(directionDelta(pose.yaw,pose.facing),.15-pose.pitch);
     if (key==="+" || key==="=" || key==="-") player.zoom(key==="-" ? 1.15 : 1/1.15);
     sync();
@@ -121,6 +123,7 @@ export function bindControls(
     descend.setPointerCapture(e.pointerId);
     descend.dataset.pressed = "true";
     descending = e.pointerId;
+    input.dive = true;
     sync();
   },options);
   for (const event of ["pointerup","pointercancel","lostpointercapture"] as const) {

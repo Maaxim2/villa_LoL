@@ -180,6 +180,23 @@ function stride(leg: Leg, pace:number, run:number, hipHeight:number, slope:numbe
   forearm.rotation.x = lerp(.35 + .84*pace + run*.13, .27, air);
 }
 
+// Sweep the hands outwards, pull them back under the shoulders and
+// streamline them again. Offset the kick at the knee and the ankle.
+function stroke(leg:Leg, phase:number, effort:number, swim:number) {
+  const { side, upper, forearm, hip, knee, ankle } = leg;
+  const pull = .5 - .5*Math.cos(phase);
+  const recovery = Math.max(0,-Math.sin(phase));
+  const kick = 2*phase + (side===1 ? Math.PI : 0);
+  const swing = lerp(1.03+.34*Math.cos(phase),2.92-2.37*pull,effort);
+  upper.rotation.z = lerp(upper.rotation.z,side*swing,swim);
+  upper.rotation.x = lerp(upper.rotation.x,.16+.78*recovery,swim);
+  forearm.rotation.x = lerp(forearm.rotation.x,.18+.57*pull+.95*recovery,swim);
+  hip.rotation.z = lerp(hip.rotation.z,side*(.21-.115*effort),swim);
+  hip.rotation.x = lerp(hip.rotation.x,.13+(.12+.22*effort)*Math.sin(kick),swim);
+  knee.rotation.x = lerp(knee.rotation.x,-.14-(.17+.12*effort)*(1+Math.cos(kick-.5)),swim);
+  ankle.rotation.x = lerp(ankle.rotation.x,-.79+.15*Math.sin(kick-1),swim);
+}
+
 export function traveller(surface: Surfaces) {
   const fabric = new THREE.MeshStandardMaterial({vertexColors:true, roughness:.54, metalness:.16, side:THREE.DoubleSide});
   const glow = new THREE.MeshBasicMaterial({vertexColors:true, side:THREE.DoubleSide});
@@ -197,13 +214,19 @@ export function traveller(surface: Surfaces) {
   const trails = wings.map(wing=>wingTrail(wing,end));
   const group = new THREE.Group();
   group.add(root,...trails.map(t=>t.mesh));
-  let flight = 0, air = 0;
+  let flight = 0, air = 0, swim = 0;
   function animate(p: Pose, dt: number, time: number, camera: THREE.Camera, motion: boolean) {
-    if (p.age === 0) flight = air = 0;
+    if (p.age === 0) {
+      flight = 0;
+      air = swim = Number(p.swimming);
+    }
     const pace = smoothstep(p.speed,0,WALK*.94), run = smoothstep(p.speed,WALK,RUN);
     const wave = Math.sin(p.stride)*pace, idle = Math.sin(time*2.7)*(1-pace);
     flight = damp(flight, p.flying ? 1 : 0, 8, dt);
     air = damp(air, p.grounded ? 0 : 1, 16, dt);
+    swim = damp(swim, Number(p.swimming), 10, dt);
+    const effort = smoothstep(Math.hypot(p.speed,p.vy),0,21);
+    const phase = p.stride;
     const leftReach = plant(legs[0],p,surface,pace,run,dt);
     const rightReach = plant(legs[1],p,surface,pace,run,dt);
     const slope = clamp(Math.atan2(legs[1].level-legs[0].level,.31),-.36,.36);
@@ -211,14 +234,18 @@ export function traveller(surface: Surfaces) {
     const hipHeight = lerp(Math.max(bob-.105,Math.min(bob,leftReach,rightReach)),bob,air);
     root.position.set(p.x - WORLD.w/2, p.bodyY, p.z - WORLD.h/2);
     root.rotation.y = -p.facing;
-    hips.position.y = hipHeight + flight*.037*Math.sin(time*3.6);
-    hips.rotation.z = -.25*p.bank - wave*.026;
-    chest.rotation.x = -.019 - pace*(.101+.14*run) - flight*.107 + idle*.016;
+    hips.position.y = hipHeight + flight*.037*Math.sin(time*3.6) + swim*(.07+.048*Math.sin(phase));
+    hips.rotation.x = swim*(-.64-.68*effort+.44*clamp(p.vy/25,-1,1)+.07*Math.sin(phase));
+    hips.rotation.z = -.25*p.bank - wave*.026 + .082*swim*Math.sin(phase);
+    chest.rotation.x = (-.019 - pace*(.101+.14*run) - flight*.107 + idle*.016)*(1-swim);
     chest.rotation.y = wave*.117*(1-air);
-    head.rotation.set(-chest.rotation.x*.74 + idle*.036, .13*Math.sin(time*1.2)*(1-pace), .034*wave);
+    head.rotation.set(-chest.rotation.x*.74 + idle*.036 + swim*.56, .13*Math.sin(time*1.2)*(1-pace), .034*wave);
     back.rotation.z = time*.156;
-    for (const leg of legs) stride(leg,pace,run,hipHeight,slope,air,flight);
-    cape.flutter(time,pace,flight,p.bank);
+    for (const leg of legs) {
+      stride(leg,pace,run,hipHeight,slope,air,flight);
+      if (swim>.001) stroke(leg,phase,effort,swim);
+    }
+    cape.flutter(time,pace,flight,p.bank,swim);
     for (let i=0; i<2; i++) {
       const wing = wings[i], side = i*2-1;
       wing.visible = flight > .01;
@@ -227,7 +254,7 @@ export function traveller(surface: Surfaces) {
       wing.rotation.set(.16,-side*.92*(1-flight),side*(.087*Math.sin(time*4)+.034+p.vy*.002));
       trails[i].update(camera,motion ? smoothstep(flight,.76,1)*smoothstep(p.speed,18,62) : 0);
     }
-    return Math.abs(flight-Number(p.flying))>.002 || Math.abs(air-Number(!p.grounded))>.002;
+    return Math.abs(flight-Number(p.flying))>.002 || Math.abs(air-Number(!p.grounded))>.002 || Math.abs(swim-Number(p.swimming))>.002;
   }
   return { group, animate, dispose: cape.dispose };
 }

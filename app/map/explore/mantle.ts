@@ -86,14 +86,14 @@ export function mantle(parent: THREE.Object3D) {
   parent.add(cloth);
   const { position: pos, uv } = g.attributes;
   (pos as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
-  function flutter(time: number, pace: number, flight: number, turn: number) {
+  function flutter(time: number, pace: number, flight: number, turn: number, swim: number) {
     for (let i = 0; i < pos.count; i++) {
       const u = uv.getX(i) * 2 - 1, t = 1 - uv.getY(i);
       const fold = Math.cos(11*u + 1.8*t + .4*Math.sin(time*2 - t*3));
       const sway = Math.sin(time*3 - 4*t + u) * .045 + turn * .35;
       const w = .258 + t * (.168 + .094*flight);
-      const lift = (.11 + pace*.22 + flight*.19) * t;
-      const ripple = Math.sin(8*t - time*(3 + 5*pace) + u*2) * (.026 + pace*.048) * t;
+      const lift = (.11 + pace*.22 + flight*.19 + swim*(.65-.49*pace)) * t;
+      const ripple = Math.sin(8*t - time*(3 + 5*pace-2*swim) + u*2) * (.026 + pace*.048+swim*.047) * t;
       const hem = t * (1.157 - .15*Math.abs(u) + .032*fold);
       const x = w*u + sway*t*t;
       const y = .593 - hem * Math.cos(lift) + ripple*pace;

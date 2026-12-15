@@ -37,6 +37,7 @@ function rockTexture() {
   tex.generateMipmaps = true;
   tex.magFilter = THREE.LinearFilter;
   tex.minFilter = THREE.LinearMipmapLinearFilter;
+  tex.anisotropy = 4;
   tex.needsUpdate = true;
   return tex;
 }
@@ -94,7 +95,26 @@ function islands(t: Terrain, rock: THREE.Texture, shade: Float32Array) {
   geometry.setIndex(faces);
   geometry.setAttribute("color",colors);
   geometry.computeVertexNormals();
-  const mesh = new THREE.Mesh(geometry,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.96,map:rock,bumpMap:rock,bumpScale:1.35}));
+  const ground=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.91,map:rock,bumpMap:rock,bumpScale:.42});
+  // Blend three projections on the cliffs so that a near-vertical slope
+  // retains fine stone grain. Mipmaps filter this detail out in the atlas.
+  ground.onBeforeCompile=shader=>{
+    const varying="varying vec3 cliffPosition, cliffBlend;\n";
+    shader.vertexShader=varying+shader.vertexShader.replace("#include <uv_vertex>",`
+      #include <uv_vertex>
+      cliffPosition=position/21.;
+      vec3 weights=pow(abs(normal),vec3(4.));
+      cliffBlend=weights/max(.001,dot(weights,vec3(1.)));
+      vBumpMapUv*=4.8;
+    `);
+    shader.fragmentShader=varying+shader.fragmentShader.replace("#include <map_fragment>",`
+      #include <map_fragment>
+      vec3 grain=vec3(texture2D(map,cliffPosition.zy).r,texture2D(map,cliffPosition.xz).r,texture2D(map,cliffPosition.xy).r);
+      float detail=dot(grain,cliffBlend)-.77;
+      diffuseColor.rgb*=max(.41,1.+detail*1.04);
+    `);
+  };
+  const mesh = new THREE.Mesh(geometry,ground);
   mesh.receiveShadow = mesh.castShadow = true;
   return mesh;
 }
@@ -253,15 +273,16 @@ function viaduct(scene: THREE.Scene, t: Terrain, rock: THREE.Texture, x: number,
   const radius = length/spans/2;
   const shape = new THREE.Shape();
   shape.moveTo(0,deck);
-  shape.lineTo(0,-2);
+  const foundation=-80;
+  shape.lineTo(0,foundation);
   for (let i=0; i<spans; i++) {
     const centre = radius*(2*i+1);
-    shape.lineTo(centre-radius+3,-2);
+    shape.lineTo(centre-radius+3,foundation);
     shape.lineTo(centre-radius+3,deck-radius-5);
     shape.absarc(centre,deck-radius-5,radius-3,Math.PI,0,true);
-    shape.lineTo(centre+radius-3,-2);
+    shape.lineTo(centre+radius-3,foundation);
   }
-  shape.lineTo(length,-2);
+  shape.lineTo(length,foundation);
   shape.lineTo(length,deck);
   shape.closePath();
   const g = new THREE.Group();
@@ -348,9 +369,9 @@ export function buildIslands(scene: THREE.Scene, t: Terrain, rock: THREE.Texture
   for (const [x,z,x2,z2,count] of Object.values(bridges)) viaduct(scene,t,rock,x,z,x2,z2,count);
 }
 
-export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Texture) {
+export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Texture, depth:THREE.DepthTexture) {
   const effects = new THREE.Scene();
-  const water = runningWater(effects,t,coast);
+  const water = runningWater(effects,t,coast,depth);
   const rock = rockTexture();
   buildIslands(scene,t,rock);
 
@@ -464,6 +485,13 @@ export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Tex
   }
   return {
     effects,
+    fadeLights(eye?:THREE.Vector3) {
+      for (const lamp of lights.children) {
+        const material=(lamp as THREE.Sprite).material;
+        material.opacity=eye ? THREE.MathUtils.smoothstep(lamp.position.distanceTo(eye),27,95) : 1;
+      }
+    },
+    setTracing:water.setTracing,
     animate(seconds:number){
       current.uniforms.time.value=seconds;
       water.animate(seconds);

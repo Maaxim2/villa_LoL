@@ -20,7 +20,7 @@ export function followCamera(surface: Surfaces) {
   }
   function update(p: Pose, dt: number, animate: boolean, reset: boolean) {
     const portrait = 1 - smoothstep(camera.aspect, .52, 1.15);
-    const intro = animate ? 1 - smoothstep(p.age, 0, 1.12) : 0;
+    const intro = animate && !p.indoors && !p.swimming ? 1 - smoothstep(p.age, 0, 1.12) : 0;
     flying = reset ? 0 : damp(flying, p.flying ? 1 : 0, 5, dt);
     const fov = 56 + 12 * portrait + (animate ? 4 * smoothstep(p.speed, RUN*.7, 75) : 0);
     const lensChanged = Math.abs(fov - camera.fov) > .01;
@@ -35,9 +35,10 @@ export function followCamera(surface: Surfaces) {
     distance = reset ? desired : damp(distance, desired, 11, dt);
     if (Math.abs(distance - desired) < .01) distance = desired;
     const reach = distance + 19 * intro;
-    const ceiling = surface(p.x,p.z,p.y+HEIGHT,.55).ceiling;
+    const ceiling = surface(p.x,p.z,p.y+HEIGHT,.55,p.swimming).ceiling;
     const covered = Number.isFinite(ceiling);
-    const focus = Math.min(ceiling-1.15,p.bodyY + HEIGHT * lerp(.69, .98, smoothstep(distance, 14, 25)));
+    const level=p.swimming ? .7 : lerp(.69,p.indoors ? 1.18 : .98,smoothstep(distance,14,p.indoors?23:25));
+    const focus = Math.min(ceiling-1.15,p.bodyY + HEIGHT * level);
     targetY = reset ? focus : clamp(damp(targetY, focus, 14, dt), focus - 1.5, Math.min(ceiling-.9,focus+1.4));
     if (Math.abs(focus - targetY) < .002) targetY = focus;
     target.set(p.x - WORLD.w/2, targetY, p.z - WORLD.h/2);
@@ -45,7 +46,11 @@ export function followCamera(surface: Surfaces) {
     const sin = Math.sin(yaw), cos = Math.cos(yaw);
     // Sample along the boom, not just at the eye: a ridge or arch can
     // hide the character even when the camera itself is in the clear.
-    const basePitch = Math.min(overhead,Math.max(p.pitch + intro*.32 + flying*.15, Math.asin(clamp((2 - targetY)/reach, -1, 1))));
+    // Keep both the camera and the swimmer on the same side of the
+    // waterline, even with a long boom or a steep downward look.
+    const waterline = Math.asin(clamp(Math.max(0,-targetY-1)/reach,0,1));
+    const basePitch = p.swimming ? Math.min(p.pitch,waterline) :
+      Math.min(overhead,Math.max(p.pitch + intro*.32 + flying*.15, Math.asin(clamp((2 - targetY)/reach, -1, 1))));
     const low = p.bodyY + HEIGHT*.21;
     function clearance(pitch: number) {
       const up = Math.sin(pitch), back = Math.cos(pitch);
@@ -54,7 +59,8 @@ export function followCamera(surface: Surfaces) {
       for (let d = 1; d <= reach + 1; d += 1) {
         const y = targetY + up * d;
         const bottom = lerp(low,targetY,d/reach) + up*d;
-        const s = surface(p.x + eye.x*d, p.z + eye.z*d, y + .4, .55);
+        const s = surface(p.x + eye.x*d, p.z + eye.z*d, y + .4, .55, p.swimming);
+        if (p.swimming && targetY<0 && y>-.45) return Math.max(0,d-1.3);
         if (s.floor > bottom - .35) return Math.max(0, d - 1.3);
       }
       return reach;
@@ -70,15 +76,16 @@ export function followCamera(surface: Surfaces) {
     if (covered && free < need) {
       for (let a=Math.min(0,basePitch); a>=-.46 && free<need; a-=.055) tryAngle(a);
     }
-    for (let a=basePitch; free < need && a<overhead;) {
-      a = Math.min(overhead,a+.065);
+    const maximum = p.swimming ? waterline : overhead;
+    for (let a=basePitch; free < need && a<maximum;) {
+      a = Math.min(maximum,a+.065);
       tryAngle(a);
     }
     // Climb out of collision immediately, settle gently as the ridge recedes.
     clearancePitch = reset ? 0 : damp(clearancePitch,0,9,dt);
     if (Math.abs(clearancePitch) < .001) clearancePitch = 0;
     if (Math.abs(pitch-basePitch)<Math.abs(clearancePitch)) {
-      const eased = clamp(basePitch+clearancePitch,-.46,overhead);
+      const eased = clamp(basePitch+clearancePitch,p.swimming ? -1.12 : -.46,maximum);
       const gap = clearance(eased);
       if (gap >= Math.min(free,need)) { pitch = eased; free = gap; }
     }
@@ -87,6 +94,7 @@ export function followCamera(surface: Surfaces) {
     if (Math.abs(free - arm) < .01) arm = free;
     eye.set(-sin*Math.cos(pitch),Math.sin(pitch),cos*Math.cos(pitch));
     eye.multiplyScalar(Math.max(arm, covered ? .45 : 4)).add(target);
+    if (p.swimming && targetY<0) eye.y = Math.min(eye.y,-.35);
     target.y = lerp(p.bodyY+HEIGHT*.55, targetY, smoothstep(arm,6,22));
     const changed = reset || lensChanged || !camera.position.equals(eye) || !lastTarget.equals(target);
     lastTarget.copy(target);

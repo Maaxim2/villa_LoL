@@ -365,6 +365,9 @@ export function Atlas({ state: s, me, busy, go, send, players, night }: Props) {
         <p>Choisis une région pour voir ses champions et son bonus. Affiche les étapes pour découvrir les défis et les rencontres. Sur l’atlas, cherche les petits reflets à quatre branches.</p>
         <p>En relief, sélectionne une région pour t’en approcher, puis touche à nouveau son nom pour voir ses champions. Fais glisser pour tourner et pince pour zoomer. Le menu Régions permet aussi d’afficher les rangs, les étapes ou le paysage seul. Utilise la cible pour revenir à la vue d’ensemble.</p>
         <p>Avec <b>Invoquer</b>, explore la région sélectionnée à la troisième personne. Déplace-toi avec le joystick, ZQSD, WASD ou les flèches. Maintiens les ailes ou la barre d’espace pour survoler une falaise. La mini-carte permet de changer de région sans déplacer ton pion.</p>
+        <p>Au ras de l’eau, touche <b>Plonger</b> ou appuie sur C. Maintiens <b>Remonter</b> ou Espace pour refaire surface. La mini-carte propose un accès direct au récif englouti.</p>
+        <p>Repère les portes au losange turquoise. Appuie sur E ou touche <b>Entrer</b> pour visiter le bâtiment, puis <b>Sortir</b> pour retrouver la rue.</p>
+        <p>Le bouton <b>Ray tracing</b> (RT) active les reflets et l’éclairage indirect. Tu peux le désactiver pour gagner en fluidité.</p>
         <button className="btn" onClick={() => go("lb")}>Voir le barème</button>
       </Modal>}
       {panel === "region" && <Modal title={info.name} close={close}>

@@ -54,13 +54,34 @@ function buildingParts() {
 }
 type Part = keyof ReturnType<typeof buildingParts>;
 
+// Wall panels are reused on thousands of differently sized buildings.
+// Encode the UV basis once per vertex. The shader multiplies it by the
+// actual dimensions of the instance, keeping the draw calls batched.
+function courses(part:Part,g:THREE.BufferGeometry) {
+  if (g.hasAttribute("courses")) return;
+  const { position:p, normal:n, uv } = g.attributes;
+  const basis = new THREE.BufferAttribute(new Float32Array(p.count*4),4);
+  const rounded=["round","flare","taper","spire","dome"].includes(part);
+  for(let i=0;i<p.count;i++) {
+    const x=p.getX(i), y=p.getY(i), z=p.getZ(i);
+    const ax=Math.abs(n.getX(i)), ay=Math.abs(n.getY(i)), az=Math.abs(n.getZ(i));
+    if (ay>.99 || part==="eaves" || part==="dome") basis.setXYZW(i,x,0,0,z);
+    else if(rounded || part==="roof") {
+      const arc=uv.getX(i)*(part==="roof"?2:Math.PI*.5);
+      basis.setXYZW(i,arc,arc,y,0);
+    } else if (ax>az) basis.setXYZW(i,0,z,y,0);
+    else basis.setXYZW(i,x,0,y,0);
+  }
+  g.setAttribute("courses",basis);
+}
+
 function finishes() {
   const enamel = (color:number, metalness = .18, roughness = .58) =>
     new THREE.MeshStandardMaterial({ color, metalness, roughness, side:THREE.DoubleSide });
   const lamp = (color:number, emissive:number, strength:number) =>
     new THREE.MeshStandardMaterial({color,emissive,emissiveIntensity:strength});
   return {
-    limestone: mat("whiteStone"), stone: mat("stone"), slate: mat("darkStone"),
+    limestone: mat("whiteStone"), stone: mat("stone"), slate: mat("darkStone"), jade: mat("jade"),
     timber: mat("wood"), tile: mat("roofTerra"), brick: mat("sandstone"),
     ivory: enamel(0xffecc9), brass: enamel(0xe8a04a,.56,.27), gold: enamel(0xffcf67,.62,.22),
     glass: enamel(0x24bfb4,.32,.19), navy: enamel(0x1b4779,.38,.32),
@@ -70,10 +91,21 @@ function finishes() {
     ice: lamp(0x68e4ff,0x087d9a,.48),
   };
 }
-type Finish = keyof ReturnType<typeof finishes>;
+export type Finish = keyof ReturnType<typeof finishes>;
 export const tau = Math.PI*2;
+export type BuildingRegion="bilgewater"|"ionia"|"demacia"|"noxus"|"piltover"|"targon";
+export type Building = {
+  region:BuildingRegion; x:number; y:number; z:number; radius:number;
+  halfDepth?:number; yaw?:number; principal?:boolean;
+};
 export const atelier = (nightLights: THREE.Mesh[]) => {
   const parts = buildingParts(), palette = finishes();
+  // Keep the address of the building, even after its pieces have been
+  // grouped by material. Door positions follow the town's final transform.
+  const buildings:Building[]=[];
+  function building(region:BuildingRegion,x:number,y:number,z:number,radius:number,options:Partial<Pick<Building,"halfDepth"|"yaw"|"principal">>={}) {
+    buildings.push({region,x,y,z,radius,...options});
+  }
   const batches = new Map<Part,Map<Finish,THREE.Matrix4[]>>();
   const tmp = new THREE.Object3D();
   // Coordinates use the bottom of the component so adjacent floors share a sill.
@@ -115,8 +147,10 @@ export const atelier = (nightLights: THREE.Mesh[]) => {
   }
   function finish() {
     const group = new THREE.Group();
+    if (buildings.length) group.userData.buildings=buildings;
     for(const [part,set] of batches) for (const [material,transforms] of set) {
       const m = palette[material];
+      if (m.map) courses(part,parts[part]);
       const mesh = new THREE.InstancedMesh(parts[part],m,transforms.length);
       mesh.name = part;
       transforms.forEach((tr,i)=>mesh.setMatrixAt(i,tr));
@@ -126,6 +160,6 @@ export const atelier = (nightLights: THREE.Mesh[]) => {
     }
     return group;
   }
-  return { put, drum, arcade, cupola, finish };
+  return { put, drum, arcade, cupola, building, finish };
 };
 export type Atelier = ReturnType<typeof atelier>;

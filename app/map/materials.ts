@@ -36,45 +36,58 @@ function tex(c: HTMLCanvasElement, srgb: boolean) {
 
 /** Courses of blocks with mortar joints. */
 function blocks(base: number, rows: number, cols: number, mortar: number, vary = 0.14) {
-  const S = 256;
+  const S = 512;
   const [c, g] = canvas(S);
   const [bc, bg] = canvas(S);
   g.fillStyle = hex(mortar);
   g.fillRect(0, 0, S, S);
   bg.fillStyle = "#000";
   bg.fillRect(0, 0, S, S);
-  const h = S / rows, w = S / cols, j = Math.max(1.5, S / 110);
+  const h = S / rows, w = S / cols, j = 1.65;
   for (let r = 0; r < rows; r++) {
     const off = (r % 2) * w * 0.5;
+    const cuts=Array.from({length:cols},()=>w*(rnd()-.5)*.23);
+    const tones=cuts.map(()=>1-vary/2+rnd()*vary);
     for (let k = -1; k <= cols; k++) {
-      const x = k * w + off, y = r * h;
-      const ww = w * (0.8 + rnd() * 0.4);
-      g.fillStyle = shadeHex(base, 1 - vary / 2 + rnd() * vary);
-      g.fillRect(x + j, y + j, ww - j * 2, h - j * 2);
-      // a lighter top edge, darker bottom: a bit of bevel
-      g.fillStyle = "rgba(255,255,255,0.08)";
-      g.fillRect(x + j, y + j, ww - j * 2, j);
-      g.fillStyle = "rgba(0,0,0,0.12)";
-      g.fillRect(x + j, y + h - j * 2, ww - j * 2, j);
-      bg.fillStyle = `rgb(${190 + rnd() * 50},${190 + rnd() * 50},${190 + rnd() * 50})`;
-      bg.fillRect(x + j, y + j, ww - j * 2, h - j * 2);
+      const i=(k+cols)%cols;
+      const x=k*w+off+cuts[i], y=r*h;
+      const ww=w+cuts[(i+1)%cols]-cuts[i];
+      const bevel=g.createLinearGradient(0,y,0,y+h);
+      for (const [t,f] of [[0,1.26],[.085,1.06],[.39,1],[.89,.96],[1,.65]]) {
+        bevel.addColorStop(t,shadeHex(base,tones[i]*f));
+      }
+      for (const ctx of [g,bg]) {
+        ctx.fillStyle=ctx===g ? bevel : "#ababab";
+        ctx.beginPath();
+        ctx.roundRect(x+j,y+j,ww-j*2,h-j*2,4.2);
+        ctx.fill();
+      }
+      bg.fillStyle="#dedede";
+      bg.beginPath();
+      bg.roundRect(x+j+3,y+j+3,ww-2*j-6,h-2*j-6,5);
+      bg.fill();
+      for(let fleck=0;fleck<68;fleck++) {
+        const px=x+j+rnd()*(ww-2*j),py=y+j+rnd()*(h-2*j);
+        g.fillStyle=rnd()>.48?"#ffffff12":"#210f0a14";
+        g.fillRect(px,py,.7+rnd()*8,.56+rnd()*3);
+      }
     }
   }
   grain(g, S, 22);
-  grain(bg, S, 40);
+  grain(bg, S, 14);
   return [tex(c, true), tex(bc, false)] as const;
 }
 
 /** Overlapping rounded tiles in rows. */
 function tiles(base: number) {
-  const S = 256;
+  const S = 512;
   const [c, g] = canvas(S);
   const [bc, bg] = canvas(S);
   g.fillStyle = shadeHex(base, 0.6);
   g.fillRect(0, 0, S, S);
   bg.fillStyle = "#000";
   bg.fillRect(0, 0, S, S);
-  const rows = 10, cols = 12, h = S / rows, w = S / cols;
+  const rows = 8, cols = 10, h = S / rows, w = S / cols;
   for (let r = rows; r >= -1; r--) {
     for (let k = -1; k <= cols; k++) {
       const x = k * w + (r % 2) * w * 0.5, y = r * h;
@@ -104,20 +117,29 @@ function tiles(base: number) {
 }
 
 function planks(base: number) {
-  const S = 256;
+  const S = 512;
   const [c, g] = canvas(S);
   const [bc, bg] = canvas(S);
   const n = 8, h = S / n;
   for (let i = 0; i < n; i++) {
+    const knot = 44+rnd()*(S-88), cut=Math.floor(rnd()*(S-28))+14;
     g.fillStyle = shadeHex(base, 0.85 + rnd() * 0.3);
     g.fillRect(0, i * h, S, h);
-    for (let k = 0; k < 14; k++) {
-      g.strokeStyle = `rgba(0,0,0,${0.05 + rnd() * 0.08})`;
+    for (let k = 0; k < 47; k++) {
+      g.strokeStyle = rnd()<.5 ? "#ffb36524" : "#1d080524";
       g.beginPath();
-      const y = i * h + rnd() * h;
-      g.moveTo(0, y);
-      g.bezierCurveTo(S * 0.3, y + rnd() * 4 - 2, S * 0.6, y + rnd() * 4 - 2, S, y);
+      const line=rnd()-.5, y=(i+.5+line)*h;
+      for(let x=0;x<=S;x+=4) {
+        const curve=Math.exp(-((x-knot)**2)/1790)*Math.sign(line)*8*Math.exp(-Math.abs(line)*7);
+        g.lineTo(x,y+curve+Math.sin(k+x*Math.PI/64)*1.6);
+      }
       g.stroke();
+    }
+    for (const r of [13,9,5]) {
+      g.beginPath();
+      g.ellipse(knot,(i+.5)*h,r,r*.39,0,0,Math.PI*2);
+      g.fillStyle="#260d0435";
+      g.fill();
     }
     g.fillStyle = "rgba(0,0,0,0.45)";
     g.fillRect(0, i * h, S, 2);
@@ -125,6 +147,17 @@ function planks(base: number) {
     bg.fillRect(0, i * h + 2, S, h - 2);
     bg.fillStyle = "#222";
     bg.fillRect(0, i * h, S, 2);
+    g.fillStyle="#fbd19d60";
+    g.fillRect(0,i*h+3,S,1.5);
+    for(const ctx of [g,bg]) {
+      ctx.fillStyle="#321e18";
+      ctx.fillRect(cut,i*h,2,h);
+      for(const side of [-1,1]) for(const v of [.23,.77]) {
+        ctx.beginPath();
+        ctx.arc(cut+side*8,(i+v)*h,2.1,0,Math.PI*2);
+        ctx.fill();
+      }
+    }
   }
   grain(g, S, 14);
   return [tex(c, true), tex(bc, false)] as const;
@@ -177,6 +210,24 @@ export function mat(kind: MatKind): THREE.MeshStandardMaterial {
     case "crimson": { const [a, b] = plain(0x8c1d22, 18, true); m = std(a, b, 0.9, 0, 0.4); m.side = THREE.DoubleSide; break; }
     case "cloth": { const [a, b] = plain(0xece3cc, 12, true); m = std(a, b, 0.95, 0, 0.3); m.side = THREE.DoubleSide; break; }
     case "ice": m = new THREE.MeshStandardMaterial({ color: 0xcfeef8, roughness: 0.1, metalness: 0.05, transparent: true, opacity: 0.9 }); break;
+  }
+  if (m.map) {
+    m.bumpScale*=.24;
+    m.onBeforeCompile=shader=>{
+      shader.uniforms.courseSize={value:tileOf(kind)};
+      shader.vertexShader="attribute vec4 courses;\nuniform float courseSize;\n"+shader.vertexShader
+        .replace("#include <uv_vertex>",`
+          #include <uv_vertex>
+          #ifdef USE_INSTANCING
+            vec3 size=vec3(length(instanceMatrix[0].xyz),length(instanceMatrix[1].xyz),length(instanceMatrix[2].xyz));
+            vec2 tile=vec2(dot(courses.xy,size.xz),dot(courses.zw,size.yz));
+            ${kind==="wood" ? "if(size.y>max(size.x,size.z))tile=tile.yx;" : ""}
+            vMapUv=tile/courseSize;
+            vBumpMapUv=vMapUv;
+          #endif
+        `);
+    };
+    m.customProgramCacheKey=()=>kind==="wood" ? "timber" : "masonry";
   }
   cache.set(kind, m);
   return m;

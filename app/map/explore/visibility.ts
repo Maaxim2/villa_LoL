@@ -6,14 +6,14 @@ import { HEIGHT, type Pose } from "./movement";
  * perspective view most of those instances are behind the camera. Compact
  * the visible ones into the front of the same buffers, retaining the source
  * transforms for collisions and for returning to the atlas. */
-export function sceneryVisibility(scene: THREE.Scene, small: boolean) {
+export function sceneryVisibility(scene: THREE.Object3D, small: boolean, range?:number) {
   const frustum = new THREE.Frustum(), projection = new THREE.Matrix4();
   const bound = new THREE.Sphere(), sight = new THREE.Vector3(), relative = new THREE.Vector3();
   const batches = scene.children.flatMap(mesh=>{
     if (!(mesh instanceof THREE.InstancedMesh) || !mesh.instanceColor) return [];
     const leaf = mesh.name === "leaves" || mesh.name === "palm";
     const roots: THREE.Vector4[] | undefined = mesh.userData.roots;
-    const limit = leaf ? (small ? 245 : 400) : (small ? 735 : 1180);
+    const limit = range ?? (leaf ? (small ? 245 : 400) : (small ? 735 : 1180));
     if (!mesh.boundingSphere) mesh.computeBoundingSphere();
     return [{
       mesh, roots, limit, count: mesh.count, colors: mesh.instanceColor.array.slice(),
@@ -34,6 +34,7 @@ export function sceneryVisibility(scene: THREE.Scene, small: boolean) {
         const d2 = relative.lengthSq();
         if (d2 > limit*limit) continue;
         bound.radius = 1.4 * Math.max(Math.hypot(matrices[k],matrices[k+2]),matrices[k+5]);
+        if (p.swimming && p.y < -6 && (center.y>bound.radius || d2>230**2)) continue;
         if (!frustum.intersectsSphere(bound)) continue;
         let scale = 1 - THREE.MathUtils.smoothstep(d2,limit*limit*.69,limit*limit);
         // Part the foliage in a corridor around the sightline. The transition

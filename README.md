@@ -40,14 +40,24 @@ si la réduction des animations est activée sur l’appareil. Le lien `/?vue=re
 
 Dans **Relief 3D**, sélectionne une région et choisis **Invoquer un personnage** pour explorer l’archipel
 à la troisième personne. Tu peux marcher sur les quais et les ponts, survoler les reliefs et te poser sur
-les îles. Le planeur s’ouvre automatiquement au-dessus de l’eau. La mini-carte permet de rejoindre
-directement l’une des six régions. L’exploration ne change ni ton Elo, ni ton pion, ni tes rencontres.
+les îles. Le planeur s’ouvre automatiquement au-dessus de l’eau. Sur la mini-carte, choisis une
+région, le **récif englouti** ou la porte d’un bâtiment principal. L’exploration ne change ni ton
+Elo, ni ton pion, ni tes rencontres.
+
+Le bouton **Ray tracing** (**RT** sur petit écran) active les ombres de contact, un rebond de lumière
+colorée et les reflets sur l’eau. Les rayons utilisent la profondeur des objets visibles à l’écran
+dans WebGL. Un objet hors champ peut donc disparaître des reflets. L’option est désactivée par défaut.
 
 - **Clavier et souris** — Déplace-toi avec ZQSD, WASD ou les flèches. Maintiens Maj pour accélérer.
   Appuie sur Espace pour sauter, maintiens pour voler et relâche pour planer. C accélère la descente.
   Fais glisser pour tourner la caméra, tourne la molette pour zoomer et appuie sur R pour recentrer.
 - **Écran tactile** — Pousse le joystick à fond pour courir, maintiens les ailes pour voler et utilise
   la double flèche pour descendre. Glisse sur le paysage pour regarder autour de toi et pince pour zoomer.
+- **Plongée** — Au ras de l’eau, quand « Plonger » apparaît, appuie sur **C** ou sur la double flèche.
+  Maintiens pour descendre, relâche pour nager à profondeur constante et maintiens **Espace** ou
+  **Remonter** pour sortir de l’eau. Sous un quai ou une voûte, nage d’abord à découvert.
+- **Bâtiments** — Approche-toi d’une porte au losange turquoise puis appuie sur **E** ou **Entrer**.
+  Tu peux marcher et sauter dans la salle. **E** ou **Sortir** te ramène devant la même porte.
 - **M** ouvre le voyage rapide et **?** affiche les commandes. **Quitter** ou **Échap** ramène à la vue
   précédente avec son cadrage et ses repères.
 
