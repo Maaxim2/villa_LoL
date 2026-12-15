@@ -79,8 +79,8 @@ describe("captures", () => {
   });
   it("lists kills and assists on enemies only", () => {
     const m = match([part({ puuid: "a" }), part({ puuid: "b", champion: "Lux" }), part({ puuid: "z", champion: "Zed", teamId: 200 }), part({ puuid: "y", champion: "Ahri", teamId: 200 })]);
-    expect(involvements(kills, "a", m)).toEqual([{ kind: "kill", n: 1, victim: "Zed", streak: 1 }, { kind: "kill", n: 2, victim: "Ahri", streak: 2 }]);
-    expect(involvements(kills, "b", m)).toEqual([{ kind: "assist", n: 1, victim: "Zed" }]);
+    expect(involvements(kills, "a", m)).toEqual([{ kind: "kill", n: 1, victim: "Zed", streak: 1, atMs: 1 }, { kind: "kill", n: 2, victim: "Ahri", streak: 2, atMs: 2 }]);
+    expect(involvements(kills, "b", m)).toEqual([{ kind: "assist", n: 1, victim: "Zed", atMs: 1 }]);
   });
   it("gives a random champion you do not have when you capture one you have", () => {
     const s = setup();
@@ -360,6 +360,45 @@ describe("captures per game", () => {
 
 describe("captures drawn live by the overlay", () => {
   const solo = () => match([part({ puuid: "a", champion: "Garen", kills: 1 }), part({ puuid: "z", champion: "Zed", teamId: 200 })]);
+  it("keeps a wild capture when Riot returns an empty timeline, exactly once", () => {
+    const s = setup();
+    const presets = { a: [{ kind: "kill" as const, n: 1, victim: "Zed", captured: true, champ: "Teemo", wild: true }] };
+    for (let i = 0; i < 2; i++) processMatch(s, solo(), () => undefined, never, { presets, kills: [] });
+    expect(s.players[0].collection!.cards.map(c => c.champ)).toEqual(["Garen", "Teemo"]);
+    expect(s.matches[0].tracked[0].rewards?.filter(r => r.label.startsWith("Capture"))).toEqual([{label:"Capture de Teemo",xp:XP.capture}]);
+    expect(s.matches[0].tracked[0].captures).toEqual([{champ:"Teemo",result:"new"}]);
+  });
+  it("reserves LePalouf's only slot for his announced gift when Riot adds an earlier assist", () => {
+    const s = setup();
+    const m = match([part({puuid:"p",champion:"Urgot",assists:2}), part({puuid:"z",champion:"Zed",teamId:200}), part({puuid:"y",champion:"Ashe",teamId:200})]);
+    const presets = { p: [{kind:"assist" as const, n:1, victim:"Zed", captured:true, champ:"Lux", wild:true}] };
+    const events = ["y","z"].map((victim,t) => ({t,victim,killer:"a",assisters:["p"]}));
+    processMatch(s, m, () => undefined, always, { presets, kills: events });
+    expect(s.players[2].collection?.gifts).toEqual(["Lux"]);
+    expect(s.players[2].collection?.cards).toEqual([]);
+    expect(s.matches[0].tracked[0].captures).toEqual([{champ:"Lux",result:"gift"}]);
+    expect(s.players[2].collection?.pity).toBe(0);
+  });
+  it("applies the guarantee if the previous game was synced after the overlay drew a miss", () => {
+    const miss = {kind:"assist" as const,n:1,victim:"Zed",captured:false};
+    expect(rollCaptures([miss], CAPTURE.pity-1, never, [miss])).toEqual({rolls:[{...miss,captured:true}],pity:0});
+  });
+  it("uses the game clock when a participation changes kind or the live feed loses its prefix", () => {
+    const first = { kind:"assist" as const, n:1, victim:"Zed", atMs:60_000, captured:true, champ:"Lux", wild:true };
+    const late = { kind:"assist" as const, n:1, victim:"Zed", atMs:300_000 };
+    const partial = rollCaptures([late], 0, never, [first]);
+    expect(partial.rolls).toEqual([first, {...late,captured:false}]);
+    const corrected = rollCaptures([{kind:"kill",n:1,victim:"Zed",atMs:60_500}, late], 0, always, partial.rolls);
+    expect(corrected.rolls).toEqual([{...first,kind:"kill",atMs:60_500}, {...late,captured:false}]);
+    expect(corrected.pity).toBe(1);
+  });
+  it("lists a plan in the match even when a duplicate does not add a new card", () => {
+    const s = setup();
+    const presets = { a: [{ kind:"kill" as const, n:1, victim:"Zed", captured:true, champ:"Garen" }] };
+    processMatch(s, solo(), () => undefined, never, {presets, champions:["Garen"]});
+    expect(s.players[0].collection!.tokens.build).toBe(1);
+    expect(s.matches[0].tracked[0].captures).toEqual([{champ:"Garen",result:"plan"}]);
+  });
   it("keeps the champion decided live, even without the timeline", () => {
     const s = setup();
     const presets = { a: [{ kind: "kill" as const, n: 1, victim: "Zed", captured: true, champ: "Zed" }] };

@@ -13,11 +13,11 @@ export interface LiveCaptures {
   start: number;
   champion: string;
   gameTime: number;
-  rolls: (CaptureRoll & { t: number })[];
+  rolls: CaptureRoll[];
 }
 export const liveCapKey = (puuid: string) => `villa:livecap:${puuid}`;
 /** Live games kept per player, so a game not synced yet keeps its rolls while the next one is played. */
-export const LIVE_GAMES_KEPT = 8;
+export const LIVE_GAMES_KEPT = 30; // Same history window as getMatchIds.
 const SAME_GAME_MS = 5 * 60_000;
 
 /** The live games of a player, newest last (older versions stored a single game). */
@@ -42,6 +42,23 @@ export function storeLiveGame(games: LiveCaptures[], lc: LiveCaptures) {
 /** Live rolls of a player that belong to this game. */
 export async function presetFor(puuid: string, champion: string, start: number) {
   return findLiveGame(await liveGames(puuid), champion, start)?.rolls;
+}
+
+/** Only show unconfirmed captures to their owner. The live log remains read-only here:
+ * a processed game (including a gift already sent) must never appear as pending again. */
+export async function pendingCaptures(state: State, me?: string) {
+  if (!state.collectionOn || !me || !state.players.some(p => p.puuid === me)) return [];
+  const games = await liveGames(me);
+  const synced = new Set<LiveCaptures>();
+  for (const match of state.matches) {
+    const part = match.tracked.find(p => p.puuid === me);
+    if (!part) continue;
+    const game = findLiveGame(games, part.champion, match.start);
+    if (game) synced.add(game);
+  }
+  return games
+    .filter(g => !synced.has(g) && g.start >= state.config.startTime && g.gameTime >= 300)
+    .flatMap(g => g.rolls.filter(r => r.captured).map(r => r.champ ?? r.victim));
 }
 
 /** Draw the builds owed for new cards and rank milestones. Players spend plans manually. */

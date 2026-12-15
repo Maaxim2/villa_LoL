@@ -385,13 +385,11 @@ export function processMatch(
       .map((p) => ({ champion: p.champion, team: p.teamId, win: p.win, k: p.kills, d: p.deaths, a: p.assists })),
     notes,
   };
-  // Where each player stood before the game, to tell what it brought (captures, XP, map places).
+  // Where each player stood before the game, to tell what it brought (XP and map places).
   const before = new Map(
     tracked.map((p) => {
       const c = byPuuid.get(p.puuid)!.collection;
       return [p.puuid, {
-        owned: new Set((c?.cards ?? []).map((x) => x.champ)),
-        gifts: c?.gifts?.length ?? 0,
         xp: c?.xp ?? 0,
         seen: c?.eventsSeen?.length ?? 0,
       }] as const;
@@ -432,6 +430,7 @@ export function processMatch(
         // Winning the chest grants a capture. Only playing the card increases its rank.
         if (p.win && state.collectionOn && !pl.pool?.length) {
           const res = addCapture(pl, pl.roulette.key, m.start, input.champions, rnd);
+          rec.tracked.find(t => t.puuid === p.puuid)!.captures = [{ champ: res.champ, result: res.result }];
           const what = res.dup ? `a déjà ${res.dup} : capture ${res.champ} à la place` : res.result === "new" ? `capture sa carte ${res.champ}` : `reçoit un plan de stuff pour le doublon de ${res.champ}`;
           notes.push(`[capture] Coffre gagné : ${pl.gameName} ${what}`);
         }
@@ -509,7 +508,7 @@ export function processMatch(
     if (!counts(e.puuid) || e.label === "Victoire" || e.label === "MVP de la game") continue;
     bonusXp[e.puuid] = (bonusXp[e.puuid] ?? 0) + e.points * XP_PER_POINT;
   }
-  const { rewards, cardRanks } = applyCollection(state, m, tracked, counts, rec.mvp, notes, { ...input, bonusXp, given }, rnd);
+  const { rewards, cardRanks, captures } = applyCollection(state, m, tracked, counts, rec.mvp, notes, { ...input, bonusXp, given }, rnd);
 
   // The MVP picks the boulet's champion and role for the next game.
   if (rec.mvp && rec.boulet && rec.mvp !== rec.boulet && state.collectionOn) {
@@ -527,12 +526,9 @@ export function processMatch(
     const c = byPuuid.get(t.puuid)?.collection;
     const b = before.get(t.puuid);
     if (!c || !b) continue;
-    const caps: NonNullable<typeof t.captures> = [];
-    for (const card of c.cards) {
-      if (!b.owned.has(card.champ)) caps.push({ champ: card.champ, result: "new" });
-    }
-    for (const g of (c.gifts ?? []).slice(b.gifts)) caps.push({ champ: g, result: "gift" });
-    if (caps.length) t.captures = caps;
+    // Record the actual grant, including duplicates converted to plans.
+    const caps = captures.get(t.puuid);
+    if (caps) t.captures = [...(t.captures ?? []), ...caps];
     const gain = cardRanks.get(t.puuid);
     if (gain) t.cardRank = gain;
     if (c.xp > b.xp) {

@@ -179,7 +179,7 @@ export interface TrackedGame {
   /** Personal card progression, kept separately from captures and Elo. */
   cardRank?: import("./card-rank").CardRankGain;
   /** "upgrade" is retained for replays of matches before card ranks. */
-  captures?: { champ: string; result: "new" | "upgrade" | "gift" }[];
+  captures?: { champ: string; result: "new" | "upgrade" | "gift" | "plan" }[];
   /** Map places reached thanks to this game. */
   spots?: string[];
 }

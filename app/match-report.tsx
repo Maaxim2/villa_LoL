@@ -10,7 +10,7 @@ import { RankChange } from "./card-progression";
 import { cardRankGain } from "@/lib/card-rank";
 
 const samples = ["Silex","Volt","Iris","Mica","Écho"];
-const capLabel = {new:"Nouvelle carte",upgrade:"Carte améliorée",gift:"Carte à offrir"} as const;
+const capLabel = {new:"Nouvelle carte",upgrade:"Carte améliorée",gift:"Carte à offrir",plan:"Plan de stuff · doublon de"} as const;
 
 // Presentation only. No sample is ever inserted in the match store or the seen-game list.
 export function sampleMatch(win:boolean, state:PublicState): MatchRecord {

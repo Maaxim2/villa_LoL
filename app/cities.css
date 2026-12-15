@@ -77,18 +77,19 @@ html[data-theme=zaun] :is(.chip-btn.on,.card-preview button[aria-pressed=true],.
 [data-theme=zaun] .champion-detail .champ-hero::after { background:linear-gradient(#0b211200 25%,#0c1d17); }
 .chem-draw { display:inline-block; width:150px; }
 .artifact { display:block; flex:none; }
-.artifact[data-city=zaun], .villa-brand:hover .artifact[data-city=zaun] { filter:drop-shadow(0 0 8px #9dff495c); }
+.artifact[data-city=zaun], .villa-brand:hover .artifact[data-city=zaun] { filter:drop-shadow(0 1px 5px #57ff9240); }
+.villa-brand .artifact[data-city=zaun] { transform:skewX(5deg); }
 .artifact .chem-core { animation:none; }
-.chem-core { color:#b5ff47; transition:color .7s; --cycle:2.9s; }
+.chem-core { display:block; color:#adff46; transition:color .7s; --cycle:3.2s; }
+.chem-lens { filter:drop-shadow(0 0 3px currentColor); }
 .chem-core[data-mood=sync] { color:#66ffdf; --cycle:1s; }
 .chem-core[data-mood=streak] { color:#ffd568; --cycle:1.55s; }
 .chem-core[data-mood=lose] { color:#ff757c; --cycle:5s; }
 @media(prefers-reduced-motion:no-preference) {
-  .chem-rotor { animation:calibrate 32s linear infinite reverse; }
-  .chem-air { animation:effervesce var(--cycle) linear infinite; }
-  .chem-liquid { animation:boil var(--cycle) ease-in-out infinite alternate; }
-  @keyframes effervesce { from { transform:translateY(50px); opacity:.2; } 45% { opacity:1; } to { transform:translateY(-46px); opacity:.3; } }
-  @keyframes boil { to { transform:translateY(9px); opacity:.7; } }
+  .chem-intake { animation:respire var(--cycle) ease-in-out infinite; }
+  .chem-lens { animation:lenses var(--cycle) ease-in-out infinite; }
+  @keyframes respire { 0%,100% { opacity:.48; } 46%,60% { opacity:1; } }
+  @keyframes lenses { 0%,100% { filter:drop-shadow(0 0 1px currentColor); } 50% { filter:drop-shadow(0 0 4px currentColor); } }
 }
 .city-picker { margin-bottom:26px; }
 .city-picker h2 { margin:0; color:var(--text); }

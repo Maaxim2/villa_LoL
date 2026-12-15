@@ -1,14 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { ACTIVITIES, CONTRACTS, REROLL_MAX, THEMES, drawDraft, pick, poolContracts, rouletteDraw } from "@/lib/challenges";
-import { getChampions, ddArgs } from "@/lib/ddragon";
+import { getChampions } from "@/lib/ddragon";
 import { getBuilds } from "@/lib/builds";
-import { cardOf, collectionOf, isPoolPlayer, receiveCard, themeLoans } from "@/lib/collection";
+import { cardOf, champKey, collectionOf, isPoolPlayer, receiveCard, themeLoans } from "@/lib/collection";
 import { drawStarters, fillCards, resolveSpots } from "@/lib/collection-server";
 import { findEgg } from "@/lib/eggs";
 import { REGION_NAMES, roadRange, type RegionId } from "@/lib/regions";
 import { getAccount, RiotError } from "@/lib/riot";
-import { loadState, publicView, riotKey, saveState } from "@/lib/state";
+import { loadState, playerView, riotKey, saveState } from "@/lib/state";
 import { syncAll } from "@/lib/sync";
+import { kvLock, kvUnlock } from "@/lib/store";
 import { canStartActivity, drawActivity, drawContract, drawRoulette, setTheme, startActivity } from "@/lib/activities";
 import type { ActivityKey, Player, Regional, State } from "@/lib/types";
 
@@ -29,12 +30,23 @@ export async function POST(req: NextRequest) {
     return fail("Mot de passe admin incorrect", 401);
   }
 
-  if (type === "sync") {
-    const state = await syncAll(true);
-    return NextResponse.json(publicView(state, me, ...(await ddArgs())));
+  // Every mutation replaces the same state, including a gift sent during a sync.
+  const lock = "villa:sync-lock";
+  if (!(await kvLock(lock, 120))) return fail("Enregistrement en cours. Réessaie dans un instant.", 409);
+  let result: { state: State; giftResult?: "new" | "plan" } | NextResponse;
+  try {
+    result = type === "sync" ? { state: await syncAll(true) } : await applyAction(body);
+  } finally {
+    await kvUnlock(lock);
   }
+  if (result instanceof NextResponse) return result;
+  return NextResponse.json({ ...await playerView(result.state, me), giftResult: result.giftResult });
+}
 
+async function applyAction(body: Record<string, any>) {
+  const { type, me } = body;
   const state = await loadState();
+  let giftResult: "new" | "plan" | undefined;
   const player = state.players.find((p) => p.puuid === me);
   const known = (puuid: string) => state.players.some((p) => p.puuid === puuid || p.alts?.some((a) => a.puuid === puuid));
   const champion = async (raw: unknown) => {
@@ -259,14 +271,16 @@ export async function POST(req: NextRequest) {
       }
       case "giftCard": {
         const p = needMe();
-        const c = collectionOf(p);
+        if (!state.collectionOn) return fail("La collection n'a pas encore commencé");
+        const gifts = p.collection?.gifts ?? [];
         const champ = String(body.champ ?? "");
-        const i = (c.gifts ?? []).findIndex((g) => g.toLowerCase() === champ.toLowerCase());
+        const i = gifts.findIndex(g => champKey(g) === champKey(champ));
         if (i < 0) return fail("Tu n'as pas cette carte à offrir");
         const target = state.players.find((x) => x.puuid === body.target);
         if (!target || target.puuid === p.puuid || isPoolPlayer(target)) return fail("Choisis un coéquipier qui collectionne");
-        c.gifts!.splice(i, 1);
-        if (receiveCard(target, champ, "gift", Date.now()) === "new") await fillCards(state);
+        const [card] = gifts.splice(i, 1);
+        giftResult = receiveCard(target, card, "gift", Date.now());
+        if (giftResult === "new") await fillCards(state);
         break;
       }
       case "hunt": {
@@ -292,6 +306,6 @@ export async function POST(req: NextRequest) {
   }
 
   await saveState(state);
-  return NextResponse.json(publicView(state, me, ...(await ddArgs())));
+  return { state, giftResult };
 }
 

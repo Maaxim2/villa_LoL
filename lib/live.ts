@@ -63,6 +63,8 @@ export interface LiveView {
     kill: number;
     assist: number;
     pityLeft: number;
+    max: number;
+    gift: boolean;
     /** What changes the odds right now: region, kill streak, map events. */
     bonus?: string[];
     card?: { tier: number; builds: CardBuild[] };
@@ -199,6 +201,8 @@ export function liveView(state: State, pl: Player, data: LiveData, ids: string[]
       kill: captureOdds({ kind: "kill", victim: "", streak: streak + 1 }, { odds: mods.odds }),
       assist: captureOdds({ kind: "assist", victim: "" }, { odds: mods.odds }),
       bonus,
+      max: mods.max ?? CAPTURE.perGame,
+      gift: isPoolPlayer(pl),
       pityLeft: Math.max(1, CAPTURE.pity - (pl.collection?.pity ?? 0)),
       card: card && { tier: card.tier, builds: card.builds },
       goals: isPoolPlayer(pl)
@@ -250,8 +254,9 @@ export function liveInvolvements(data: LiveData, ids: string[], withStreak = fal
     const victim = byName(e.VictimName);
     if (!victim || victim.team === self.team) continue;
     const champ = liveChampId(victim, ids);
-    if (isMe(e.KillerName)) out.push({ kind: "kill", n: ++k, victim: champ, streak: ++streak });
-    else if (e.Assisters?.some(isMe)) out.push({ kind: "assist", n: ++a, victim: champ });
+    const atMs = Math.round(e.EventTime * 1000);
+    if (isMe(e.KillerName)) out.push({ kind: "kill", n: ++k, victim: champ, streak: ++streak, atMs });
+    else if (e.Assisters?.some(isMe)) out.push({ kind: "assist", n: ++a, victim: champ, atMs });
   }
   return withStreak ? Object.assign(out, { streakNow: streak }) : out;
 }

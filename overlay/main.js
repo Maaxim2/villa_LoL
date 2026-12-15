@@ -94,7 +94,8 @@ function send(channel, payload) {
 
 async function tick() {
   let data = await getGame();
-  if (!data && demoStart) {
+  const demo = !data && !!demoStart;
+  if (demo) {
     const meName = (await playerName()) || "Moi";
     data = JSON.parse(JSON.stringify(demoGame((Date.now() - demoStart) / 1000)).replaceAll("__ME__", meName));
   }
@@ -112,16 +113,22 @@ async function tick() {
     const r = await fetch(`${config.server}/api/live`, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ me: config.me, data }),
+      body: JSON.stringify({ me: config.me, data, demo }),
     });
     const view = await r.json();
     if (!r.ok) throw new Error(view.error || `Erreur ${r.status}`);
+    // Older servers only identify fixed rosters through their role goals.
+    if (view.collection) view.collection.gift ??= !!view.collection.goals;
+    if (demo) {
+      view.name = "Démo · " + view.name;
+      view.captures = [];
+    }
     // A challenge that just turned done, or a fresh capture, gets a popup.
     const fresh = view.quests.filter((q) => q.status === "done" && lastQuests.get(q.label) && lastQuests.get(q.label) !== "done");
     lastQuests = new Map(view.quests.map((q) => [q.label, q.status]));
     const dd = "https://ddragon.leagueoflegends.com/cdn/" + view.ddVersion;
     notify([
-      ...(view.captures ?? []).filter((x) => x.fresh).map((x) => ({ type: "capture", champ: x.champ, kind: x.kind, aimed: x.aimed, why: x.why, icon: `${dd}/img/champion/${x.champ}.png` })),
+      ...(view.captures ?? []).filter((x) => x.fresh).map((x) => ({ type: "capture", gift: view.collection?.gift, champ: x.champ, kind: x.kind, aimed: x.aimed, why: x.why, icon: `${dd}/img/champion/${x.champ}.png` })),
       ...fresh.map((q) => ({ type: "quest", kind: q.kind, label: q.label })),
     ]);
     send("view", view);

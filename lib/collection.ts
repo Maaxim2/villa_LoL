@@ -3,7 +3,7 @@ import { cardRankGain, TIERS, type CardRankGain } from "./card-rank";
 export { MAX_TIER, TIERS } from "./card-rank";
 import { championsOf, champRegion, REGION_NAMES, regionAtElo, type RegionId } from "./regions";
 import { BUILD_EVERY, eloGain, eloOf, IMPOSE_EVERY_ELO, rankOf, stepsBetween } from "./elo";
-import type { ActivityKey, Card, Collection, MatchSummary, PartSummary, Player, State } from "./types";
+import type { ActivityKey, Card, Collection, MatchSummary, PartSummary, Player, State, TrackedGame } from "./types";
 
 /* ------------------------------------------------------------------ */
 /* Rules                                                               */
@@ -284,6 +284,8 @@ export interface CaptureRoll {
   kind: "kill" | "assist";
   n: number;
   victim: string;
+  /** Game clock, in milliseconds. Absent on old overlay saves. */
+  atMs?: number;
   captured: boolean;
   /** Champion actually obtained, when decided live (wild capture or one already owned). */
   champ?: string;
@@ -296,6 +298,7 @@ export interface Involvement {
   kind: "kill" | "assist";
   n: number;
   victim: string;
+  atMs?: number;
   /** For kills: kills in a row without dying, this one included. */
   streak?: number;
 }
@@ -331,28 +334,74 @@ export function captureOdds(x: Pick<Involvement, "kind" | "victim" | "streak">, 
   return Math.min(MAX_ODDS, p);
 }
 
-/**
- * Rolls the capture attempts in order, reusing the results already drawn live by the overlay.
- * Once the player has `mods.max` captures in the game, further participations capture nothing (and do not
- * count toward the pity either).
- */
-export function rollCaptures(inv: Involvement[], pity: number, rnd = Math.random, preset: CaptureRoll[] = [], mods: CaptureMods = {}) {
-  const rolls: CaptureRoll[] = [];
-  let got = 0;
-  for (const x of inv) {
-    if (mods.max != null && got >= mods.max) {
-      rolls.push({ kind: x.kind, n: x.n, victim: x.victim, captured: false });
-      continue;
+/** A partial live snapshot or a missing Riot event must never erase an announced roll.
+ * Match each event once, using the game clock before the less reliable kill/assist rank. */
+function reconcileAttempts(inv: Involvement[], preset: CaptureRoll[], score?: Pick<PartSummary, "kills" | "assists">) {
+  const attempts: { event: Involvement; saved?: CaptureRoll }[] = inv.map(event => ({ event }));
+  if (!preset.length) return attempts;
+  const pending = new Set(preset);
+  const pair = (matches: (x: Involvement, r: CaptureRoll) => boolean) => {
+    for (const a of attempts) {
+      if (a.saved) continue;
+      for (const r of pending) {
+        if (!matches(a.event, r)) continue;
+        a.saved = r;
+        pending.delete(r);
+        break;
+      }
     }
-    const done = preset.find((r) => r.kind === x.kind && r.n === x.n && same(r.victim, x.victim));
-    let captured: boolean;
-    const extra = done?.captured && done.champ ? { champ: done.champ, ...(done.wild ? { wild: true } : {}), ...(done.dup ? { dup: true } : {}) } : {};
-    if (done) captured = done.captured;
-    else if (pity + 1 >= CAPTURE.pity) captured = true;
-    else captured = rnd() < captureOdds(x, mods);
-    if (captured) { pity = 0; got++; }
-    else pity++;
-    rolls.push({ kind: x.kind, n: x.n, victim: x.victim, captured, ...(captured ? extra : {}) });
+  };
+  const close = (x: Involvement, r: CaptureRoll) =>
+    x.atMs != null && r.atMs != null && Math.abs(x.atMs - r.atMs) <= 3000;
+  // When Riot accounts for every kill (or assist), unmatched live rolls of that kind
+  // are already present, even if the two game clocks drifted. A partial tick cannot say this.
+  const complete = {
+    kill: score && inv.filter(x => x.kind === "kill").length === score.kills,
+    assist: score && inv.filter(x => x.kind === "assist").length === score.assists,
+  };
+  const byRank = (x: Involvement, r: CaptureRoll) =>
+    x.kind === r.kind && (complete[x.kind] || x.atMs == null || r.atMs == null);
+  // Riot can correct an assist to a kill. The same victim and time still identify the event.
+  pair((x, r) => close(x, r) && same(x.victim, r.victim));
+  pair((x, r) => byRank(x, r) && x.n === r.n && same(x.victim, r.victim));
+  pair((x, r) => byRank(x, r) && same(x.victim, r.victim));
+  // Localized names and older snapshots can disagree on the name of the victim.
+  pair((x, r) => (x.kind === r.kind && close(x, r)) || (byRank(x, r) && x.n === r.n));
+  for (const r of pending) attempts.push({ event: r, saved: r });
+  if (pending.size && attempts.every(a => a.event.atMs != null)) {
+    attempts.sort((a, b) => a.event.atMs! - b.event.atMs!);
+  }
+  return attempts;
+}
+
+/** Reserve the announced captures before rolling newly discovered events. After the cap
+ * no more rolls count towards the guarantee, including for a one-gift roster. */
+export function rollCaptures(
+  inv: Involvement[], pity: number, rnd = Math.random, preset: CaptureRoll[] = [],
+  mods: CaptureMods = {}, score?: Pick<PartSummary, "kills" | "assists">,
+) {
+  const rolls: CaptureRoll[] = [];
+  const max = mods.max ?? Infinity;
+  let reserved = preset.filter(r => r.captured).length;
+  let got = 0;
+  for (const { event: x, saved } of reconcileAttempts(inv, preset, score)) {
+    const roll: CaptureRoll = { kind: x.kind, n: x.n, victim: x.victim, captured: false };
+    if (x.atMs != null) roll.atMs = x.atMs;
+    if (saved?.captured) reserved--;
+    if (got < max) {
+      // Earlier games may have advanced the guarantee since the overlay drew a miss.
+      if (saved?.captured) {
+        roll.captured = true;
+        if (saved.champ) roll.champ = saved.champ;
+        if (saved.wild) roll.wild = true;
+        if (saved.dup) roll.dup = true;
+      } else if (got + reserved < max) {
+        roll.captured = pity + 1 >= CAPTURE.pity || (!saved && rnd() < captureOdds(x, mods));
+      }
+      if (roll.captured) { pity = 0; got++; }
+      else pity++;
+    }
+    rolls.push(roll);
   }
   return { rolls, pity };
 }
@@ -369,8 +418,8 @@ export function involvements(kills: KillEvent[], puuid: string, m: MatchSummary)
     if (e.victim === puuid) streak = 0;
     const victim = champOf.get(e.victim);
     if (!victim || (me && victim.teamId === me.teamId)) continue;
-    if (e.killer === puuid) out.push({ kind: "kill", n: ++k, victim: victim.champion, streak: ++streak });
-    else if (e.assisters.includes(puuid)) out.push({ kind: "assist", n: ++a, victim: victim.champion });
+    if (e.killer === puuid) out.push({ kind: "kill", n: ++k, victim: victim.champion, streak: ++streak, atMs: e.t });
+    else if (e.assisters.includes(puuid)) out.push({ kind: "assist", n: ++a, victim: victim.champion, atMs: e.t });
   }
   return out;
 }
@@ -450,7 +499,8 @@ export function applyCollection(
 ) {
   const rewards = new Map<string, { label: string; xp: number }[]>();
   const cardRanks = new Map<string, CardRankGain>();
-  if (!state.collectionOn) return { rewards, cardRanks };
+  const captures = new Map<string, NonNullable<TrackedGame["captures"]>>();
+  if (!state.collectionOn) return { rewards, cardRanks, captures };
   const byPuuid = new Map(state.players.map((p) => [p.puuid, p]));
   // Where each player stood when the game was played.
   const modsOf = new Map(tracked.map((p) => [p.puuid, byPuuid.get(p.puuid) ? captureMods(byPuuid.get(p.puuid)!, m.start) : {}]));
@@ -490,18 +540,20 @@ export function applyCollection(
     const preset = input.presets?.[p.puuid];
     if (input.kills || preset?.length) {
       // Even if only the overlay is available, replay misses and enforce the cap.
-      const inv: Involvement[] = input.kills ? involvements(input.kills, p.puuid, m) : preset!;
-      const { rolls, pity } = rollCaptures(inv, c.pity, rnd, preset, mods);
+      const inv = input.kills ? involvements(input.kills, p.puuid, m) : [];
+      const { rolls, pity } = rollCaptures(inv, c.pity, rnd, preset, mods, p);
       c.pity = pity;
       const best = streakOf(Math.max(0, ...inv.map((x) => x.streak ?? 0)));
       if (best) notes.push(`[streak] ${pl.gameName} : ${best.label} (captures ×${String(best.mult).replace(".", ",")})`);
-      const taken: string[] = [];
-      for (const r of rolls.filter((x) => x.captured)) {
+      const won = rolls.filter(r => r.captured);
+      const taken = won.flatMap(r => r.champ ? [r.champ] : []);
+      const results: NonNullable<TrackedGame["captures"]> = [];
+      for (const r of won) {
         const aimed = r.victim;
         // Decided live by the overlay, or now: a wild champion now and then, a new one for a double.
         const t = r.champ ? { champ: r.champ, wild: r.wild, dup: r.dup } : captureTarget(pl, aimed, input.champions, rnd, taken);
         const got = addCapture(pl, t.champ, m.start, input.champions, rnd);
-        taken.push(got.champ);
+        results.push({ champ: got.champ, result: got.result });
         earn(`Capture de ${got.champ}`, XP.capture);
         if (t.wild) notes.push(`[capture] Capture sauvage : ${pl.gameName} visait ${aimed}, c'est ${got.champ} qui répond`);
         else if (t.dup || got.dup || !same(got.champ, aimed)) notes.push(`[capture] ${pl.gameName} a déjà ${aimed} : ${got.champ} le remplace`);
@@ -512,6 +564,7 @@ export function applyCollection(
           : `[capture] ${pl.gameName} reçoit un plan de stuff pour le doublon de ${got.champ}`,
         );
       }
+      if (results.length) captures.set(p.puuid, results);
     }
 
     if (mvp === p.puuid) {
@@ -574,7 +627,7 @@ export function applyCollection(
     state.imposed = state.imposed.filter((x) => m.start < x.at || !rewards.has(x.target));
     if (!state.imposed.length) state.imposed = undefined;
   }
-  return { rewards, cardRanks };
+  return { rewards, cardRanks, captures };
 }
 
 /**

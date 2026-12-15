@@ -85,6 +85,21 @@ limite les captures à une carte à offrir par partie. La garantie reste la mêm
 est un bonus distinct. Une capture en double donne en priorité un champion manquant. Si aucun
 remplaçant n’est disponible, ou si tu reçois en cadeau une carte déjà possédée, tu gagnes un plan de stuff.
 
+### De l’overlay à la collection
+
+L’overlay enregistre les tirages sur le serveur. Dès cinq minutes de jeu, **Collection → En attente
+de synchro** affiche les captures de ta partie. Après la fin, lance **Synchro**. Il faut que Riot
+ait publié la partie et que le compte utilisé soit inscrit, comme compte principal ou secondaire.
+Si le détail des kills manque et que l’overlay ne couvre pas toutes les participations, relance
+la synchro un peu plus tard. Après 45 minutes, les tirages disponibles sont pris en compte.
+Le serveur conserve les 30 dernières parties suivies par joueur. Il rapproche les événements par
+champion et temps de jeu pour conserver les captures annoncées, même si Riot en corrige l’ordre.
+
+Avec un pool fixe, LePalouf joue avec ses champions habituels. Ses chances de base sont de 3 % par
+kill et 2,5 % par assist. Une fois la partie validée, il retrouve son cadeau dans **Collection →
+Cartes à offrir**. Choisis la carte et un coéquipier sans pool fixe. L’app indique ce qu’il recevra
+avant l’envoi et confirme le résultat après l’enregistrement.
+
 [Lire l’analyse, les simulations et les limites](docs/equilibrage.md).
 
 ## Les défis
