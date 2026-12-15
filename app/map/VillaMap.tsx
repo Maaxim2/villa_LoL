@@ -11,7 +11,7 @@ import type { EggId } from "@/lib/eggs";
 import "./map.css";
 import { EncounterMarker } from "./Encounter";
 import { encounterSize } from "./framing";
-import { ExplorerHud, SummonIcon } from "./explore/ExplorerHud";
+import { ExplorerHud, RayButton, SummonIcon } from "./explore/ExplorerHud";
 import type { Exploration } from "./explore/experience";
 
 export interface MapPlayer {
@@ -66,6 +66,8 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
   const pins = useRef<(HTMLElement | null)[]>([]);
   const marks = useRef<(HTMLElement | null)[]>([]);
   const [ready, setReady] = useState(false);
+  const [tracing,setTracing] = useState(false);
+  useEffect(() => { sceneRef.current?.setTracing(tracing); }, [tracing,ready]);
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [explorer, setExplorer] = useState<Exploration>();
@@ -414,6 +416,7 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
         </div>
         {ready && explorer && <ExplorerHud player={explorer} canvas={canvas.current!}
           name={id=>regions[id].name.replace(" et ", " & ")} night={night} motion={motion}
+          tracing={tracing} changeTracing={()=>setTracing(!tracing)}
           changeLight={toggleLight} changeMotion={()=>setMotion(!motion)} leave={leave}/>}
         {ready && !explorer && <button className="vmap-summon" ref={summonButton}
           aria-label="Invoquer un personnage" title="Explorer à la troisième personne"
@@ -440,6 +443,7 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
             <option value="none">Paysage</option>
           </select>
           <button onClick={toggleLight}>{night ? "Jour" : "Nuit"}</button>
+          <RayButton active={tracing} toggle={()=>setTracing(!tracing)}/>
           <button className="water-motion" aria-label={motionLabel} title={motionLabel} onClick={() => setMotion(!motion)}>
             <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
               <path d={motion ? "M3 2h3v12H3zm7 0h3v12h-3z" : "M3 1l11 7-11 7z"} />

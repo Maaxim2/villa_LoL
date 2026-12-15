@@ -8,6 +8,9 @@ import { buildSurfaces, terrainHeight } from "../app/map/explore/surfaces";
 import { createMovement, HEIGHT, limits, type Movement } from "../app/map/explore/movement";
 import { followCamera } from "../app/map/explore/camera";
 import { sceneryVisibility } from "../app/map/explore/visibility";
+import { doorModels, findDoors, nearestDoor } from "../app/map/explore/doorways";
+import { interior } from "../app/map/explore/rooms";
+import { reef, seabed } from "../app/map/explore/seabed";
 
 // Keep the real meshes, buildings and bridges. Only the painted textures
 // require a browser.
@@ -307,6 +310,153 @@ describe("third-person exploration", () => {
       expect(mesh.count).toBe(count);
       expect(mesh.instanceMatrix.array.every((v,i)=>v===matrices[i])).toBe(true);
       expect(mesh.instanceColor!.array.every((v,i)=>v===colors[i])).toBe(true);
+    }
+  });
+});
+
+describe("diving and swimming", () => {
+  it("dives from the real quay, holds depth, reaches the bottom and takes off again", () => {
+    const m=createMovement(surface),p=m.pose;
+    m.summon("bilgewater");
+    m.input.forward=-1;
+    advance(m,.83);
+    m.stop();
+    advance(m,1);
+    expect(p.canDive).toBe(true);
+    expect(p.flying).toBe(true);
+    m.input.dive=true;
+    advance(m,2);
+    expect(p.swimming).toBe(true);
+    expect(p.flying).toBe(false);
+    const y=p.y;
+    expect(y+HEIGHT).toBeLessThan(0);
+    advance(m,2);
+    expect(p.y).toBeCloseTo(y);
+    m.input.descend=true;
+    advance(m,3);
+    expect(p.y).toBeCloseTo(terrainHeight(terrain,p.x,p.z,true));
+    expect(p.y).toBeLessThan(y);
+    m.input.descend=false;
+    m.input.held=true;
+    advance(m,2);
+    expect(p.swimming).toBe(false);
+    expect(p.flying).toBe(true);
+    expect(p.y).toBeGreaterThan(4);
+  });
+
+  it("distinguishes the underside of a pier from its deck and keeps the camera under the water", () => {
+    const m=createMovement(surface),p=m.pose,rig=followCamera(surface);
+    const under=surface(274,851,-12,1,true);
+    expect(under.floor).toBeLessThan(-20);
+    expect(under.ceiling).toBeCloseTo(5.9,1);
+    m.place(274,851,0,1.15,"sea",-21);
+    rig.resize(390,844);
+    rig.update(p,0,false,true);
+    expect(rig.camera.position.y).toBeLessThan(0);
+    m.input.held=true;
+    advance(m,2);
+    expect(p.y+HEIGHT).toBeLessThan(0);
+    expect(p.blockedAbove).toBe(true);
+    expect(p.swimming).toBe(true);
+    expect(p.grounded).toBe(false);
+  });
+
+  it("prevents a dive on shallow water and allows a swimmer to reach a shelving shore", () => {
+    const m=createMovement(surface),p=m.pose;
+    m.place(274,880,Math.PI,0,"sea",-17);
+    m.input.forward=1;
+    advance(m,2);
+    expect(p.swimming).toBe(false);
+    expect(p.y).toBeGreaterThanOrEqual(0);
+    expect(p.z).toBeGreaterThan(909);
+    expect(p.grounded).toBe(true);
+    m.place(228,890,0,0,"shore",2.7);
+    m.input.dive=true;
+    advance(m,.8);
+    expect(p.swimming).toBe(false);
+    expect(p.canDive).toBe(false);
+    expect(p.flying).toBe(true);
+  });
+
+  it("keeps the path through the submerged arch open and stops ascent at the vault", () => {
+    const sea=seabed(terrain,true);
+    try {
+      const sample:typeof surface=(x,z,h,r,wet)=>{
+        const s=surface(x,z,h,r,wet), obstacle=sea.obstacles(x,z,h,r);
+        return {...s, floor:Math.max(s.floor,obstacle.floor),ceiling:Math.min(s.ceiling,obstacle.ceiling)};
+      };
+      const m=createMovement(sample),p=m.pose;
+      m.place(reef.x,reef.z,reef.yaw,reef.pitch,"sea",reef.y);
+      m.input.forward=1;
+      advance(m,1.58);
+      m.stop();
+      expect(p.z).toBeCloseTo(821,0);
+      expect(p.y).toBeCloseTo(reef.y);
+      m.input.held=true;
+      advance(m,.7);
+      expect(p.y+HEIGHT).toBeCloseTo(sample(p.x,p.z,reef.y+HEIGHT,1.15,true).ceiling);
+      expect(p.blockedAbove).toBe(true);
+      m.input.held=false;
+      m.input.descend=true;
+      advance(m,.37);
+      m.input.descend=false;
+      m.input.forward=1;
+      advance(m,.76);
+      expect(p.z).toBeLessThan(815);
+      m.summon("ionia");
+      expect(p.water||p.swimming||p.flying).toBe(false);
+      expect(m.input.forward).toBe(0);
+    } finally { sea.dispose(); }
+  });
+});
+
+describe("accessible buildings", () => {
+  const doors=findDoors(scene,surface);
+  it("places one principal entrance per district and checks every threshold against the other doors", () => {
+    expect(doors.filter(d=>d.principal).map(d=>d.region).sort()).toEqual(lands.map(l=>l.id).sort());
+    const models=doorModels(doors);
+    scene.add(models);
+    const withDoors=buildSurfaces(terrain,scene,galleon);
+    scene.remove(models);
+    const m=createMovement(withDoors);
+    const rig=followCamera(withDoors);
+    rig.resize(390,844);
+    for (const d of doors) {
+      const {x,z,y}=d.approach;
+      m.place(x,z,-d.angle,.04,"shore",y);
+      m.pose.distance=19;
+      advance(m,.5);
+      expect(m.pose.y).toBeCloseTo(y);
+      expect(nearestDoor(doors,m.pose)).toBe(d);
+      rig.update(m.pose,0,false,true);
+      expect(rig.camera.position.distanceTo(new THREE.Vector3(x-WORLD.w/2,y+4,z-WORLD.h/2))).toBeGreaterThan(9);
+    }
+  });
+
+  it.each(lands)("can walk in both sizes of $id interior, with space for a portrait camera", ({id})=>{
+    for(const principal of [true,false]){
+      const door=doors.find(d=>d.region===id && d.principal===principal)!;
+      const room=interior(door);
+      try {
+        const m=createMovement(room.surface),rig=followCamera(room.surface);
+        const {x,y,z}=room.spawn;
+        m.place(x,z,0,.063,"room",y);
+        rig.resize(390,844);
+        rig.update(m.pose,0,false,true);
+        const eye=rig.camera.position;
+        expect(eye.z+WORLD.h/2-z).toBeGreaterThan(18);
+        expect(room.surface(eye.x+WORLD.w/2,eye.z+WORLD.h/2,eye.y+.3,.5).floor).toBeLessThan(eye.y);
+        expect(nearestDoor(doors,m.pose)).toBeUndefined();
+        m.input.forward=1;
+        advance(m,.9);
+        expect(m.pose.z).toBeLessThan(z-10);
+        m.input.forward=-1;
+        m.input.jump=m.input.held=m.input.sprint=true;
+        advance(m,4);
+        expect(m.pose.z).toBeLessThan(z+31);
+        expect(m.pose.flying).toBe(false);
+        expect(m.pose.water).toBe(false);
+      } finally { room.dispose(); }
     }
   });
 });

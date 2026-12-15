@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { GRID, SPAN, groundY, mulberry32, noise, type Terrain } from "./terrain";
 import { WORLD } from "./trail";
+import { screenRays } from "./rayTracing";
 
 export const streams = [
   [352,427,21], [437,410,19], [595,676,17], [807,724,19],
@@ -28,13 +29,15 @@ const field = `
   float swell(vec2 p) { return texture2D(randomField,(p+.5)/256.).r; }
 `;
 
-function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE.Texture) {
+function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE.Texture, depth:THREE.DepthTexture) {
   const depths = new THREE.DataTexture(Uint8Array.from(t.height, h => THREE.MathUtils.clamp(216+h*3,0,255)),GRID.w,GRID.h,THREE.RedFormat);
   depths.minFilter = depths.magFilter = THREE.LinearFilter;
   depths.needsUpdate = true;
   const material = new THREE.ShaderMaterial({
+    defines:{RAY_STEPS:22},
     uniforms: {
       ...uniforms, depths: { value:depths }, coast: { value:coast },
+      distances:{value:depth}, tracing:{value:false},
       span: { value:new THREE.Vector2(SPAN.w,SPAN.h) },
     },
     vertexShader:`
@@ -45,7 +48,8 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
       }`,
     fragmentShader:`
       ${field}
-      uniform mat4 projectionMatrix;
+      ${screenRays}
+      uniform bool tracing;
       uniform sampler2D depths;
       uniform sampler2D coast;
       uniform vec2 span;
@@ -93,8 +97,19 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
         vec2 lookup = screen+vec2((swellB+ripple-1.)*.15,1.)*travel;
         vec4 reflection = textureLod(coast,clamp(lookup,.0,1.),1.8);
         float weight = reflection.a * clamp(1.-travel/(scale*99.),0.,1.) * (1.-smoothstep(.92,1.,lookup.y));
-        sea = mix(sea,reflection.rgb*.58,weight*.47);
-        sea += reflection.rgb*weight*max(0.,ripple-.39)*1.5;
+        if (tracing) {
+          vec3 eye=(viewMatrix*vec4(at.x,.28,at.y,1.)).xyz;
+          vec3 wave=normalize(vec3(swellB-.5,6.8,ripple-.5));
+          vec3 ray=mat3(viewMatrix)*reflect(-view,wave);
+          vec3 hit=traceRay(eye,ray,clamp(115.+distanceToEye*.31,115.,465.),3.);
+          vec3 mirror=textureLod(coast,hit.xy,1.2).rgb;
+          float fresnel=.27+.59*pow(1.-clamp(dot(wave,view),0.,1.),3.);
+          sea=mix(sea,mix(sky*.19,mirror,hit.z),fresnel*(1.-smoothstep(.41,1.,foam)));
+          sea+=mirror*hit.z*max(0.,ripple-.38)*.5;
+        } else {
+          sea = mix(sea,reflection.rgb*.58,weight*.47);
+          sea += reflection.rgb*weight*max(0.,ripple-.39)*1.5;
+        }
         if (!isOrthographic) {
           vec3 horizon = mix(vec3(.94,.724,.512),vec3(.118,.216,.337),night);
           vec3 sun = normalize(vec3(mix(-.51,.42,night),.286,-1.));
@@ -123,9 +138,9 @@ function waterUniforms() {
   return { elapsed:{value:0}, night:{value:0}, randomField:{value:currents()} };
 }
 
-export function runningWater(scene:THREE.Scene,t:Terrain, coast:THREE.Texture) {
+export function runningWater(scene:THREE.Scene,t:Terrain, coast:THREE.Texture, depth:THREE.DepthTexture) {
   const uniforms = waterUniforms();
-  const { sea, depths } = ocean(t,uniforms,coast);
+  const { sea, depths } = ocean(t,uniforms,coast,depth);
   scene.add(sea);
   const fall = new THREE.ShaderMaterial({
     uniforms, side:THREE.DoubleSide, transparent:true, depthWrite:false,
@@ -212,6 +227,7 @@ export function runningWater(scene:THREE.Scene,t:Terrain, coast:THREE.Texture) {
   });
   scene.add(new THREE.Points(mist,drops));
   return {
+    setTracing(on:boolean) { sea.material.uniforms.tracing.value=on; },
     setNight(night:boolean) { uniforms.night.value = Number(night); },
     animate(seconds:number) { uniforms.elapsed.value = seconds; },
     dispose() { depths.dispose(); uniforms.randomField.value.dispose(); },

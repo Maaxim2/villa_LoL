@@ -3,7 +3,7 @@ import { atelier, tau } from "./architecture";
 
 /** Circular glasshouses climb the quay to the armillary observatory. */
 export function observatory(nightLights: THREE.Mesh[]) {
-  const { put, drum, arcade, cupola, finish } = atelier(nightLights);
+  const { put, drum, arcade, cupola, building, finish } = atelier(nightLights);
   function engine(x:number,y:number,z:number,r:number) {
     put("round","shadow",x,y-1.5,z,2*r,3,2*r,0,Math.PI/2);
     for(const k of [.31,.96]) put("wheel","gold",x,y-r*k,z+3,r*2*k,r*2*k,r*.78);
@@ -15,6 +15,7 @@ export function observatory(nightLights: THREE.Mesh[]) {
     put("jewel","gold",x,y-r*.18,z+3,r*.4,r*.36,4);
   }
   function pavilion(x:number,z:number,r:number,h:number) {
+    building("piltover",x,23.5,z,r*1.14);
     drum("slate",x,-32,z,r*1.14,33);
     const floors = Math.max(1,Math.round(h/12)), step = h/floors;
     for (let j=0;j<floors;j++) {
@@ -61,6 +62,7 @@ export function observatory(nightLights: THREE.Mesh[]) {
     }
   }
   // Central observatory, nested brass ribs and resonator.
+  building("piltover",0,23.5,-8,21,{principal:true});
   drum("brick",0,21,-8,19,31);
   arcade(0,51,-8,19,36,"brass","ice",12);
   for(const y of [25,47,50,87,91,105]) drum("gold",0,y,-8,22,1.65);

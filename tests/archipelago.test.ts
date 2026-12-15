@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { Mesh, PlaneGeometry, Scene, ShaderMaterial, Texture, Vector3 } from "three";
+import { DepthTexture, Mesh, PlaneGeometry, Scene, ShaderMaterial, Texture, Vector3 } from "three";
 import { runningWater, streams } from "../app/map/water";
 import { anchors, lands, position, trail, WORLD } from "../app/map/trail";
 import { buildTerrain, groundY, routeElevation } from "../app/map/terrain";
@@ -72,7 +72,7 @@ describe("relief of the atlas", () => {
 
   it("keeps all seven waterfall sheets downhill from ridge to open water", () => {
     const scene = new Scene();
-    const water = runningWater(scene,terrain,new Texture());
+    const water = runningWater(scene,terrain,new Texture(),new DepthTexture(1,1));
     const falls = scene.children.filter((o): o is Mesh<PlaneGeometry,ShaderMaterial> =>
       o instanceof Mesh && o.material.transparent && o.geometry instanceof PlaneGeometry);
     expect(falls).toHaveLength(7);
@@ -95,7 +95,13 @@ describe("relief of the atlas", () => {
 
   it("advances the ocean, waterfalls and spray on the same clock", () => {
     const scene = new Scene();
-    const water = runningWater(scene,terrain,new Texture());
+    const depth = new DepthTexture(1,1);
+    const water = runningWater(scene,terrain,new Texture(),depth);
+    const sea = (scene.children[0] as Mesh<PlaneGeometry,ShaderMaterial>).material.uniforms;
+    expect(sea.tracing.value).toBe(false);
+    water.setTracing(true);
+    expect(sea.tracing.value).toBe(true);
+    expect(sea.distances.value).toBe(depth);
     water.animate(3.25);
     water.setNight(true);
     for(const object of scene.children) {

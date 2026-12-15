@@ -175,6 +175,14 @@ export function buildTerrain(): Terrain {
       height[i]+=weight*(Math.min(height[i],bank)-height[i]);
     }
   }
+  // Sand banks and basalt ridges in the deep channels. Keep the shoreline
+  // intact and share the relief with the swimmer, the surf and the seabed.
+  for (let i=0; i<size; i++) {
+    if (height[i] >= -26) continue;
+    const x = (i%GRID.w)*CELL-PAD, z = Math.floor(i/GRID.w)*CELL-PAD;
+    const bank = Math.min(1,(-height[i]-26)/42);
+    height[i] += bank*bank * (11 + noise(x/69,z/58)*10 + noise(x/19,z/28)*3.2);
+  }
   return { height, zone };
 }
 
