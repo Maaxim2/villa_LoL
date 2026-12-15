@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { liveInvolvements, liveView, type LiveData, type LiveView } from "@/lib/live";
-import { captureMods, captureTarget, rollCaptures } from "@/lib/collection";
+import { CAPTURE, captureMods, captureTarget, rollCaptures } from "@/lib/collection";
 import { findLiveGame, liveCapKey, liveGames, storeLiveGame, type LiveCaptures } from "@/lib/collection-server";
 import { getChampions } from "@/lib/ddragon";
 import { loadState } from "@/lib/state";
@@ -45,7 +45,8 @@ export async function POST(req: NextRequest) {
     let lc = findLiveGame(games, view.champion, start);
     if (!lc || view.gameTime + 5 < lc.gameTime) lc = { start, champion: view.champion, gameTime: view.gameTime, rolls: [] };
     const inv = liveInvolvements(body.data!, ids);
-    const { rolls } = rollCaptures(inv, pl.collection?.pity ?? 0, Math.random, lc.rolls, captureMods(pl));
+    const { rolls, pity } = rollCaptures(inv, pl.collection?.pity ?? 0, Math.random, lc.rolls, captureMods(pl, lc.start));
+    view.collection.pityLeft = Math.max(1, CAPTURE.pity - pity);
     const known = new Set(lc.rolls.map((r) => `${r.kind}${r.n}`));
     // The champion each new capture brings is decided now, so the overlay and the app agree.
     const taken: string[] = [];

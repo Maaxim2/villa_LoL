@@ -1,8 +1,8 @@
 import { totals, contractDef, THEMES, POINTS, ROLES, ACTIVITIES, REROLL_MAX } from "./challenges";
-import { allowedChamps, CAPTURE, FATIGUE, fatigueList, fatigueOf, captureMods, ENCOUNTER_XP, REGION_BONUS, STREAKS, CHAMP_LEVELS, champLevel, goalsFor, MODE_EVERY, ROLE_GOALS, TEAM_MILESTONES, teamDex, TIERS, XP, XP_PER_POINT } from "./collection";
+import { allowedChamps, CAPTURE, FATIGUE, fatigueList, fatigueOf, ENCOUNTER_XP, REGION_BONUS, resolvedMapModes, STREAKS, CHAMP_LEVELS, champLevel, goalsFor, MODE_EVERY, ROLE_GOALS, TEAM_MILESTONES, teamDex, TIERS, XP, XP_PER_POINT } from "./collection";
 import { EGG_REWARDS } from "./eggs";
 import { mapSpotsView } from "./spots";
-import { championsOf, REGION_NAMES, roadRange, type RegionId } from "./regions";
+import { championsOf, REGION_NAMES, regionAtElo, roadRange, type RegionId } from "./regions";
 import { BUILD_EVERY, ELO_BASE, ELO_SUMMIT, eloOf, IMPOSE_EVERY_ELO, RANKS, rankOf, XP_PER_ELO } from "./elo";
 import { trophiesView } from "./trophies";
 import { kvGet, kvSet, hasPersistentStore } from "./store";
@@ -76,7 +76,9 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
         gifts: p.collection.gifts ?? [],
         eggs: p.collection.eggs ?? [],
         spots: p.collection.eventsSeen ?? [],
-        region: captureMods(p).region,
+        region: regionAtElo(eloOf(p.collection.xp)),
+        hunt: p.collection.hunt?.region,
+        pendingSpots: p.collection.pendingSpots ?? [],
       },
       fatigue: s.collectionOn ? fatigueList(s, p) : [],
       allowed: s.collectionOn && !p.pool?.length ? allowedChamps(s, p, Date.now()) : undefined,
@@ -99,6 +101,7 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
     teamMilestones: TEAM_MILESTONES.map((m) => ({ ...m, done: (s.teamMilestones ?? []).includes(m.n) })),
     eggRewards: EGG_REWARDS,
     mapSpots: mapSpotsView(s),
+    mapModes: resolvedMapModes(s),
     regions: Object.fromEntries((Object.keys(REGION_NAMES) as RegionId[]).map((id) => [id, { name: REGION_NAMES[id], bonus: REGION_BONUS, ...roadRange(id), champs: championsOf(id) }])),
     elo: { base: ELO_BASE, summit: ELO_SUMMIT, xpPerElo: XP_PER_ELO, buildEvery: BUILD_EVERY, imposeEvery: IMPOSE_EVERY_ELO, ranks: RANKS, pointXp: XP_PER_POINT },
     rules: { fatigue: FATIGUE, champLevels: CHAMP_LEVELS, capture: CAPTURE, regionBonus: REGION_BONUS, streaks: STREAKS, encounterXp: ENCOUNTER_XP, xp: XP, modeEvery: MODE_EVERY, modes: Object.entries(ACTIVITIES).map(([key, a]) => ({ key, label: a.label, hint: a.hint })), tiers: TIERS, roleGoals: ROLE_GOALS, defaultGoals: goalsFor("") },

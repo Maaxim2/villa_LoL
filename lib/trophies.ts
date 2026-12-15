@@ -7,11 +7,11 @@ import type { State } from "./types";
  */
 type Fact = (s: State, puuid: string) => number;
 const games = (s: State, puuid: string) =>
-  [...s.matches].sort((a, b) => a.start - b.start).flatMap((m) => m.tracked.filter((t) => t.puuid === puuid));
+  [...s.matches].sort((a, b) => a.start - b.start).flatMap((m) => m.tracked.filter((t) => t.puuid === puuid && t.counted !== false));
 const sum = (f: (t: State["matches"][number]["tracked"][number]) => number): Fact => (s, id) => games(s, id).reduce((n, t) => n + f(t), 0);
 
 export const TROPHIES: { key: string; label: string; hint: string; unit: [string, string]; fact: Fact }[] = [
-  { key: "mvp", label: "MVP du week-end", hint: "Le plus de MVP", unit: ["MVP", "MVP"], fact: (s, id) => s.matches.filter((m) => m.mvp === id).length },
+  { key: "mvp", label: "MVP du week-end", hint: "Le plus de MVP", unit: ["MVP", "MVP"], fact: (s, id) => s.matches.filter((m) => m.mvp === id && m.tracked.some((t) => t.puuid === id && t.counted !== false)).length },
   { key: "butcher", label: "Boucher de la Faille", hint: "Le plus de kills", unit: ["kill", "kills"], fact: sum((t) => t.k) },
   { key: "angel", label: "Ange gardien", hint: "Le plus d'assists", unit: ["assist", "assists"], fact: sum((t) => t.a) },
   {
@@ -23,7 +23,7 @@ export const TROPHIES: { key: string; label: string; hint: string; unit: [string
   { key: "chameleon", label: "Caméléon", hint: "Le plus de champions différents joués", unit: ["champion", "champions"], fact: (s, id) => new Set(games(s, id).map((t) => t.champion.toLowerCase())).size },
   { key: "explorer", label: "Explorateur", hint: "Le plus de secrets trouvés sur la carte", unit: ["secret", "secrets"], fact: (s, id) => s.players.find((p) => p.puuid === id)?.collection?.eggs?.length ?? 0 },
   { key: "feeder", label: "Roi du feed", hint: "Le plus de morts", unit: ["mort", "morts"], fact: sum((t) => t.d) },
-  { key: "boulet", label: "Boulet d'or", hint: "Le plus souvent boulet de la game", unit: ["fois boulet", "fois boulet"], fact: (s, id) => s.matches.filter((m) => m.boulet === id).length },
+  { key: "boulet", label: "Boulet d'or", hint: "Le plus souvent boulet de la game", unit: ["fois boulet", "fois boulet"], fact: (s, id) => s.matches.filter((m) => m.boulet === id && m.tracked.some((t) => t.puuid === id && t.counted !== false)).length },
 ];
 
 export function trophiesView(s: State) {

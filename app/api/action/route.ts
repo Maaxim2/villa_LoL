@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { ACTIVITIES, CONTRACTS, REROLL_MAX, THEMES, drawDraft, pick, poolContracts, rouletteDraw } from "@/lib/challenges";
 import { getChampions, ddArgs } from "@/lib/ddragon";
 import { getBuilds } from "@/lib/builds";
-import { cardOf, collectionOf, isPoolPlayer, newCard, themeLoans } from "@/lib/collection";
+import { cardOf, collectionOf, isPoolPlayer, receiveCard, themeLoans } from "@/lib/collection";
 import { drawStarters, fillCards, resolveSpots } from "@/lib/collection-server";
 import { findEgg } from "@/lib/eggs";
+import { REGION_NAMES, roadRange, type RegionId } from "@/lib/regions";
 import { getAccount, RiotError } from "@/lib/riot";
 import { loadState, publicView, riotKey, saveState } from "@/lib/state";
 import { syncAll } from "@/lib/sync";
-import { drawActivity, drawContract, drawRoulette, setTheme, startActivity } from "@/lib/activities";
+import { canStartActivity, drawActivity, drawContract, drawRoulette, setTheme, startActivity } from "@/lib/activities";
 import type { ActivityKey, Player, Regional, State } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -134,7 +135,10 @@ export async function POST(req: NextRequest) {
         break;
       }
       case "resetContract": {
-        needMe().contract = undefined;
+        const p = needMe();
+        if (!p.contract || !p.rerolls) return fail("Il faut un contrat en cours et une relance disponible.");
+        drawContract(p);
+        p.rerolls--;
         break;
       }
       case "cancelActivity": {
@@ -216,6 +220,8 @@ export async function POST(req: NextRequest) {
           c.tokens.impose--;
         }
         const champ = body.champ ? await champion(body.champ) : undefined;
+        const pool = state.players.find((x) => x.puuid === target)?.pool;
+        if (champ && pool?.length && !pool.includes(champ)) return fail("Choisis un champion du pool de ce joueur.");
         const role = body.role && ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"].includes(body.role) ? String(body.role) : undefined;
         let build;
         if (body.build) {
@@ -240,11 +246,11 @@ export async function POST(req: NextRequest) {
         if (!c.tokens.mode) return fail("Tu n'as pas de jeton « Choix du mode »");
         const mode = String(body.mode ?? "") as ActivityKey;
         if (!ACTIVITIES[mode]) return fail("Mode inconnu");
-        if (mode === "draft" && state.draft) return fail("Une draft inversée est déjà en cours");
+        if (state.mode || state.activity || !canStartActivity(state, mode)) return fail("Ce mode est indisponible ou un tirage est déjà en cours.");
         const theme = mode === "theme" && THEMES[body.theme] ? String(body.theme) : undefined;
         const detail = await startActivity(state, mode, Date.now(), theme);
         c.tokens.mode--;
-        state.mode = { by: p.puuid, mode: ACTIVITIES[mode].label + (detail ? ` : ${detail}` : ""), at: Date.now() };
+        state.mode = { by: p.puuid, key: mode, mode: ACTIVITIES[mode].label + (detail ? ` : ${detail}` : ""), at: Date.now() };
         break;
       }
       case "clearMode": {
@@ -260,14 +266,16 @@ export async function POST(req: NextRequest) {
         const target = state.players.find((x) => x.puuid === body.target);
         if (!target || target.puuid === p.puuid || isPoolPlayer(target)) return fail("Choisis un coéquipier qui collectionne");
         c.gifts!.splice(i, 1);
-        const card = cardOf(target, champ);
-        if (card) {
-          if (card.tier < 3) {
-            card.tier++;
-            card.pendingBuilds = (card.pendingBuilds ?? 0) + 1;
-          }
-        } else collectionOf(target).cards.push(newCard(champ, "gift", Date.now()));
-        await fillCards(state);
+        if (receiveCard(target, champ, "gift", Date.now()) === "new") await fillCards(state);
+        break;
+      }
+      case "hunt": {
+        const p = needMe();
+        if (!state.collectionOn) return fail("Lance d'abord la collection.");
+        const region = body.region as RegionId | undefined;
+        if (region != null && (typeof region !== "string" || !Object.hasOwn(REGION_NAMES, region) || roadRange(region).from != null))
+          return fail("Choisis une région hors de la route.");
+        collectionOf(p).hunt = region ? { region, at: Date.now() } : undefined;
         break;
       }
       case "findEgg": {

@@ -1,0 +1,381 @@
+/* Shared shell and chart. The bright theme keeps the animated circuit. */
+html[data-theme] {
+  --f-title: "Exo 2", "Segoe UI", sans-serif;
+  --display: "Orbitron", var(--f-title);
+  --f-ui: "Exo 2", "Segoe UI", sans-serif;
+  --frame: rgb(var(--gold-rgb) / .32);
+  --page: 1480px;
+}
+
+html[data-theme="dark"] {
+  --bg: #080f19;
+  --sunken: #05131e;
+  --glass: #0c202e;
+  --deep: #133749;
+  --ink-rgb: 6 22 32;
+  --deep-rgb: 19 55 73;
+  --line: #90d9ef2e;
+  --line-strong: #97d8ec4d;
+  --text: #ebf5f9;
+  --muted: #aac3d0;
+  --gold: #efbe79;
+  --gold-rgb: 239 190 121;
+  --gold-hi: #fff0d4;
+  --cyan: #61eafa;
+  --cyan-rgb: 97 234 250;
+}
+/* The illustration fades behind long views so controls and tables stay readable. */
+html[data-theme="dark"] body {
+  background:
+    linear-gradient(180deg,transparent 11%, #04131fc7 44%, var(--bg) 100%) center 76px / 100% max(490px,43vw) no-repeat,
+    linear-gradient(100deg,#02101ded 2%,#0719279c 35%,transparent 73%) center 76px / 100% 100% no-repeat,
+    url("/piltover.webp") center 76px / max(100%,1080px) auto no-repeat, var(--bg);
+}
+html[data-theme="dark"] .villa-app .holo, .atlas-main, .land-card, .party-card, .atlas-actions {
+  background: linear-gradient(120deg,#153747b8,transparent 45%),var(--glass);
+  border-radius: 6px;
+}
+:focus-visible { outline: 2px solid var(--cyan); outline-offset: 3px; }
+.villa-top :where(button:not(.hx-select)), .expedition :where(button:not(.btn, .chip-btn, .vmap button)) {
+  border: none; background: none; color: inherit; padding: 0; cursor: pointer;
+}
+.villa-top {
+  position: sticky; z-index: 20; top: 0; background: linear-gradient(105deg,#071824,#091b29 60%,#06121c);
+  border-bottom: 1px solid var(--frame); box-shadow: 0 6px 24px #020e1a44;
+}
+.mast, .app.villa-app {
+  width: 100%; max-width: var(--page); margin: 0 auto;
+  padding-inline: max(clamp(22px, 4vw, 72px), env(safe-area-inset-left));
+}
+.villa-app { padding-bottom: 42px; }
+.mast, .villa-tools, .villa-nav, .villa-top button, .view-title, .map-switch, .expedition .map-switch button {
+  display: flex; align-items: center;
+}
+.mast { justify-content: space-between; min-height: 76px; gap: 20px; padding-top: env(safe-area-inset-top); }
+.villa-top .villa-brand {
+  color: var(--gold-hi); font: 800 20px/1 var(--display); letter-spacing: .09em; gap: 10px; white-space: nowrap; text-transform: uppercase;
+}
+.wordmark { display: grid; grid-template-columns: auto auto; column-gap: .3em; }
+.wordmark small {
+  display:flex; grid-column:1/-1; align-items:center; gap:7px; color:var(--cyan);
+  margin-top:6px; font:600 10px/1 var(--f-ui); letter-spacing:.34em; text-indent:.34em;
+}
+.wordmark small::before, .wordmark small::after { content:""; flex:1; height:1px; background:var(--frame); }
+.artifact { width:56px; aspect-ratio:1; position:relative; color:var(--gold); filter:drop-shadow(0 0 10px #00d9ff59); }
+.artifact svg, .artifact canvas { position:absolute; inset:0; width:100% !important; height:100% !important; }
+@media (prefers-reduced-motion:no-preference) {
+  .artifact svg { animation: calibrate 36s infinite linear; }
+  .villa-brand:hover .artifact { filter:drop-shadow(0 0 13px #40edffb8); }
+}
+@keyframes calibrate { to { transform:rotate(1turn); } }
+.villa-brand em { color: var(--gold); font-style: normal; }
+.villa-nav { gap: clamp(6px, 1.65vw, 30px); align-self: stretch; }
+.villa-top .villa-nav button {
+  gap: 9px; color: var(--muted); font-weight: 600; font-size: 15px; padding: 0 6px;
+  position: relative; height: 100%; justify-content: center;
+}
+.villa-nav .short { display: none; }
+.villa-top .villa-nav button[aria-current], .villa-top button:hover, .villa-top .settings-button[aria-current] { color: var(--gold); }
+.villa-top .villa-nav button[aria-current] {
+  color:var(--cyan); background:linear-gradient(transparent 15%,#38d9f71a);
+}
+.villa-nav button[aria-current]::before {
+  content: ""; position: absolute; inset: auto 0 -1px; height: 2px; background: var(--cyan); box-shadow:0 0 12px #00ecff;
+}
+.villa-tools { gap: 12px; }
+.villa-tools .hx-select.me { max-width: clamp(120px, 12vw, 190px); min-height: 38px; font-size: 14px; padding: 7px 12px; }
+.villa-top .villa-tools button:not(.hx-select) { min-height: 40px; min-width: 34px; gap: 8px; justify-content: center; font-size: 14px; }
+.villa-top .villa-tools .settings-button { color: var(--muted); }
+.villa-top .villa-tools .sync-button { color: var(--cyan); }
+.villa-top .villa-tools button:hover { color: var(--gold-hi); }
+.view-title { gap: 18px; padding: 48px 0 36px; }
+.view-title h1 {
+  font:700 clamp(28px, 2.85vw, 46px)/1.16 var(--f-title); text-transform: uppercase;
+  letter-spacing:.055em; margin:0; color:#f4fafb; text-shadow:0 3px 14px #02121d;
+}
+.view-title h1::after {
+  content:""; display:block; height:3px; margin-top:12px;
+  background:linear-gradient(90deg, var(--gold) 36px,transparent 36px 40px,var(--gold) 40px 46px,transparent 46px 50px,var(--gold) 50px 52px,transparent 52px),
+    linear-gradient(90deg,#ffcf82aa,transparent) 0 center / 100% 1px no-repeat;
+}
+.view-title > i { flex: 1; }
+.expedition .view-title { padding-block: 27px 22px; }
+.expedition .view-title h1 { font-size:clamp(23px,2.1vw,36px); }
+.expedition .view-title h1::after { display:none; }
+.app.villa-app .view { animation: villa-in .2s ease-out; }
+@keyframes villa-in { from { opacity: .5; } }
+.villa-app .layout h2, .villa-app .admin-grid h3 { font-size: 17px; letter-spacing: .03em; text-transform: none; }
+.villa-app .layout h2 { margin-top: 12px; }
+.villa-app .btn, .atlas-modal .btn { font: 650 14px var(--f-ui); text-transform: none; letter-spacing: .015em; }
+html[data-theme="dark"] .villa-app .btn { border-radius: 7px; }
+html[data-theme="dark"] .villa-app .btn.gold { background: linear-gradient(110deg, #f8dca0, var(--gold)); }
+.villa-app .btn:enabled:hover { filter: brightness(1.13); }
+.villa-app .blk { scroll-margin-top: 100px; }
+.villa-app .toast { left: 50%; right: auto; width: min(94vw, 540px); transform: translateX(-50%); }
+html[data-theme] .villa-app .toast { background: var(--sunken, var(--bg)); }
+.reward-detail { width: 100%; color: var(--muted); font-size: 14px; }
+.reward-detail summary { cursor: pointer; color: var(--cyan); padding: 7px 0; }
+.reward-detail div { display: flex; justify-content: space-between; gap: 8px; padding-block: 4px; }
+.reward-detail b { color: var(--gold-hi); }
+@media (min-width: 1024px) {
+  .villa-app .defis-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "wheel chest" "contract theme" "draft mvp"; gap: 18px; }
+  .wheel-blk { grid-area: wheel; }
+  .villa-app .chest-blk .crafting { min-height: 0; }
+}
+@media (max-width: 1180px) {
+  .villa-top .villa-nav button { font-size: 14px; gap: 6px; }
+  .villa-tools .sync-button span, .villa-top .villa-nav .ico { display: none; }
+  .villa-top .villa-brand { font-size: 18px; gap: 6px; }
+  .artifact { width: 46px; }
+}
+
+/* A single canvas stays mounted through resizes, including expanded mode. */
+.atlas-grid.is-relief { grid-template-columns: minmax(0,1fr); gap:16px; }
+.is-relief .relief-chart { flex:none; height:clamp(580px,calc(100svh - 260px),1000px); aspect-ratio:auto; }
+@media (min-width:951px) {
+  .app.villa-app:has(.is-relief) { max-width:1920px; padding-inline:clamp(24px,3vw,60px); }
+  .is-relief .atlas-side { display:grid; grid-template-columns:1.75fr 1fr; gap:16px; }
+  .is-relief .land-card { display:grid; grid-template-columns:1fr 1fr; }
+  .is-relief .land-cover { grid-row:1/3; }
+  .is-relief .land-crest { margin-block:8px 14px; width:36px; height:36px; }
+}
+@media (max-width:950px) {
+  .is-relief .relief-chart { height:clamp(390px,58svh,73vw); }
+}
+body:has(.vmap[data-expanded=true]) { overflow:hidden; }
+body:has(.vmap[data-expanded=true]) :is(.villa-top,.expedition .view-title,.journey,.atlas-side,.atlas-actions,.mobile-guide) {
+  visibility:hidden;
+}
+.is-relief .relief-chart:has(.vmap[data-expanded=true]) {
+  position:fixed; inset:0; z-index:12; width:100%; height:100dvh;
+}
+
+/* Atlas */
+.map-switch { padding: 4px; border: 1px solid var(--line-strong, var(--frame)); border-radius: 9px; background: var(--sunken, var(--bg)); }
+.expedition .map-switch button { font-size: 14px; color: var(--muted); border-radius: 6px; font-weight: 600; gap: 7px; padding: 8px 15px; justify-content: center; }
+.expedition .map-switch button[aria-pressed=true] { color: var(--cyan); background: #103c4a; box-shadow: inset 0 0 0 1px #51d5e591; }
+.expedition .view-title .map-help { background:#061927e6; color:var(--gold-hi); }
+.expedition .map-help, .expedition .atlas-close {
+  width: 36px; height: 36px; border: 1px solid var(--line-strong, var(--frame)); border-radius: 50%; color: var(--muted); font-size: 17px;
+}
+.expedition .map-help:hover, .expedition .map-switch button:hover { color: var(--gold); }
+.atlas-grid { display: grid; grid-template-columns: minmax(0, 1fr) clamp(298px, 25vw, 360px); gap: 22px; }
+.atlas-main, .land-card, .party-card, .atlas-actions {
+  background: var(--glass); border: 1px solid var(--line-strong, var(--line)); border-radius: 6px; overflow: hidden;
+  box-shadow: 0 12px 30px -20px #000;
+}
+.atlas-main { display: flex; flex-direction: column; border-color: var(--frame); }
+.chart { position: relative; flex: 1; min-height: 0; aspect-ratio: 1.56; width: 100%; overflow: hidden; isolation: isolate; background: #103955; }
+.chart-scroll { position: absolute; inset: 0; overflow: auto; scrollbar-width: none; }
+.chart-scroll[data-zoomed=true] { overscroll-behavior: contain; }
+.chart-scroll[data-zoomed=true] { cursor: grab; }
+.chart-scroll[data-zoomed=true]:active { cursor: grabbing; }
+.chart-plane { position: relative; user-select: none; container-type: inline-size; }
+.chart-art, .trail, .chart-plane::after { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+.chart-art { filter: brightness(.83) saturate(.9); }
+.chart-plane::after { content: ""; box-shadow: inset 0 0 65px #020e21a6; }
+.trail { fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.expedition .land, .expedition .atlas-stop, .expedition .traveller, .expedition .glint {
+  position: absolute; transform: translate(-50%, -50%); z-index: 1; display: grid; place-items: center;
+}
+.expedition .land { width: 48px; height: 48px; color: #ffe4a8; }
+.land-pin, .expedition .atlas-stop {
+  display: grid; place-items: center; background: #0a1626; border-radius: 50%; width: clamp(32px, 5cqw, 49px); aspect-ratio: 1;
+  box-shadow: 0 0 0 2px #0e1624, 0 3px 14px #000a; border: 2px solid #e6c286;
+}
+.land-pin { position: relative; transition: transform .18s ease; }
+.land-pin::after { content: ""; position: absolute; width: 7px; height: 7px; bottom: -5px; background: currentColor; transform: rotate(45deg); }
+.land-label {
+  position: absolute; top: calc(50% + clamp(16px, 2.5cqw, 25px) + 7px); white-space: nowrap; color: #fff6db;
+  padding: 4px 12px; font: 700 clamp(12px, 1.68cqw, 18px) var(--f-title); letter-spacing: .045em;
+  text-shadow: 0 2px 3px black, 0 0 4px black; background: linear-gradient(90deg, transparent, #051020cd 17% 83%, transparent);
+}
+.land:hover .land-pin, .land:focus-visible .land-pin { transform: scale(1.12); }
+.selected .land-pin { background: #ffe0a2; color: #162330; border-color: #fff2bd; box-shadow: 0 0 0 3px #101929, 0 0 0 5px #ffdc8c, 0 4px 15px 2px #000c; }
+.selected .land-pin::after { display: none; }
+.selected .land-label { color: #ffdf97; }
+.expedition .atlas-stop { width: 32px; color: var(--gold); z-index: 4; border: 1px solid var(--gold); }
+.expedition .atlas-stop.reached { color: var(--cyan); border-color: currentColor; }
+.expedition .traveller {
+  z-index: 2; background: var(--deep); border: 2px solid #faf5dc; border-radius: 50%;
+  width: 32px; height: 32px; font-weight: 700; margin: -20px 0 0 19px; box-shadow: 0 3px 8px #000b; overflow: hidden;
+  transition: left 1s, top 1s;
+}
+.traveller img { position: absolute; width: 100%; height: 100%; object-fit: cover; object-position: 50% 20%; }
+.expedition .traveller.following { border-color: var(--cyan); z-index: 3; background: #155950; }
+.expedition .traveller.peak { margin-top: 12px; }
+.mobile-guide { display: none; }
+.expedition .glint { width: 36px; height: 36px; font-size: 17px; color: #fff6d6; opacity: .78; text-shadow: 0 0 5px #fff5b4; }
+.expedition .glint:hover { opacity: 1; font-size: 25px; }
+.expedition .glint.found { color: var(--cyan); opacity: .4; }
+.wind-rose { position: absolute; pointer-events: none; top: 4%; left: 3%; color: #f7d8a2; width: 9%; max-width: 85px; filter: drop-shadow(0 1px 3px #061129); }
+.zoom-tools, .expedition .show-stops {
+  position: absolute; bottom: 18px; display: flex; background: #091626f2; color: #f7e3bb; border: 1px solid #cfb78496;
+  box-shadow: 0 3px 9px #0004; border-radius: 8px;
+}
+.zoom-tools { right: 18px; align-items: center; }
+.expedition .zoom-tools button { width: 40px; height: 38px; display: grid; place-items: center; font: 22px/1 var(--f-ui); }
+.expedition .zoom-tools button:disabled { opacity: .4; cursor: default; }
+.expedition .zoom-tools button + button { border-left: 1px solid var(--line-strong, var(--frame)); }
+.expedition .show-stops { left: 18px; padding: 0 14px; height: 40px; align-items: center; gap: 8px; font-size: 14px; }
+.expedition .show-stops[aria-pressed=true] { color: #0c1726; background: var(--gold); }
+.expedition .journey, .expedition .region-bonus, .expedition .next-stop, .atlas-entry, .expedition .atlas-actions button, .expedition .party-heading, .expedition .brief {
+  width: 100%; display: flex; align-items: center; gap: 14px; padding: 18px 22px; text-align: left;
+}
+.expedition .journey { gap: 16px; border-top: 1px solid var(--frame); padding-block: 15px; background: #07132166; }
+.journey strong, .journey b, .land-card small, .land-card strong, .atlas-entry small, .atlas-actions small { display: block; }
+.journey strong { color: var(--muted); font-size: 13px; font-weight: 500; }
+.journey b { color: var(--gold-hi); font-size: 18px; font-variant-numeric: tabular-nums; }
+.journey-meter { flex: 1; height: 5px; background: #ffffff1f; border-radius: 4px; margin: 0 10px; }
+.journey-meter i { display: block; height: 100%; background: var(--cyan); position: relative; }
+.journey-meter i::after { content: ""; position: absolute; right: -4px; top: -2px; width: 9px; height: 9px; transform: rotate(45deg); background: var(--gold); }
+.summit { text-align: right; }
+.expedition button > i, .atlas-entry > i { margin-left: auto; color: var(--gold); font: 24px/1 Georgia, serif; }
+.atlas-side { display: flex; flex-direction: column; gap: 18px; }
+.land-card { flex: 1; display: flex; flex-direction: column; }
+.land-cover {
+  flex: 1; text-align: center; position: relative; isolation: isolate; padding: 14px 16px 21px;
+  display: flex; flex-direction: column; justify-content: center; align-items: center;
+  background-image: url("/atlas.webp"); background-size: 340% auto;
+}
+.land-cover::before { content: ""; position: absolute; inset: 0; z-index: -1; background: linear-gradient(#071322da, #09132391 43%, #0c1826 100%); }
+.land-pager { display: flex; align-items: center; justify-content: space-between; width: 100%; }
+.land-pager span, .next-stop small { font-size: 11px; color: var(--gold); text-transform: uppercase; letter-spacing: .15em; font-weight: 650; }
+.expedition .land-pager button { font: 28px/1 Georgia, serif; height: 36px; width: 36px; border-radius: 50%; color: var(--gold-hi); background: #0b172a80; border: 1px solid var(--frame); }
+.land-crest { margin: 17px 0 20px; display: grid; place-items: center; width: 48px; height: 48px; transform: rotate(45deg); border: 1px solid var(--gold); color: var(--gold); background: #111f2f; outline: 1px solid var(--frame); outline-offset: 4px; }
+.land-crest svg { transform: rotate(-45deg); }
+.expedition h2 { margin: 0; color: var(--gold-hi); font-size: 20px; letter-spacing: .02em; text-transform: none; }
+.expedition h2::after { display: none; }
+.land-cover h2 { font-size: clamp(23px, 2vw, 31px); }
+.land-cover p { margin: 3px 0 0; font-size: 14px; color: #dee4ee; }
+.expedition .region-bonus { color: var(--cyan); }
+.region-bonus small, .atlas-entry small, .atlas-actions small { color: var(--muted); font-size: 14px; font-weight: 450; margin-top: 2px; }
+.expedition .next-stop { border-top: 1px solid var(--line); }
+.next-stop small { letter-spacing: .085em; }
+.next-stop strong { margin-top: 5px; line-height: 1.35; font-weight: 600; }
+.atlas-glyph { color: var(--gold); }
+.party-card { padding: 22px; }
+.party-card h2 .ico, .party-heading .ico { color: var(--gold); }
+.party-card p { color: var(--muted); margin: 10px 0 18px; }
+.party-card .btn { width: 100%; gap: 12px; }
+.party-card .btn span { font-size: 20px; line-height: 1; }
+.expedition .party-heading, .expedition .brief { padding: 0; gap: 10px; }
+.expedition .party-heading { font: 600 19px var(--f-title); color: var(--gold-hi); }
+.expedition .brief { color: var(--cyan); font-size: 14px; }
+.party-pins { display: flex; gap: 8px; margin-block: 16px; flex-wrap: wrap; }
+.expedition .party-pins button { width: 40px; height: 40px; text-transform: uppercase; background: var(--deep); border-radius: 50%; border: 1px solid var(--frame); font-size: 14px; }
+.expedition .party-pins button[aria-pressed=true] { color: var(--cyan); border-color: currentColor; }
+.atlas-actions { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 20px; }
+.expedition .atlas-actions button { padding: 22px 26px; font-weight: 600; font-size: 16px; }
+.expedition .atlas-actions button + button { border-left: 1px solid var(--line); }
+.atlas-actions .ico, .atlas-entry .ico { color: var(--gold); flex-shrink: 0; }
+.atlas-actions .ico { width: 28px; height: 28px; }
+.expedition :is(.next-stop, .region-bonus, .journey, .land-pager button, .atlas-actions button, button.atlas-entry, .atlas-close, .zoom-tools button:enabled):hover { background-color: rgb(var(--gold-rgb) / .08); }
+.atlas-modal {
+  color: var(--text); border: 1px solid var(--frame); border-radius: 14px; padding: 0;
+  background: var(--sunken, var(--bg)); width: min(510px, 94vw); max-height: 85dvh;
+}
+.atlas-modal::backdrop { background: #020813bf; }
+body:has(.atlas-modal[open]) { overflow: hidden; }
+.atlas-modal section { padding: 24px; }
+.atlas-modal p { color: var(--muted); line-height: 1.55; }
+.expedition .atlas-close { font-size: 24px; flex-shrink: 0; }
+.expedition .atlas-entry { border-top: 1px solid var(--line); padding: 13px 4px; }
+.atlas-modal .row:first-child { margin-bottom: 14px; }
+.atlas-modal .spot-hint { color: var(--cyan); margin: 0 0 12px; padding-left: 40px; }
+.atlas-modal .chips { gap: 8px; }
+
+@media (max-width: 1080px) {
+  .atlas-grid { gap: 14px; grid-template-columns: minmax(0, 1fr) 280px; }
+  .atlas-side { gap: 12px; }
+  .party-card, .expedition .next-stop, .expedition .region-bonus { padding: 15px; }
+  .atlas-actions .ico { width: 22px; height: 22px; }
+  .expedition .atlas-actions button { padding: 18px 14px; }
+  .land-crest { margin: 10px 0 14px; width: 39px; height: 39px; }
+}
+@media (max-width: 950px) {
+  .villa-nav {
+    position: fixed; bottom: 0; left: 0; right: 0; background: var(--sunken, var(--bg)); border-top: 1px solid var(--frame);
+    justify-content: space-evenly; gap: 0; padding-bottom: env(safe-area-inset-bottom);
+  }
+  .villa-top .villa-nav button { min-height: 66px; padding: 6px 0; flex-direction: column; font-size: 12px; width: 19%; gap: 4px; }
+  .villa-top .villa-nav .ico, .villa-nav .short { display: block; }
+  .villa-nav .long { display: none; }
+  .villa-nav button[aria-current]::before { top: -1px; }
+
+  .mast { min-height: 62px; gap: 10px; }
+  html[data-theme="dark"] body {
+    background:linear-gradient(to bottom,transparent 80px,var(--bg) 340px),
+      linear-gradient(90deg,#031322e6,transparent),url("/piltover.webp") 70% 62px / 750px auto no-repeat, var(--bg);
+  }
+  .app.villa-app { padding-bottom: calc(94px + env(safe-area-inset-bottom)); }
+  .atlas-grid { grid-template-columns: minmax(0, 1fr); }
+  .atlas-side { display: grid; grid-template-columns: 1fr 1fr; align-items: start; }
+  .chart { flex: none; aspect-ratio: 1.5; }
+  .villa-app .defis-layout, .villa-app .lb-layout { display: grid; gap: 16px; }
+  .villa-app .layout .blk { min-width: 0; }
+}
+@media (max-width: 700px) {
+  .mast, .app.villa-app { padding-inline: max(14px, env(safe-area-inset-left)); }
+  .villa-tools { gap: 5px; }
+  .villa-tools .hx-select.me { max-width: 116px; padding: 5px 9px; }
+  .villa-top .villa-brand { font-size: 16px; letter-spacing: .04em; }
+  .artifact { width: 43px; }
+  .view-title { padding-block: 18px 15px; gap: 10px; }
+  .view-title h1 { font-size: clamp(20px, 5.3vw, 27px); }
+  .expedition .view-title { flex-wrap:wrap; justify-content:space-between; gap:6px; padding-block:18px 15px; }
+  .expedition .view-title h1 { font-size:clamp(16px,4.6vw,23px); letter-spacing:.01em; text-transform:none; }
+  .wordmark small { font-size:8px; }
+  .villa-top:has(.hx-select) .villa-brand { font-size:13px; }
+  .expedition .view-title i { display: none; }
+  .expedition .map-switch { margin-left: auto; padding: 2px; }
+  .expedition .map-switch button { font-size: 12px; padding: 8px; min-height: 34px; }
+  .map-switch button svg { display: none; }
+  .expedition .map-help { height: 32px; width: 32px; }
+  .atlas-side, .atlas-actions { grid-template-columns: 1fr; }
+  .atlas-actions { margin-top: 12px; }
+  .expedition .atlas-actions button + button { border-left: 0; border-top: 1px solid var(--line); }
+  .expedition .atlas-actions button { padding: 14px 18px; }
+  .expedition .journey { padding: 10px 12px; gap: 9px; }
+  .journey strong { font-size: 12px; overflow-wrap: anywhere; }
+  .journey b { font-size: 15px; }
+  .journey span:first-of-type { max-width: 40%; }
+  .zoom-tools { right: 8px; bottom: 8px; }
+  .expedition .zoom-tools button { width: 34px; height: 34px; }
+  .expedition .show-stops { left: 8px; bottom: auto; top: 8px; height: 36px; padding: 0 10px; font-size: 12px; }
+  .wind-rose { display: none; }
+  .expedition .party-card { grid-row: 1; }
+  .expedition h2 { font-size: 18px; }
+  .expedition .land-cover h2 { font-size: 24px; }
+  .land-cover { padding: 10px 12px 15px; }
+  .atlas-modal section { padding: 18px; }
+  .player-adm .row { flex-wrap: wrap; }
+}
+@container (max-width: 530px) {
+  .land-label { font: 650 12px var(--f-ui); text-transform: none; letter-spacing: 0; top: calc(50% + 13px); padding: 2px 6px; }
+  .land-pin { width: 26px; border-width: 1px; }
+  .land-pin svg { width: 16px; height: 16px; }
+  .land-pin::after { display: none; }
+  .selected .land-pin { box-shadow: 0 0 0 2px #091427, 0 0 0 3px var(--gold); }
+  .expedition .glint { width: 20px; height: 20px; font-size: 11px; }
+  .expedition .traveller { margin: -14px 0 0 17px; width: 23px; height: 23px; font-size: 12px; }
+  .expedition .traveller.peak { margin-top: 12px; }
+  .land-label { z-index: 3; }
+  .expedition .atlas-stop { width: 24px; }
+}
+@media (max-width: 440px) {
+  .chart { aspect-ratio: 1.22; }
+  .expedition .map-help { display: none; }
+  .expedition .mobile-guide { display: block; min-height: 44px; margin: 8px auto 0; color: var(--cyan); }
+  .expedition .map-switch button { padding: 6px; }
+  .villa-tools:has(.hx-select) .sync-button { min-width: 22px; }
+}
+@media (max-width: 370px) {
+  .villa-top:has(.hx-select) .villa-brand .wordmark { display: none; }
+  .expedition .view-title h1 { font-size: 16px; }
+  .expedition .map-switch button { font-size: 11px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app.villa-app .view { animation: none; }
+  .land-pin, .expedition .traveller { transition: none; }
+}

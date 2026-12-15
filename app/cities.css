@@ -1,0 +1,116 @@
+/* The two skylines also light the match report. The circuit stays selectable. */
+html[data-theme] { --city-art: url("/piltover.webp"); }
+html[data-theme=bright] { --city-art: url("/circuit-web.svg"); }
+html[data-theme=zaun] {
+  --city-art:url("/zaun.webp");
+  --bg:#070f0e; --sunken:#091512; --glass:#10221e; --deep:#203c31;
+  --ink-rgb:9 24 20; --deep-rgb:30 61 47;
+  --line:#b0ffbf27; --line-strong:#98db9c54;
+  --text:#edf7e9; --muted:#aec4b5;
+  --gold:#ffb574; --gold-hi:#ffe5bd; --gold-rgb:255 181 116;
+  --cyan:#b4fa63; --cyan-dim:#87bd54; --cyan-rgb:180 250 99;
+  --chem:#51efb0; --zaun:#cf9aff; --zaun-rgb:207 154 255;
+  --win:#91faac; --lose:#ff9482; --done:#436c50; --on-accent:#10200c;
+  --frame:#c396586e;
+  --display:"Exo 2",Impact,sans-serif;
+}
+html[data-theme=zaun] body {
+  background:
+    linear-gradient(180deg,transparent 11%,#07140ed1 62%,var(--bg)) center 74px/100% max(530px,44vw) no-repeat,
+    linear-gradient(90deg,#030f0aec,transparent 70%) center 74px/100% 100% no-repeat,
+    var(--city-art) 66% 74px / max(100%,1080px) auto no-repeat, var(--bg);
+}
+[data-theme=zaun] .villa-top {
+  background:linear-gradient(110deg,#102819,#071512 40%,#0b1c17);
+  border-bottom-color:#b3ca6c70;
+}
+[data-theme=zaun] .villa-brand { font-weight:900; font-size:clamp(17px,1.58vw,24px); letter-spacing:.045em; transform:skewX(-5deg); }
+[data-theme=zaun] .wordmark small { letter-spacing:.55em; }
+[data-theme=zaun] .villa-nav button[aria-current] { background:linear-gradient(transparent 8%,#97fe4419); }
+[data-theme=zaun] .villa-nav button[aria-current]::before { box-shadow:0 0 15px var(--cyan); }
+[data-theme=zaun] .view-title h1 {
+  font-weight:900; letter-spacing:.025em; color:#f1ffe2; transform:skewX(-5deg);
+  text-shadow:0 2px 6px #05160e,0 0 24px #a0ff462b;
+}
+[data-theme=zaun] .view-title h1::after {
+  background:repeating-linear-gradient(115deg,var(--cyan) 0 6px,transparent 6px 10px) 0 50% / 62px 4px no-repeat,
+    linear-gradient(90deg,transparent 62px,#98ce76a1 63px,transparent) 0 50%/100% 1px no-repeat;
+}
+html[data-theme=zaun] :is(.villa-app .holo,.atlas-main,.land-card,.party-card,.atlas-actions,.card-preview,.atlas-modal,.game-sheet) {
+  background:radial-gradient(ellipse at 2% 0,#29462f82,transparent 68%),linear-gradient(116deg,#10241ff7,#0b1917f7);
+  border-radius:4px;
+  box-shadow:inset 0 1px #e6ffc30f,0 12px 25px #0004;
+}
+[data-theme=zaun] :is(.atlas-main,.card-preview) { border-color:var(--frame); }
+[data-theme=zaun] .land-cover::before { background:linear-gradient(#071c12d9,#12221865 55%,#0d1d19); }
+[data-theme=zaun] .expedition .land-crest { background:var(--sunken); color:var(--cyan); }
+[data-theme=zaun] .expedition .land-pin { background:var(--glass); }
+[data-theme=zaun] .expedition .selected .land-pin { background:var(--cyan); color:#102716; box-shadow:0 0 0 3px #142c20,0 0 0 5px #b4e17d,0 3px 22px #81ff64a8; }
+[data-theme=zaun] .selected .land-label { color:#efffbf; }
+[data-theme=zaun] .chart-art { filter:brightness(.85) saturate(.88) hue-rotate(-14deg); }
+[data-theme=zaun] .trail polyline:last-child { stroke:var(--cyan); }
+[data-theme=zaun] .expedition :is(.journey,.land-pager button,.zoom-tools,.show-stops,.vmap-tools button,.vmap-tools select,.vmap-expand,.vmap-mark .tag) {
+  background:#0a1c17ee; border-color:#c3df9675; color:#f5fada;
+}
+[data-theme=zaun] .expedition :is(.vmap-mark.region .tag,.show-stops)[aria-pressed=true],
+[data-theme=zaun] .expedition .vmap-tools button:hover { color:var(--sunken); background:var(--cyan); }
+html[data-theme=zaun] .btn:not(.ghost,.danger) {
+  background:linear-gradient(110deg,#cfef86,#9ee553); border-radius:3px; color:#112011;
+  box-shadow:inset 0 1px #edffb7,0 3px 12px #61cf2726;
+}
+html[data-theme=zaun] .btn.gold { background:linear-gradient(110deg,#ffdfa5,#eb9d5a); }
+html[data-theme=zaun] :is(.chip-btn,.chip,.btn.ghost,.hx-select,input.field,select.field) { border-radius:4px; }
+html[data-theme=zaun] :is(.chip-btn.on,.card-preview button[aria-pressed=true],.preview-heading > span,.champ-sample) {
+  color:var(--cyan); border-color:#a1e86c7d; background:#253f21;
+}
+[data-theme=zaun] .champion-detail { background:linear-gradient(#1b3c2b,#0c1d17 48%,#071610); }
+[data-theme=zaun] .champion-detail :is(.build-detail,.runes-detail) { background:var(--glass); border-color:var(--line-strong); }
+[data-theme=zaun] .mastery-progress { background:var(--deep); }
+[data-theme=zaun] .mastery-progress span { background:linear-gradient(90deg,#149861,var(--aura)); }
+[data-theme=zaun] [data-mastery] { --aura:#9adc90; }
+[data-theme=zaun] :is([data-mastery="3"],[data-mastery="4"]) { --aura:#62ff97; }
+[data-theme=zaun] :is([data-mastery="5"],[data-mastery="6"]) { --aura:#b0ff43; }
+[data-theme=zaun] [data-mastery="7"] { --aura:#e3a8ff; }
+[data-theme=zaun] .tier-3 { --stone:#b2ff48; }
+[data-theme=zaun] .card-tile::before { background:radial-gradient(ellipse at 50% 86%,#285d34,#071d16 65%); }
+[data-theme=zaun] .card-frame .frame-base { fill:#041a12; }
+[data-theme=zaun] .champion-detail .champ-hero::after { background:linear-gradient(#0b211200 25%,#0c1d17); }
+.chem-draw { display:inline-block; width:150px; }
+.artifact { display:block; flex:none; }
+.artifact[data-city=zaun], .villa-brand:hover .artifact[data-city=zaun] { filter:drop-shadow(0 0 8px #9dff495c); }
+.artifact .chem-core { animation:none; }
+.chem-core { color:#b5ff47; transition:color .7s; --cycle:2.9s; }
+.chem-core[data-mood=sync] { color:#66ffdf; --cycle:1s; }
+.chem-core[data-mood=streak] { color:#ffd568; --cycle:1.55s; }
+.chem-core[data-mood=lose] { color:#ff757c; --cycle:5s; }
+@media(prefers-reduced-motion:no-preference) {
+  .chem-rotor { animation:calibrate 32s linear infinite reverse; }
+  .chem-air { animation:effervesce var(--cycle) linear infinite; }
+  .chem-liquid { animation:boil var(--cycle) ease-in-out infinite alternate; }
+  @keyframes effervesce { from { transform:translateY(50px); opacity:.2; } 45% { opacity:1; } to { transform:translateY(-46px); opacity:.3; } }
+  @keyframes boil { to { transform:translateY(9px); opacity:.7; } }
+}
+.city-picker { margin-bottom:26px; }
+.city-picker h2 { margin:0; color:var(--text); }
+.city-picker p { color:var(--muted); margin:4px 0 14px; }
+.city-picker [role=group] { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; }
+.city-choice {
+  --choice:#83ebff; --sky:url("/piltover.webp");
+  display:flex; position:relative; gap:14px; min-height:126px; align-items:center;
+  padding:15px 20px; text-align:left; color:#fff; cursor:pointer;
+  background:linear-gradient(100deg,#030c14f5 1%,#071120ba 54%,#04162024), var(--sky) 77% 30%/cover, #111e25;
+  border-radius:7px; border:1px solid #ffffff3d; overflow:hidden;
+}
+.city-choice[data-city=zaun] { --choice:#beff71; --sky:url("/zaun.webp"); }
+.city-choice[data-city=bright] { --choice:#ffd585; --sky:url("/circuit-web.svg"); }
+.city-choice:hover,.city-choice[aria-pressed=true] { border-color:var(--choice); }
+.city-choice[aria-pressed=true] { box-shadow:0 0 0 1px var(--choice); }
+.city-choice b { font:800 21px var(--f-ui); color:var(--choice); }
+.city-choice small { display:block; font-size:14px; margin-top:4px; }
+.city-choice i { position:absolute; right:12px; top:12px; display:grid; place-items:center; width:22px; height:22px; border:1px solid var(--choice); background:#071717cf; border-radius:50%; }
+.city-choice[aria-pressed=true] i { color:#132014; background:var(--choice); }
+@media(max-width:850px) {
+  .city-picker [role=group] { grid-template-columns:1fr; gap:9px; }
+  .city-choice { min-height:82px; padding:10px 16px; }
+  html[data-theme=zaun] body { background-position:center 60px,center 60px,82% 60px; }
+}

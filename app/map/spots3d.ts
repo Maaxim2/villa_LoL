@@ -1,11 +1,6 @@
-/**
- * Places on the road, in 3D: champions met on the way (their art standing on a pedestal, always
- * facing the camera) and the places that set the next game's mode, each with its own model.
- */
+/** Models under the projected encounter seals and at the special mode stops. */
 import * as THREE from "three";
 import { mat } from "./materials";
-import { holoArt, loadImage } from "../holo/core";
-import { loadCutout } from "../holo/layers";
 
 export interface Spot3D { id: string; x: number; y: number; kind: "champion" | "mode"; mode?: string; champ?: string }
 type Place = (o: THREE.Object3D, x: number, y: number, rot?: number) => THREE.Object3D;
@@ -110,28 +105,12 @@ function chestAltar(lights: THREE.Mesh[]) {
 
 const MODE_MODELS: Record<string, (l: THREE.Mesh[]) => THREE.Group> = { theme: lanternShrine, draft: arena, contracts: tavern, roulette: chestAltar };
 
-/** The champion's art standing on the pedestal: the splash cut-out when we have one, else the loading art. */
-async function championArt(champ: string): Promise<{ tex: THREE.Texture; aspect: number; cut: boolean } | undefined> {
-  const loader = (src: string) => new Promise<THREE.Texture | undefined>((res) => new THREE.TextureLoader().load(src, res, undefined, () => res(undefined)));
-  const splash = await loadImage(holoArt(champ, "splash")).catch(() => undefined);
-  if (splash) {
-    const cut = await loadCutout(champ, splash).catch(() => undefined);
-    if (cut) {
-      const tex = await loader(cut.url);
-      if (tex) return { tex, aspect: cut.aspect, cut: true };
-    }
-  }
-  const tex = await loader(holoArt(champ, "loading"));
-  return tex ? { tex, aspect: 308 / 560, cut: false } : undefined;
-}
+export interface Spots { hits: THREE.Mesh[]; lights: THREE.Mesh[]; group: THREE.Group }
 
-export interface Spots { hits: THREE.Mesh[]; billboards: THREE.Object3D[]; lights: THREE.Mesh[]; group: THREE.Group }
-
-export function addSpots(scene: THREE.Scene, place: Place, list: Spot3D[], changed: () => void): Spots {
+export function addSpots(scene: THREE.Scene, place: Place, list: Spot3D[]): Spots {
   const group = new THREE.Group();
   scene.add(group);
   const hits: THREE.Mesh[] = [];
-  const billboards: THREE.Object3D[] = [];
   const lights: THREE.Mesh[] = [];
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
   for (const s of list) {
@@ -143,31 +122,10 @@ export function addSpots(scene: THREE.Scene, place: Place, list: Spot3D[], chang
       ring.rotation.x = Math.PI / 2;
       o.add(ring);
       lights.push(ring);
-      const holder = new THREE.Group();
-      holder.position.y = 7;
-      o.add(holder);
-      billboards.push(holder);
-      if (s.champ) {
-        championArt(s.champ).then((art) => {
-          if (!art) return;
-          art.tex.colorSpace = THREE.SRGBColorSpace;
-          const h = art.cut ? 40 : 34;
-          const w = h * art.aspect;
-          const plane = new THREE.Mesh(
-            new THREE.PlaneGeometry(w, h),
-            new THREE.MeshStandardMaterial({ map: art.tex, transparent: art.cut, alphaTest: art.cut ? 0.35 : 0, side: THREE.DoubleSide, roughness: 0.85 }),
-          );
-          plane.position.y = h / 2;
-          holder.add(plane);
-          if (!art.cut) {
-            // Brass frame around the loading art.
-            const frame = new THREE.Mesh(new THREE.BoxGeometry(w + 1.6, h + 1.6, 0.6), mat("brass"));
-            frame.position.set(0, h / 2, -0.4);
-            holder.add(frame);
-          }
-          changed();
-        });
-      }
+      const crystal = mesh(new THREE.OctahedronGeometry(3.2),
+        std(0xc9f9e1, {emissive:0x32d4ac,emissiveIntensity:1.4}),10.6);
+      crystal.scale.y = 1.65;
+      o.add(crystal);
     } else {
       o = (MODE_MODELS[s.mode ?? ""] ?? chestAltar)(lights);
     }
@@ -182,5 +140,5 @@ export function addSpots(scene: THREE.Scene, place: Place, list: Spot3D[], chang
     group.add(hit);
     hits.push(hit);
   }
-  return { hits, billboards, lights, group };
+  return { hits, lights, group };
 }

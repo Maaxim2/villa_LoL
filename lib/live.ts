@@ -185,7 +185,7 @@ export function liveView(state: State, pl: Player, data: LiveData, ids: string[]
   let collection: LiveView["collection"];
   if (state.collectionOn) {
     const card = cardOf(pl, p.champion);
-    const mods = captureMods(pl);
+    const mods = captureMods(pl, Date.now() - m.duration * 1000);
     // Current kill streak: the next kill extends it.
     const streak = liveStreak(data);
     const st = streakOf(streak);
@@ -195,7 +195,7 @@ export function liveView(state: State, pl: Player, data: LiveData, ids: string[]
     if (mods.odds != null && mods.odds !== 1) bonus.push(`Pool fixe : chances ×${String(mods.odds).replace(".", ",")}`);
     if (mods.max != null) bonus.push(`${mods.max} capture${mods.max > 1 ? "s" : ""} max par game`);
     collection = {
-      counts: gameCounts(state, pl, p.champion, Date.now()),
+      counts: gameCounts(state, pl, p.champion, Date.now() - m.duration * 1000),
       kill: captureOdds({ kind: "kill", victim: "", streak: streak + 1 }, { odds: mods.odds }),
       assist: captureOdds({ kind: "assist", victim: "" }, { odds: mods.odds }),
       bonus,

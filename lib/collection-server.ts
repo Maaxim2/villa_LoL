@@ -1,7 +1,7 @@
 import { getBuilds } from "./builds";
-import { startActivity } from "./activities";
+import { canStartActivity, startActivity } from "./activities";
 import { ACTIVITIES } from "./challenges";
-import { champKey, collectionOf, isPoolPlayer, MAP_SPOTS, newCard, spotChampion, TEAM_MILESTONES, teamDex, type CaptureRoll } from "./collection";
+import { champKey, collectionOf, isPoolPlayer, MAP_SPOTS, newCard, resolvedMapModes, spotChampion, TEAM_MILESTONES, teamDex, type CaptureRoll } from "./collection";
 import { getChampions } from "./ddragon";
 import { pick } from "./challenges";
 import { kvGet } from "./store";
@@ -44,7 +44,7 @@ export async function presetFor(puuid: string, champion: string, start: number) 
   return findLiveGame(await liveGames(puuid), champion, start)?.rolls;
 }
 
-/** Draws the builds still owed on cards (new captures, upgrades, level plans are chosen by hand). */
+/** Draw the builds owed for new cards and rank milestones. Players spend plans manually. */
 export async function fillCards(state: State, rnd = Math.random) {
   for (const p of state.players) {
     for (const card of p.collection?.cards ?? []) {
@@ -122,13 +122,19 @@ export async function drawStarters(state: State, rnd = Math.random, only?: strin
  */
 export async function resolveSpots(state: State, now = Date.now()): Promise<string[]> {
   const notes: string[] = [];
+  state.mapModes = resolvedMapModes(state);
   for (const pl of state.players) {
     const c = pl.collection;
     if (!c?.pendingSpots?.length) continue;
+    const pending: string[] = [];
     for (const id of c.pendingSpots) {
       const spot = MAP_SPOTS.find((x) => x.id === id);
       if (!spot) continue;
       if (spot.kind === "champion") {
+        if (state.imposed?.some((x) => x.target === pl.puuid && x.reason === "map")) {
+          pending.push(id);
+          continue;
+        }
         const champ = spotChampion(state, spot);
         const { builds } = await getBuilds(champ).catch(() => ({ builds: [] as Awaited<ReturnType<typeof getBuilds>>["builds"] }));
         const best = [...builds].sort((a, b) => (b.play ?? 0) - (a.play ?? 0))[0];
@@ -147,18 +153,19 @@ export async function resolveSpots(state: State, now = Date.now()): Promise<stri
         });
         notes.push(`[map] ${pl.gameName} rencontre ${champ} (${spot.name}) : prochaine game, stuff le plus joué de ${champ} obligatoire, quel que soit son champion`);
       } else {
-        const busy = spot.mode === "draft" && state.draft;
-        if (busy) {
-          notes.push(`[map] ${pl.gameName} atteint ${spot.name}, mais une ${ACTIVITIES[spot.mode].label.toLowerCase()} est déjà en cours`);
+        if (state.mapModes.includes(id)) continue;
+        if (state.activity || state.mode || !canStartActivity(state, spot.mode)) {
+          pending.push(id);
           continue;
         }
         const detail = await startActivity(state, spot.mode, now);
+        state.mapModes.push(id);
         const label = ACTIVITIES[spot.mode].label + (detail ? ` : ${detail}` : "");
-        state.mode = { by: pl.puuid, mode: `${label} (${spot.name})`, at: now };
+        state.mode = { by: pl.puuid, key: spot.mode, mode: `${label} (${spot.name})`, at: now };
         notes.push(`[map] ${pl.gameName} atteint ${spot.name} : prochaine game en ${label}`);
       }
     }
-    c.pendingSpots = undefined;
+    c.pendingSpots = pending.length ? pending : undefined;
   }
   return notes;
 }

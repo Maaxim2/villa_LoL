@@ -1,23 +1,31 @@
 "use client";
-// Two themes from the design system: "dark" (matte, hextech circuit background, default)
-// and "bright" (the original glossy hextech look). The theme lives on <html data-theme>,
-// set before first paint by THEME_SCRIPT, and is remembered per device.
+// The city skyline and the animated circuit share the same controls and saved theme keys.
 import { useCallback, useEffect, useRef, useSyncExternalStore } from "react";
 import { reduceMotion, type CoreMood } from "./hextech";
 import { parseCircuit, runCircuit } from "./circuit";
 
-export type Theme = "dark" | "bright";
+export type Theme = "dark" | "bright" | "zaun";
 import { THEME_KEY as KEY } from "./theme-script";
 
 
 const listeners = new Set<() => void>();
-const read = (): Theme => (typeof document !== "undefined" && document.documentElement.dataset.theme === "bright" ? "bright" : "dark");
+const read = (): Theme => {
+  const t = typeof document !== "undefined" && document.documentElement.dataset.theme;
+  return t === "zaun" || t === "bright" ? t : "dark";
+};
 
 export function setTheme(t: Theme) {
   document.documentElement.dataset.theme = t;
+  // A shared preview link never overwrites the saved style. An explicit
+  // selection takes precedence over that preview, including on reload.
+  const url = new URL(location.href);
+  if (url.searchParams.has("style")) {
+    url.searchParams.delete("style");
+    history.replaceState(history.state,"",url);
+  }
   try { localStorage.setItem(KEY, t); } catch { /* private mode */ }
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute("content", t === "dark" ? "#0e1113" : "#111920");
+  if (meta) meta.setAttribute("content", t === "zaun" ? "#091812" : t === "dark" ? "#080f19" : "#111920");
   listeners.forEach((l) => l());
 }
 
@@ -31,7 +39,7 @@ export function useTheme(): [Theme, (t: Theme) => void] {
 }
 
 /**
- * Dark theme background: a large, asymmetric hextech circuit (crystal cores, bus traces,
+ * Circuit theme background: a large, asymmetric hextech circuit (crystal cores, bus traces,
  * via pads, cogs) at rest in neutral grey; parts of it light up in the group's mood colour
  * with a soft glow. The design lives as SVG in /public (one layout for phones, one for wide
  * screens) but is drawn on a canvas by app/circuit.ts: the live SVG (animated blurs) lagged.

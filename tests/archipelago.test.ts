@@ -1,0 +1,136 @@
+import { describe, expect, it } from "vitest";
+import { Mesh, PlaneGeometry, Scene, ShaderMaterial, Texture, Vector3 } from "three";
+import { runningWater, streams } from "../app/map/water";
+import { anchors, lands, position, trail, WORLD } from "../app/map/trail";
+import { buildTerrain, groundY, routeElevation } from "../app/map/terrain";
+import { secrets } from "../app/map/secrets";
+import { encounterSize, frameAtlas, ORBIT_RADIUS, stabiliseOrbit } from "../app/map/framing";
+import { channels } from "../app/map/traffic";
+import { MAP_SPOTS } from "../lib/collection";
+import { ELO_BASE, ELO_SUMMIT } from "../lib/elo";
+
+describe("relief of the atlas", () => {
+  const terrain = buildTerrain();
+  const elevation = routeElevation(terrain);
+  it.each([[390,844],[844,390],[1320,720]])(
+    "magnifies the portrait and limits its screen coverage at %i × %i", (w,h) => {
+      for (const regions of [false,true]) {
+        const sizes=[1,1.35,2,3.25,4,6,8].map(z=>encounterSize(z,w,h,regions));
+        expect(sizes[0]).toBe(encounterSize(.7,w,h,regions));
+        expect(sizes[3]).toBeGreaterThan(sizes[0]*2);
+        for(let i=1;i<sizes.length;i++) expect(sizes[i]).toBeGreaterThan(sizes[i-1]);
+        expect(sizes.at(-1)).toBeLessThanOrEqual(Math.min(216,w*.38,h*.38));
+      }
+    }
+  );
+
+  it("keeps the hulls clear of the shore through every turn", () => {
+    for (const path of channels) {
+      let highest=0;
+      for(const point of path.getSpacedPoints(140)){
+        for(let j=0;j<20;j++){
+          const angle=Math.PI*j/10;
+          const x=point.x+WORLD.w/2+15*Math.cos(angle);
+          const z=point.z+WORLD.h/2+15*Math.sin(angle);
+          highest=Math.max(highest,groundY(terrain,x,z));
+        }
+      }
+      expect(highest).toBe(0);
+    }
+  });
+  it.each([[320,390],[390,844],[844,390],[1352,750],[1920,1080],[2560,1080]])(
+    "keeps the summit and the full trail in frame at %i × %i", (width,height) => {
+      const summit = groundY(terrain,1315,22)+82;
+      const {unitsPerPixel,centreZ,centreHeight,sin,cos} = frameAtlas(width,height,summit);
+      const vertical = (y:number,h:number) =>
+        ((y-WORLD.h/2-centreZ)*sin - (h-centreHeight)*cos)/unitsPerPixel;
+      expect(vertical(22,summit)).toBeGreaterThan(-height/2);
+      expect(vertical(WORLD.h,0)).toBeLessThan(height/2);
+      expect(WORLD.w / unitsPerPixel).toBeLessThan(width);
+      for (const [elo,,y] of trail) expect(Math.abs(vertical(y,elevation(elo)))).toBeLessThan(height/2);
+    }
+  );
+
+  it("preserves depth and bearing after repeated off-centre pinches", () => {
+    const frame=frameAtlas(1280,840,290);
+    const bearing=new Vector3(.3,.54,.8).normalize();
+    const target=new Vector3();
+    const eye=new Vector3();
+    for(let i=0;i<24;i++) {
+      const zoom=i%2 ? .9 : 6;
+      target.set(343,75,710);
+      eye.copy(target).addScaledVector(bearing,4500+i*172);
+      stabiliseOrbit(eye,target,zoom,frame);
+      expect(eye.distanceTo(target)).toBeCloseTo(ORBIT_RADIUS);
+      expect(eye.sub(target).normalize().dot(bearing)).toBeCloseTo(1);
+      if(zoom<1) {
+        expect(target.x).toBe(0);
+        expect(target.z).toBeCloseTo(frame.centreZ);
+      }
+    }
+  });
+
+  it("keeps all seven waterfall sheets downhill from ridge to open water", () => {
+    const scene = new Scene();
+    const water = runningWater(scene,terrain,new Texture());
+    const falls = scene.children.filter((o): o is Mesh<PlaneGeometry,ShaderMaterial> =>
+      o instanceof Mesh && o.material.transparent && o.geometry instanceof PlaneGeometry);
+    expect(falls).toHaveLength(7);
+    expect(falls).toHaveLength(streams.length);
+    for(const {geometry} of falls) {
+      const stride = geometry.parameters.widthSegments+1;
+      const p = geometry.attributes.position;
+      let minDrop = Infinity;
+      for(let i=0;i<stride;i++) {
+        const last = p.count-stride+i;
+        expect(p.getY(i)).toBeGreaterThan(15);
+        for(let j=i;j<last;j+=stride) minDrop = Math.min(minDrop,p.getY(j)-p.getY(j+stride));
+        expect(p.getY(last)).toBe(0);
+        expect(groundY(terrain,p.getX(last)+WORLD.w/2,p.getZ(last)+WORLD.h/2)).toBe(0);
+      }
+      expect(minDrop).toBeGreaterThan(0);
+    }
+    water.dispose();
+  });
+
+  it("advances the ocean, waterfalls and spray on the same clock", () => {
+    const scene = new Scene();
+    const water = runningWater(scene,terrain,new Texture());
+    water.animate(3.25);
+    water.setNight(true);
+    for(const object of scene.children) {
+      const {uniforms} = (object as Mesh<PlaneGeometry,ShaderMaterial>).material;
+      expect(uniforms.elapsed.value).toBe(3.25);
+      expect(uniforms.night.value).toBe(1);
+    }
+    water.dispose();
+  });
+
+  it("places the six capital terraces on separate islands", () => {
+    for (const {x,y} of lands) expect(groundY(terrain,x,y)).toBeGreaterThan(15);
+    for (const [x,y] of [[266,565],[450,500],[748,403],[1000,482],[1300,377]]) {
+      expect(groundY(terrain,x,y)).toBe(0);
+    }
+  });
+  it("keeps all stops and endpoints exactly on the projected trail", () => {
+    for (const elo of [ELO_BASE, ...MAP_SPOTS.map(s=>s.elo), ELO_SUMMIT]) {
+      const {x,y} = position(elo);
+      expect(anchors).toContainEqual([elo,x,y]);
+      const h = groundY(terrain,x,y);
+      expect(h, String(elo)).toBeGreaterThan(0);
+      expect(elevation(elo)).toBeCloseTo(h);
+    }
+    for (const [elo,x,y] of trail) {
+      expect(x >= 0 && x <= WORLD.w && y >= 0 && y <= WORLD.h).toBe(true);
+      expect(Number.isFinite(elevation(elo))).toBe(true);
+    }
+    expect(elevation(ELO_SUMMIT + 1)).toBe(elevation(ELO_SUMMIT));
+    expect(elevation(ELO_BASE - 1)).toBe(elevation(ELO_BASE));
+  });
+  it("puts the galleon in the bay and the hidden objects on their islands", () => {
+    for (const [id,{x,y}] of Object.entries(secrets)) {
+      if (id === "ship") expect(groundY(terrain,x,y)).toBe(0);
+      else expect(groundY(terrain,x,y),id).toBeGreaterThan(0);
+    }
+  });
+});

@@ -6,24 +6,99 @@ automatiquement à partir de l'historique Riot.
 
 ## L'Elo de la villa
 
-Tout le monde part à 800 Elo (Fer). Tout ce qui fait progresser fait monter l'Elo, qui ne redescend jamais :
-game jouée +20, victoire +10, kill +2, assist +1, capture +8, stuff de la carte respecté +24, MVP +12,
-chaque point de défi +5, secret trouvé +6. Rangs tous les 200 Elo (Fer, Bronze, Argent, Or, Platine,
-Émeraude, Diamant, Maître, Grand Maître, Challenger). Le classement suit l'Elo, et les pions avancent sur la
-carte jusqu'au sommet à 2800 Elo. Code : `lib/elo.ts`.
+Tout le monde part à 800 Elo, en Fer. Une fois la collection lancée, les parties éligibles font progresser
+le classement jusqu'au sommet à 2 800 Elo. Au-delà, le classement continue. Les rangs sont espacés de 200 Elo.
+
+| Gain | Elo |
+| --- | ---: |
+| Partie comptée | +20, +15 ou +10 selon la fatigue |
+| Victoire | +16 |
+| Kill ou assist | +1, maximum +18 par partie |
+| Capture par kill ou assist | +5 |
+| Stuff de la carte | +16 |
+| Objectifs de rôle du pool fixe | +4 chacun si le stuff de la carte n'est pas validé |
+| MVP | +8 |
+| Point de défi | +5 |
+| Stuff de rencontre | +20 |
+| Secret inédit | +6 |
+
+Le détail des gains est disponible dans **Historique** pour les nouvelles parties. La fatigue ne touche
+que la participation, si le même champion a été joué une ou deux fois sur les deux dernières parties comptées.
+Elle épargne les joueurs ayant une seule carte, les pools fixes et les choix imposés.
+
+## L’atlas
+
+La route traverse six régions. Les modes se déclenchent une seule fois pour le groupe, les rencontres une fois
+par joueur. Avant la prochaine partie comptée, **Chasse régionale** permet de déplacer le bonus de capture ×2
+vers l'une des cinq régions hors de la route. Le pion conserve sa position. Les dix secrets sont communs aux
+vues Atlas et Relief 3D. Sur la carte en relief, fais glisser pour tourner, utilise la molette ou
+pince pour zoomer. **Agrandir** occupe toute la fenêtre. Échap ou **Réduire** restaure la page.
+Un premier appui sur le nom d’une région rapproche la caméra, le suivant ouvre ses champions.
+La cible rétablit la vue d’ensemble. Le menu **Régions** donne accès aux rangs, aux étapes et au
+paysage seul. **Pause** fige l’eau, les bateaux, les oiseaux et les effets des régions. **Animer** relance le mouvement, y compris
+si la réduction des animations est activée sur l’appareil. Le lien `/?vue=relief&region=piltover` ouvre directement la cité.
+
+Dans **Réglages → Apparence**, choisis Piltover, Zaun ou Circuit. Le lien `/?style=zaun` permet
+d’essayer Zaun sans changer la préférence enregistrée. Sur l’atlas, active **Étapes** pour voir
+les médaillons des champions. Sur le relief, sélectionne **Étapes** dans le menu des repères
+ou ouvre `/?vue=relief&style=zaun&reperes=etapes`. Les portraits grandissent avec le zoom sur
+les deux cartes. Choisis une rencontre puis **Voir en relief** pour l’afficher en gros plan.
+
+Dans **Historique**, ouvre une partie et sélectionne **Rejouer le bilan**. Pour lancer un
+exemple fictif, ouvre `/?vue=bilan&style=zaun&issue=victoire` ou `/?vue=bilan&style=zaun&issue=defaite`.
+Choisis un résultat en haut de l’écran pour rejouer son animation. Le bilan ne recalcule aucune récompense.
+
+Les liens locaux `/?vue=relief` et `/?vue=cartes` ouvrent ces vues directement. Dans **Collection**,
+cinq cartes de démonstration sont consultables avant le tirage. Après le tirage, ouvre **Voir des
+exemples de cartes**. Ces exemples ne modifient ni les gains ni les collections des joueurs.
+
+Dans **Comparer les cadres** (`/?vue=cartes&cadres=1`), choisis un champion, sa maîtrise de 1 à 7
+et un groupe de trois rangs. Le lien `/?vue=cartes&cadres=1&rang=challenger&style=zaun` montre les trois
+derniers rangs. Ouvre une carte fictive pour simuler des parties ou regarder les objets et les runes.
+
+## Rangs des cartes
+
+Chaque champion a son propre rang. Une partie comptée avec sa carte vaut une marque, une victoire en
+ajoute une et un objectif réussi en ajoute une troisième. Pour l’objectif, respecte un stuff de la
+carte ou cumule au moins dix kills et assists. Remplir les deux conditions donne le bonus une seule fois.
+Les marques ne se perdent jamais. La fatigue touche uniquement l’XP de participation.
+
+| Rang | Marques cumulées | Récompense |
+|---|---:|---|
+| Bronze | 0 | Premier stuff |
+| Argent | 2 | Tirage de stuff |
+| Or | 4 | Nouveau cadre |
+| Platine | 6 | Tirage de stuff |
+| Émeraude | 8 | Nouveau cadre |
+| Diamant | 10 | Tirage de stuff |
+| Maître | 12 | Nouveau cadre |
+| Grand Maître | 15 | Tirage de stuff |
+| Challenger | 18 et 3 victoires avec le champion | Plan de stuff pour la carte de ton choix |
+
+Chaque promotion change le cadre. Un tirage débloque un stuff si un équipement inédit reste disponible
+pour ce champion. Si tu franchis deux rangs dans la même partie, tu gardes les deux récompenses.
+L’XP de maîtrise et l’Elo de la villa restent indépendants des marques.
+
+Une capture est tentée à chaque kill (6 %) ou assist (5 %). La 20e participation depuis la dernière capture
+est garantie, dans la limite de trois captures par partie. Un pool fixe divise les probabilités par deux et
+limite les captures à une carte à offrir par partie. La garantie reste la même. La carte d'un coffre gagné
+est un bonus distinct. Une capture en double donne en priorité un champion manquant. Si aucun
+remplaçant n’est disponible, ou si tu reçois en cadeau une carte déjà possédée, tu gagnes un plan de stuff.
+
+[Lire l’analyse, les simulations et les limites](docs/equilibrage.md).
 
 ## Les défis
 
 | Défi | Principe | Points (1 point = +5 Elo) |
 | --- | --- | --- |
 | Roulette | Champion tiré au hasard pour ta prochaine game | +2 si joué, +3 en plus si victoire |
-| Contrat secret | Objectif caché (visible que sur ton téléphone), révélé après la game | +4 si réussi |
+| Contrat secret | Objectif caché, révélé après la partie. Le changer coûte une relance commune avec le coffre | +4 si réussi |
 | Thème | Yordles, mages, même lettre, 5 ADC… vérifié sur la compo | +3 chacun si respecté |
 | Draft inversée | Chacun choisit le champion d'un autre | +3 si joué |
-| MVP / Boulet | Calculés à chaque game à 2+ (KDA, dégâts, vision, victoire) | le MVP choisit le champion du Boulet, qui reçoit un gage |
+| MVP / Boulet | Dès deux joueurs éligibles, selon KDA, participation, dégâts et vision par rôle, victoire | Le MVP choisit pour le Boulet, qui reçoit un gage. Pas de titre si tous sont ex æquo |
 
 Quadra +5, penta +10. Les games de moins de 5 min (remakes) et celles jouées avant le début du week-end sont
-ignorées. Thèmes, MVP et Boulet ne se déclenchent que sur une game où au moins 2 joueurs de la villa sont présents.
+ignorées. Thèmes, MVP et Boulet ne se déclenchent que sur une game où au moins 2 joueurs de la villa sont éligibles.
 
 ## Trophées
 
@@ -46,7 +121,8 @@ pentakills, cartes, champions différents, secrets, morts, boulets), à égalit�
 2. Dans l'app, onglet **Réglages** : colle la clé, ajoute les 5 Riot IDs (`Pseudo#TAG`), choisis la région et la date
    de début du week-end.
 3. Chacun choisit « qui il est » en haut de l'écran sur son téléphone.
-4. Les games sont récupérées quand quelqu'un appuie sur « Synchro » (pense à le faire après chaque game).
+4. Dans **Collection**, lance le tirage des champions de départ avant la première partie.
+5. Les games sont récupérées quand quelqu'un appuie sur « Synchro » (pense à le faire après chaque game).
 
 ⚠️ **La clé de dev Riot expire toutes les 24 h** : il faut la régénérer chaque jour (30 secondes) et la recoller
 dans les réglages. Une clé peut aussi être mise en variable d'environnement `RIOT_API_KEY`.

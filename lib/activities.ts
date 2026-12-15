@@ -12,15 +12,23 @@ export async function drawRoulette(p: Player) {
 
 export function drawContract(p: Player) {
   const keys = p.pool?.length ? poolContracts(p.pool).map((c) => c.key) : Object.keys(CONTRACTS);
-  p.contract = { key: pick(keys), createdAt: Date.now() };
+  p.contract = { key: pick(keys.filter((k) => k !== p.contract?.key)), createdAt: Date.now() };
+}
+
+export function canStartActivity(state: State, key: ActivityKey) {
+  switch (key) {
+    case "theme": return !state.theme && state.players.length >= 2;
+    case "draft": return !state.draft && state.players.length >= 2 && state.players.some((p) => !p.pool?.length);
+    case "roulette": return state.players.some((p) => !p.roulette);
+    case "contracts": return state.players.some((p) => !p.contract);
+  }
 }
 
 /** Pre-game draw: picks an activity among those not already running, and sets it up. */
 export async function drawActivity(state: State) {
-  const free: ActivityKey[] = (Object.keys(ACTIVITIES) as ActivityKey[]).filter((k) =>
-    k === "draft" ? !state.draft : k === "roulette" ? state.players.some((p) => !p.roulette) : k === "contracts" ? state.players.some((p) => !p.contract) : true,
-  );
-  const key = pick(free.length ? free : (["theme"] as ActivityKey[]));
+  const free = (Object.keys(ACTIVITIES) as ActivityKey[]).filter((k) => canStartActivity(state, k));
+  if (!free.length || state.mode) throw new Error("Aucun mode disponible. Termine la partie avant le prochain tirage.");
+  const key = pick(free);
   const now = Date.now();
   const detail = await startActivity(state, key, now);
   state.activity = { key, detail, createdAt: now };

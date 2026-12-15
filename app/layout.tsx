@@ -1,11 +1,16 @@
 import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import "./dark.css";
+import "./expedition.css";
+import "./champions.css";
+import "./cities.css";
+import "./report.css";
+import "./map/encounters.css";
 import { THEME_SCRIPT } from "./theme-script";
 
 export const metadata: Metadata = {
   title: "Villa LoL",
-  description: "Défis, bingo et classement pour le week-end LoL à la villa",
+  description: "Explore la carte, relève des défis et collectionne les champions du week-end à la villa.",
   manifest: "/manifest.json",
   appleWebApp: { capable: true, title: "Villa LoL", statusBarStyle: "black-translucent" },
   // Animated SVG crystal (animates in Firefox, first frame elsewhere) + PNG fallbacks for apps.
@@ -19,7 +24,7 @@ export const metadata: Metadata = {
 };
 
 export const viewport: Viewport = {
-  themeColor: "#0e1113",
+  themeColor: "#080f19",
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",

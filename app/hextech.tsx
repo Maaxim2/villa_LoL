@@ -129,9 +129,9 @@ export function HexCore({ size = 140, mode = "idle", className, tone = "cyan", e
       const T = { glow: str(cur.glow), glowHot: str(cur.glowHot), mid: str(cur.mid), face: cur.face, rune: str(cur.rune), runeGlow: `rgb(${str(cur.runeGlow)})`, arc: str(cur.arc) };
       const speed = (m === "idle" ? 1 : m === "charge" ? 7 : 14) * en;
       if (!still) {
-        ay += 0.006 * speed;
-        ax += 0.0025 * speed;
-        spin += 0.01 * speed;
+        ay += .36 * dt * speed;
+        ax += .15 * dt * speed;
+        spin += .6 * dt * speed;
       }
       ctx.clearRect(0, 0, size, size);
 
@@ -303,12 +303,12 @@ export function Dial({ size = 220 }: { size?: number }) {
 /* Loader                                                             */
 /* ------------------------------------------------------------------ */
 
-export function HexLoader({ label = "Initialisation hextech" }: { label?: string }) {
+export function HexLoader({ label = "Initialisation hextech", core }: { label?: string; core?: React.ReactNode }) {
   return (
     <div className="loader" role="status" aria-label={label}>
       <div className="loader-core">
         <Dial size={230} />
-        <HexCore size={170} mode="charge" />
+        {core || <HexCore size={170} mode="charge" />}
       </div>
       <div className="loader-label">{label}<span className="dots"><i>.</i><i>.</i><i>.</i></span></div>
     </div>
