@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { atelier, type BuildingRegion, type Finish } from "../architecture";
 import { mulberry32 } from "../terrain";
 import { WORLD } from "../trail";
+import { lanternsIn } from "../lanterns";
 import { portal, type Door } from "./doorways";
 import { furnish } from "./halls";
 import { hangingLantern, roseWindow } from "./roomDecor";
@@ -134,29 +135,31 @@ export function interior(door:Door) {
 
   const sun=new THREE.DirectionalLight(0xffecc9,1.16);
   sun.position.set(-w,h*.87,d*.4);
-  const ambient=new THREE.HemisphereLight(0xc0e2ff,0xd18c66,.85);
-  const lamps=[
-    new THREE.PointLight(style.light,730,72,2),
-    new THREE.PointLight(style.light,640,65,2),
-    new THREE.PointLight(fire?0xff5421:0xffc779,465,64,2),
+  const ambient=new THREE.HemisphereLight(0xc0e2ff,0xd18c66);
+  const fillLights=[
+    new THREE.PointLight(style.light,485,72,2),
+    new THREE.PointLight(style.light,425,65,2),
+    new THREE.PointLight(fire?0xff5421:0xffc779,310,64,2),
   ];
-  lamps[0].position.set(0,16,-d*.61);
-  lamps[1].position.set(9,17,5);
-  lamps[2].position.set(-12,13,d*.53);
-  world.add(sun,ambient,...lamps);
+  fillLights[0].position.set(0,16,-d*.61);
+  fillLights[1].position.set(9,17,5);
+  fillLights[2].position.set(-12,13,d*.53);
+  world.add(sun,ambient,...fillLights);
   const heroKey=sun.clone(),heroSky=ambient.clone();
   effects.add(heroKey,heroSky);
   const surface=buildSurfaces(floorY,shell);
   const spawn={x:WORLD.w/2,z:WORLD.h/2+d-31,y:floorY};
   return {
-    world,effects,surface,spawn,sun:sun.position,
+    world,effects,surface,spawn,sun:sun.position,lamps:lanternsIn(world),
     update(clock:number,night:boolean,env:THREE.Texture|null) {
       world.environment=env;
-      world.environmentIntensity=.22;
-      sun.intensity=night ? .68 : 1.14;
+      world.environmentIntensity=.17;
+      ambient.intensity=night ? .49 : .72;
+      sun.intensity=night ? .43 : 1;
       sun.color.set(night?0xa9d9ff:0xffecd4);
-      heroKey.intensity=sun.intensity+1.2;
-      heroSky.intensity=night?1.26:1.55;
+      heroKey.color.copy(sun.color);
+      heroKey.intensity=sun.intensity+1;
+      heroSky.intensity=night ? .97 : 1.28;
       for (const piece of motion.children) {
         if (piece.userData.rate) piece.rotation.z=clock*piece.userData.rate;
         else piece.rotation.y=clock*.53;

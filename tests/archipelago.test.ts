@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { DepthTexture, Mesh, PlaneGeometry, Scene, ShaderMaterial, Texture, Vector3 } from "three";
+import { DepthTexture, LessEqualCompare, Mesh, PlaneGeometry, Scene, ShaderMaterial, Texture, Vector3 } from "three";
 import { runningWater, streams } from "../app/map/water";
+import { travellerShadow } from "../app/map/travellerShadow";
+import { lightPosition } from "../app/map/explore/sky";
 import { anchors, lands, position, trail, WORLD } from "../app/map/trail";
 import { buildTerrain, groundY, routeElevation } from "../app/map/terrain";
 import { secrets } from "../app/map/secrets";
@@ -72,7 +74,8 @@ describe("relief of the atlas", () => {
 
   it("keeps all seven waterfall sheets downhill from ridge to open water", () => {
     const scene = new Scene();
-    const water = runningWater(scene,terrain,new Texture(),new DepthTexture(1,1));
+    const shadows = travellerShadow(false);
+    const water = runningWater(scene,terrain,new Texture(),new DepthTexture(1,1),shadows.uniforms);
     const falls = scene.children.filter((o): o is Mesh<PlaneGeometry,ShaderMaterial> =>
       o instanceof Mesh && o.material.transparent && o.geometry instanceof PlaneGeometry);
     expect(falls).toHaveLength(7);
@@ -91,25 +94,33 @@ describe("relief of the atlas", () => {
       expect(minDrop).toBeGreaterThan(0);
     }
     water.dispose();
+    shadows.dispose();
   });
 
   it("advances the ocean, waterfalls and spray on the same clock", () => {
     const scene = new Scene();
     const depth = new DepthTexture(1,1);
-    const water = runningWater(scene,terrain,new Texture(),depth);
+    const shadows = travellerShadow(true);
+    const water = runningWater(scene,terrain,new Texture(),depth,shadows.uniforms);
     const sea = (scene.children[0] as Mesh<PlaneGeometry,ShaderMaterial>).material.uniforms;
     expect(sea.tracing.value).toBe(false);
+    expect(sea.shadowAtlas).toBe(shadows.uniforms.shadowAtlas);
+    expect(sea.shadowAtlas.value.compareFunction).toBe(LessEqualCompare);
+    expect(sea.lampPositions).toBe(shadows.uniforms.lampPositions);
+    expect(sea.source.value).toEqual(lightPosition(false));
     water.setTracing(true);
     expect(sea.tracing.value).toBe(true);
     expect(sea.distances.value).toBe(depth);
     water.animate(3.25);
     water.setNight(true);
+    expect(sea.source.value).toEqual(lightPosition(true));
     for(const object of scene.children) {
       const {uniforms} = (object as Mesh<PlaneGeometry,ShaderMaterial>).material;
       expect(uniforms.elapsed.value).toBe(3.25);
       expect(uniforms.night.value).toBe(1);
     }
     water.dispose();
+    shadows.dispose();
   });
 
   it("places the six capital terraces on separate islands", () => {

@@ -243,7 +243,7 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
           <p className="voyage-touch-help">Pousse le joystick à fond pour courir. Maintiens les ailes pour monter, relâche pour planer ou appuie sur la double flèche pour descendre. Glisse sur le paysage pour tourner et pince pour zoomer.</p>
           <p>Au ras de l’eau, appuie à nouveau sur C ou sur la double flèche pour plonger. Relâche pour garder ta profondeur. La mini-carte donne accès au récif englouti.</p>
           <p>Approche-toi d’une porte au losange turquoise et choisis « Entrer ». Le voyage rapide te conduit aussi aux portes principales.</p>
-          <p>Le ray tracing calcule les ombres, la lumière indirecte et les reflets des objets visibles. Désactive-le si le jeu ralentit.</p>
+          <p>Avec le ray tracing, ton ombre suit le soleil, la lune et les lanternes proches. Il ajoute aussi la lumière indirecte et les reflets sur l’eau. Désactive-le si le jeu ralentit.</p>
           <button className="voyage-motion" onClick={changeMotion}>{motion ? "Suspendre les animations du décor" : "Animer le décor"}</button>
         </>}
       </section>

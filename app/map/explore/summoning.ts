@@ -4,8 +4,8 @@ import { WORLD } from "../trail";
 import type { Pose } from "./movement";
 import type { Surfaces } from "./surfaces";
 
-/** Rings on the ground, ascending sparks and the contact shadow. The latter
- * doubles as a ripple when skimming the sea. No dynamic shadow-map pass. */
+/** Rings, sparks and a soft contact shadow, also available with RT off.
+ * The contact patch doubles as a ripple when skimming the sea. */
 export function summoning(surface: Surfaces) {
   const group = new THREE.Group();
   const uniforms = {

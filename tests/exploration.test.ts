@@ -1,6 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
 import * as THREE from "three";
 import { buildIslands, toScene } from "../app/map/render";
+import { lanternsIn, lampBudget, travellerLighting } from "../app/map/lanterns";
+import { travellerShadow } from "../app/map/travellerShadow";
+import { lightPosition } from "../app/map/explore/sky";
 import { addLandmarks } from "../app/map/landmarks";
 import { bridges, buildTerrain, CELL, GRID, PAD } from "../app/map/terrain";
 import { lands, WORLD } from "../app/map/trail";
@@ -18,7 +21,7 @@ vi.mock("../app/map/materials", () => ({ mat: () => new THREE.MeshStandardMateri
 
 const terrain = buildTerrain();
 const scene = new THREE.Scene();
-buildIslands(scene, terrain, new THREE.Texture());
+const bridgeLights=buildIslands(scene, terrain, new THREE.Texture());
 const {galleon} = addLandmarks(scene, (o, x, y, angle = 0) => {
   o.position.copy(toScene(terrain, x, y));
   o.rotation.y = angle;
@@ -314,6 +317,81 @@ describe("third-person exploration", () => {
   });
 });
 
+describe("exploration lighting", () => {
+  it("places each source inside its glass on the rotated viaducts", () => {
+    const sources=lanternsIn(scene);
+    const matrix=new THREE.Matrix4();
+    for (const mesh of bridgeLights) {
+      for (let i=0;i<mesh.count;i++) {
+        mesh.getMatrixAt(i,matrix);
+        const center=new THREE.Vector3().setFromMatrixPosition(matrix).applyMatrix4(mesh.matrixWorld);
+        expect(sources.some(l=>l.position.distanceTo(center)<.001)).toBe(true);
+      }
+    }
+  });
+
+  it.each([false,true])("lights the traveller from the two pier lamps, with a bounded light list (small=%s)",small=>{
+    const m=createMovement(surface);
+    m.summon("bilgewater");
+    const {x,y,z}=m.pose;
+    const group=new THREE.Group(),body=new THREE.Scene();
+    body.position.set(x-WORLD.w/2,y,z-WORLD.h/2);
+    const hero=travellerLighting(body,group,small), sources=lanternsIn(scene);
+    hero.update(sources,1);
+    expect(hero.lamps.length).toBeLessThanOrEqual(lampBudget(small));
+    const lights=group.children.filter(o=>o instanceof THREE.PointLight);
+    expect(lights).toHaveLength(2);
+    expect(lights.map(l=>l.position.x-body.position.x).sort((a,b)=>a-b)).toEqual([-5,5]);
+    lights.forEach((lamp,i)=>{
+      expect(lamp.position.y).toBeCloseTo(17.9);
+      expect(lamp.position).toEqual(hero.lamps[i].position);
+      expect(lamp.color.r).toBeGreaterThan(lamp.color.b);
+    });
+    const red=lights[0].color.r;
+    hero.update(sources,.065);
+    expect(lights[0].color.r).toBeLessThan(red*.1);
+    hero.update(undefined,1);
+    expect(hero.lamps).toHaveLength(0);
+    expect(lights.every(l=>!l.visible && !l.intensity)).toBe(true);
+  });
+
+  it("projects the animated body from each nearby light and resets the passes outside exploration",()=>{
+    const body=new THREE.Scene(),hero=travellerLighting(body,new THREE.Group(),false);
+    body.position.set(274-WORLD.w/2,8.3,862-WORLD.h/2);
+    hero.update(lanternsIn(scene),1);
+    const camera=new THREE.PerspectiveCamera();
+    camera.position.set(7,15,2);
+    camera.lookAt(hero.center);
+    camera.updateMatrixWorld();
+    const renderer={
+      setRenderTarget:vi.fn(),
+      render(caster:THREE.Scene,light:THREE.Camera) {
+        expect(caster).toBe(body);
+        expect(caster.overrideMaterial).toBeInstanceOf(THREE.MeshDepthMaterial);
+        light.updateMatrixWorld();
+      },
+    } as unknown as THREE.WebGLRenderer;
+    const pass=travellerShadow(false);
+    const {shadowViews,shadowCount,lampCount}=pass.uniforms;
+    try {
+      pass.draw(renderer,camera,lightPosition(true),hero);
+      expect(shadowCount.value).toBe(3);
+      expect(body.overrideMaterial).toBeNull();
+      for (const view of shadowViews.value) {
+        const p=hero.center.clone().applyMatrix4(camera.matrixWorldInverse).applyMatrix4(view);
+        expect(Math.hypot(p.x,p.y)).toBeCloseTo(0);
+        expect(Math.abs(p.z)).toBeLessThan(1);
+      }
+      const moon=shadowViews.value[0].clone();
+      pass.draw(renderer,camera,lightPosition(false),hero);
+      expect(shadowViews.value[0].equals(moon)).toBe(false);
+      pass.draw(renderer,camera,lightPosition(false));
+      expect(shadowCount.value).toBe(0);
+      expect(lampCount.value).toBe(0);
+    } finally { pass.dispose(); }
+  });
+});
+
 describe("diving and swimming", () => {
   it("dives from the real quay, holds depth, reaches the bottom and takes off again", () => {
     const m=createMovement(surface),p=m.pose;
@@ -412,6 +490,36 @@ describe("diving and swimming", () => {
 
 describe("accessible buildings", () => {
   const doors=findDoors(scene,surface);
+  it("uses the hanging lights of the current hall, including the floor offset, when travelling",()=>{
+    const body=new THREE.Scene(), hero=travellerLighting(body,new THREE.Group(),false);
+    for (const door of doors.filter(d=>d.principal)) {
+      const room=interior(door);
+      try {
+        const glass:THREE.Vector3[]=[];
+        const matrix=new THREE.Matrix4();
+        room.world.updateMatrixWorld();
+        room.world.traverse(o=>{
+          if (!(o instanceof THREE.InstancedMesh) || o.name!=="round" || !o.material.emissive.getHex()) return;
+          for(let i=0;i<o.count;i++) {
+            o.getMatrixAt(i,matrix);
+            glass.push(new THREE.Vector3().setFromMatrixPosition(matrix).applyMatrix4(o.matrixWorld));
+          }
+        });
+        expect(room.lamps.length).toBeGreaterThanOrEqual(8);
+        for(const lamp of room.lamps) expect(glass.some(p=>p.distanceTo(lamp.position)<.001)).toBe(true);
+        const {x,y,z}=room.spawn;
+        body.position.set(x-WORLD.w/2,y,z-WORLD.h/2);
+        hero.update(room.lamps,.55);
+        expect(hero.lamps.length).toBeGreaterThan(0);
+        for (const lamp of hero.lamps) {
+          expect(glass.some(p=>p.distanceTo(lamp.position)<.001)).toBe(true);
+          const cool=door.region==="piltover" || door.region==="targon";
+          expect(lamp.color.b>lamp.color.r).toBe(cool);
+        }
+      } finally { room.dispose(); }
+    }
+  });
+
   it("places one principal entrance per district and checks every threshold against the other doors", () => {
     expect(doors.filter(d=>d.principal).map(d=>d.region).sort()).toEqual(lands.map(l=>l.id).sort());
     const models=doorModels(doors);

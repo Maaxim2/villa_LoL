@@ -6,6 +6,8 @@ import { runningWater, streams } from "./water";
 import { atmosphere } from "./atmosphere";
 import { leafyCrown, palmFronds, pineBoughs, rockSpur } from "./groves";
 import { model } from "./model";
+import { addLantern } from "./lanterns";
+import type { LocalLightUniforms } from "./travellerShadow";
 
 export const toScene = (t: Terrain, x: number, y: number, up = 0) =>
   new THREE.Vector3(x - WORLD.w/2, groundY(t, x, y) + up, y - WORLD.h/2);
@@ -348,8 +350,10 @@ function viaduct(scene: THREE.Scene, t: Terrain, rock: THREE.Texture, x: number,
     for(let i=0; i<=spans; i++) {
       const px=length*i/spans;
       parapets.setMatrixAt(k,new THREE.Matrix4().makeTranslation(px,deck/2+2,z*1.07));
-      lanterns.setMatrixAt(k,new THREE.Matrix4().makeTranslation(px,deck+6.5,z*1.07));
-      fittings.setMatrixAt(k,new THREE.Matrix4().makeTranslation(px,deck+6.5,z*1.07));
+      const mount=new THREE.Matrix4().makeTranslation(px,deck+6.5,z*1.07);
+      lanterns.setMatrixAt(k,mount);
+      fittings.setMatrixAt(k,mount);
+      addLantern(g,px,deck+6.5,z*1.07,lamp.emissive);
       k++;
     }
   }
@@ -361,19 +365,20 @@ function viaduct(scene: THREE.Scene, t: Terrain, rock: THREE.Texture, x: number,
   g.position.set(start.x,0,start.z);
   g.rotation.y = -Math.atan2(y2-y,x2-x);
   scene.add(g);
+  return lanterns;
 }
 
 export function buildIslands(scene: THREE.Scene, t: Terrain, rock: THREE.Texture) {
   const shade = scenery(scene,t);
   scene.add(islands(t,rock,shade));
-  for (const [x,z,x2,z2,count] of Object.values(bridges)) viaduct(scene,t,rock,x,z,x2,z2,count);
+  return Object.values(bridges).map(([x,z,x2,z2,count])=>viaduct(scene,t,rock,x,z,x2,z2,count));
 }
 
-export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Texture, depth:THREE.DepthTexture) {
+export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Texture, depth:THREE.DepthTexture, localLights:LocalLightUniforms) {
   const effects = new THREE.Scene();
-  const water = runningWater(effects,t,coast,depth);
+  const water = runningWater(effects,t,coast,depth,localLights);
   const rock = rockTexture();
-  buildIslands(scene,t,rock);
+  const bridgeLights=buildIslands(scene,t,rock);
 
   // Tube UVs run downhill. Let darker patches of cooling crust travel
   // with the molten rock, slowing and breaking up near the base.
@@ -484,7 +489,7 @@ export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Tex
     glow(x,y,13,48,0xff9621);
   }
   return {
-    effects,
+    effects, bridgeLights,
     fadeLights(eye?:THREE.Vector3) {
       for (const lamp of lights.children) {
         const material=(lamp as THREE.Sprite).material;

@@ -1,7 +1,9 @@
 import * as THREE from "three";
 import { GRID, SPAN, groundY, mulberry32, noise, type Terrain } from "./terrain";
 import { WORLD } from "./trail";
-import { screenRays } from "./rayTracing";
+import { localLighting, screenRays } from "./rayTracing";
+import type { LocalLightUniforms } from "./travellerShadow";
+import { horizonColor, lightPosition } from "./explore/sky";
 
 export const streams = [
   [352,427,21], [437,410,19], [595,676,17], [807,724,19],
@@ -29,15 +31,15 @@ const field = `
   float swell(vec2 p) { return texture2D(randomField,(p+.5)/256.).r; }
 `;
 
-function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE.Texture, depth:THREE.DepthTexture) {
+function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE.Texture, depth:THREE.DepthTexture, lights:LocalLightUniforms) {
   const depths = new THREE.DataTexture(Uint8Array.from(t.height, h => THREE.MathUtils.clamp(216+h*3,0,255)),GRID.w,GRID.h,THREE.RedFormat);
   depths.minFilter = depths.magFilter = THREE.LinearFilter;
   depths.needsUpdate = true;
   const material = new THREE.ShaderMaterial({
-    defines:{RAY_STEPS:22},
+    defines:{RAY_STEPS:22,LAMP_COUNT:lights.lampColors.value.length},
     uniforms: {
-      ...uniforms, depths: { value:depths }, coast: { value:coast },
-      distances:{value:depth}, tracing:{value:false},
+      ...uniforms, ...lights, depths: { value:depths }, coast: { value:coast },
+      distances:{value:depth}, tracing:{value:false}, source:{value:lightPosition(false)},
       span: { value:new THREE.Vector2(SPAN.w,SPAN.h) },
     },
     vertexShader:`
@@ -49,7 +51,9 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
     fragmentShader:`
       ${field}
       ${screenRays}
+      ${localLighting}
       uniform bool tracing;
+      uniform vec3 source;
       uniform sampler2D depths;
       uniform sampler2D coast;
       uniform vec2 span;
@@ -83,10 +87,14 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
         float distanceToEye = 1. / gl_FragCoord.w;
         if (!isOrthographic) view = normalize(cameraPosition-vec3(at.x,0.,at.y));
         vec3 n = normalize(vec3(slope.x,1.,slope.y));
-        vec3 light = normalize(vec3(mix(-.43,.44,night),.8,-.94));
+        vec3 light = normalize(isOrthographic ? vec3(mix(-.43,.44,night),.8,-.94) : source);
         float spec = pow(max(0.,dot(n,normalize(light+view))),54.);
         float farSide = smoothstep(-580.,360.,-dot(at,view.xz));
         vec3 sky = mix(vec3(.68,.87,1.),vec3(.25,.58,.91),night);
+        if(!isOrthographic) {
+          sea *= mix(.83,.41,night);
+          sky = mix(vec3(.39,.66,.92),vec3(.041,.125,.31),night);
+        }
         sea += sky*(.003+farSide*farSide*.035)*(.38+ripple)*(.55+.98*spec);
         sea += sky*(.037 + .57*spec)*smoothstep(.62,.85,ripple+slope.y*.43);
         // Distorted, distance-faded reflections below the visible shoreline.
@@ -100,19 +108,24 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
         if (tracing) {
           vec3 eye=(viewMatrix*vec4(at.x,.28,at.y,1.)).xyz;
           vec3 wave=normalize(vec3(swellB-.5,6.8,ripple-.5));
+          if(!isOrthographic && distanceToEye<175.) {
+            sea*=1.-.61*travellerShade(eye,0);
+            sea+=lanternLight(eye,mat3(viewMatrix)*wave,.55)*(.055+.1*ripple)
+              *(1.-smoothstep(115.,175.,distanceToEye));
+          }
           vec3 ray=mat3(viewMatrix)*reflect(-view,wave);
           vec3 hit=traceRay(eye,ray,clamp(115.+distanceToEye*.31,115.,465.),3.);
           vec3 mirror=textureLod(coast,hit.xy,1.2).rgb;
           float fresnel=.27+.59*pow(1.-clamp(dot(wave,view),0.,1.),3.);
-          sea=mix(sea,mix(sky*.19,mirror,hit.z),fresnel*(1.-smoothstep(.41,1.,foam)));
+          // The sea already reflects the sky. A missed ray must leave it alone.
+          sea=mix(sea,mirror,hit.z*fresnel*(1.-smoothstep(.41,1.,foam)));
           sea+=mirror*hit.z*max(0.,ripple-.38)*.5;
         } else {
           sea = mix(sea,reflection.rgb*.58,weight*.47);
           sea += reflection.rgb*weight*max(0.,ripple-.39)*1.5;
         }
         if (!isOrthographic) {
-          vec3 horizon = mix(vec3(.94,.724,.512),vec3(.118,.216,.337),night);
-          vec3 sun = normalize(vec3(mix(-.51,.42,night),.286,-1.));
+          vec3 horizon = ${horizonColor};
           // Short cross-waves only resolve near eye level. Their normals
           // break up reflections and the edge of the surf along the quays.
           vec2 crossUV = at*vec2(.57,1.43) + 1.6*ripple + swellA;
@@ -121,9 +134,9 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
           sea *= 1.+(chop-.5)*local*.76;
           sea += local*smoothstep(.71,.91,chop)*sky*(.16+.42*foam);
           vec3 reflected = reflect(-view, normalize(vec3(swellB-.5,3.,ripple-.5+local*(chop-.5))));
-          float shine = pow(max(0.,dot(sun,reflected)),188.);
-          sea += mix(vec3(1.,.72,.38),vec3(.38,.72,1.),night)*shine*.76;
-          sea = mix(sea,horizon,clamp(.27*pow(1.-view.y,4.)+smoothstep(230.,1620.,distanceToEye),0.,1.));
+          float shine = pow(max(0.,dot(light,reflected)),188.);
+          sea += mix(vec3(1.,.72,.38),vec3(.23,.52,.86),night)*shine*.72;
+          sea = mix(sea,horizon,clamp(.12*pow(1.-view.y,4.)+smoothstep(370.,1830.,distanceToEye),0.,1.));
         }
         gl_FragColor = vec4(sea,1.);
         #include <colorspace_fragment>
@@ -138,9 +151,9 @@ function waterUniforms() {
   return { elapsed:{value:0}, night:{value:0}, randomField:{value:currents()} };
 }
 
-export function runningWater(scene:THREE.Scene,t:Terrain, coast:THREE.Texture, depth:THREE.DepthTexture) {
+export function runningWater(scene:THREE.Scene,t:Terrain, coast:THREE.Texture, depth:THREE.DepthTexture, lights:LocalLightUniforms) {
   const uniforms = waterUniforms();
-  const { sea, depths } = ocean(t,uniforms,coast,depth);
+  const { sea, depths } = ocean(t,uniforms,coast,depth,lights);
   scene.add(sea);
   const fall = new THREE.ShaderMaterial({
     uniforms, side:THREE.DoubleSide, transparent:true, depthWrite:false,
@@ -228,7 +241,10 @@ export function runningWater(scene:THREE.Scene,t:Terrain, coast:THREE.Texture, d
   scene.add(new THREE.Points(mist,drops));
   return {
     setTracing(on:boolean) { sea.material.uniforms.tracing.value=on; },
-    setNight(night:boolean) { uniforms.night.value = Number(night); },
+    setNight(night:boolean) {
+      uniforms.night.value = Number(night);
+      sea.material.uniforms.source.value=lightPosition(night);
+    },
     animate(seconds:number) { uniforms.elapsed.value = seconds; },
     dispose() { depths.dispose(); uniforms.randomField.value.dispose(); },
   };

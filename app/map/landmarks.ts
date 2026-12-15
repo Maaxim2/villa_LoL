@@ -6,6 +6,7 @@ import * as THREE from "three";
 import { ELO_SUMMIT } from "../../lib/elo";
 import { lands, position, WORLD } from "./trail";
 import { mat } from "./materials";
+import { addLantern } from "./lanterns";
 import { observatory } from "./piltover";
 import { alpineTown, demacia, districts, harbour, ionia, noxus } from "./cities";
 import type { Terrain } from "./terrain";
@@ -265,6 +266,7 @@ export function addLandmarks(scene: THREE.Scene, placeRaw: Place, terrain: Terra
     const g = new THREE.Group();
     g.add(cyl(0.3, 0.3, 8, dark, 6));
     const l = new THREE.Mesh(new THREE.OctahedronGeometry(1.8), new THREE.MeshStandardMaterial({ color: 0x6dffb0, emissive: 0x1a7a4a })); l.position.y = 9; g.add(l); nightLights.push(l);
+    addLantern(l,0,0,0,l.material.emissive);
     eggObj.lantern = g;
   }
 
