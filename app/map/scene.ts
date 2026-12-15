@@ -10,6 +10,7 @@ import { frameAtlas, ORBIT_RADIUS, stabiliseOrbit } from "./framing";
 import { backdrop } from "./backdrop";
 import { harbourTraffic } from "./traffic";
 import { createExploration, type Exploration } from "./explore/experience";
+import { lightPosition } from "./explore/sky";
 
 export interface MapScene {
   /** Screen position (css px) of a map point, `up` scene units above the ground; visible = in front of the camera. */
@@ -51,7 +52,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   const scene = new THREE.Scene();
   const camera = new THREE.OrthographicCamera(-1,1,1,-1,1,8000);
   const cached = backdrop(renderer,small);
-  const water = buildArchipelago(scene,terrain,cached.texture,cached.depth);
+  const water = buildArchipelago(scene,terrain,cached.texture,cached.depth,cached.localLights);
   let moving = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   let previous = 0, elapsed = 0;
   const interval = 1000/(small ? 22 : 30);
@@ -93,6 +94,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   }
 
   const marks = addLandmarks(scene, place, terrain);
+  marks.nightLights.push(...water.bridgeLights);
   // Match the texture scale of repeated architectural materials.
   const materials = new Map((["stone","whiteStone","darkStone","roofBlue","roofRed","wood","stucco","brass","gold","crimson","cloth"] as MatKind[])
     .map((kind) => [mat(kind), tileOf(kind)]));
@@ -102,9 +104,10 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     if (!(m instanceof THREE.InstancedMesh)) boxUV(m.geometry, materials.get(m.material)!);
   });
 
-  // Moving objects share the sunlight, but keep the cached shadow pass static.
+  // The hero receives the cached shadows of buildings and terrain. Only
+  // the opaque world renders this map, before the animated layer is drawn.
   const key=sun.clone();
-  key.castShadow=false;
+  key.shadow=sun.shadow;
   const sky=hemi.clone();
   water.effects.add(key,sky);
   const traffic=harbourTraffic(water.effects,marks.galleon);
@@ -115,6 +118,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   let spots: Spots | undefined;
   let landscape = false;
   let exploring = false;
+  let tracing = false;
   let lastWorld = scene;
   let tour: ReturnType<typeof createExploration> | undefined;
   const summit = toScene(terrain,1315,22,82).y;
@@ -173,21 +177,37 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     night = n;
     dirty = true;
     renderer.shadowMap.needsUpdate = true;
+    sun.position.copy(lightPosition(n));
     water.setNight(n);
-    sun.color.set(n ? 0xe6e1ff : 0xffdfb8);
-    sun.intensity = n ? 2.43 : 2.59;
-    sun.position.set(n ? 730 : -920, 890, 410);
     scene.environment = envFor(n);
-    scene.environmentIntensity = n ? .38 : .51;
-    hemi.intensity = n ? .79 : 1.05;
+    // At ground level the sky, snow and masonry fill the frame. Leave room
+    // for the local lights and keep the overview's brighter illustration.
+    if (exploring) {
+      sun.color.set(n ? 0xa2c2ff : 0xffe6c7);
+      sun.intensity = n ? .76 : 2.04;
+      hemi.color.set(n ? 0x98baff : 0xe2efff);
+      hemi.groundColor.set(n ? 0x786886 : 0xafa1aa);
+      hemi.intensity = n ? .4 : .69;
+      scene.environmentIntensity = n ? .29 : .3;
+    } else {
+      sun.color.set(n ? 0xe6e1ff : 0xffdfb8);
+      sun.intensity = n ? 2.43 : 2.59;
+      hemi.color.set(0xe2efff);
+      hemi.groundColor.set(0xafa1aa);
+      hemi.intensity = n ? .79 : 1.05;
+      scene.environmentIntensity = n ? .38 : .51;
+    }
     key.position.copy(sun.position);
     key.color.copy(sun.color);
     key.intensity=sun.intensity;
-    sky.intensity=hemi.intensity+.5;
+    key.castShadow=exploring;
+    sky.color.copy(hemi.color);
+    sky.groundColor.copy(hemi.groundColor);
+    sky.intensity=hemi.intensity+(exploring ? .32 : .5);
     marks.nightLights.forEach((m) => {
       const mm = m.material as THREE.MeshStandardMaterial;
       const dayIntensity = mm.userData.base ??= mm.emissiveIntensity;
-      mm.emissiveIntensity = n ? Math.max(1.2, dayIntensity) : dayIntensity;
+      mm.emissiveIntensity = n ? Math.max(1.2, dayIntensity) : dayIntensity * (exploring ? .34 : 1);
     });
   };
   applyNight(night);
@@ -248,6 +268,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     },
     setNight: applyNight,
     setTracing(on) {
+      tracing = on;
       water.setTracing(on);
       cached.setTracing(on);
       dirty = true;
@@ -285,7 +306,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
       flight = undefined;
       tour.resize(width,height);
       water.setZoom(3);
-      dirty = renderer.shadowMap.needsUpdate = true;
+      applyNight(night);
       return tour.show(region);
     },
     leaveExploration() {
@@ -293,15 +314,17 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
       exploring = false;
       controls.enabled = true;
       if (spots) spots.group.visible = !landscape;
-      dirty = renderer.shadowMap.needsUpdate = true;
+      applyNight(night);
     },
     render(time) {
       const active = exploring ? tour : undefined;
       const skipAmbient = !moving || time-previous < interval-1;
+      let poseChanged=false;
       if (active) {
         if (!dirty && (active.player.suspended || (skipAmbient && active.idle(time,moving)))) return false;
-        const step = active.update(time,moving,night);
+        const step = active.update(time,moving,night,tracing);
         dirty ||= step.changed;
+        poseChanged=step.moving;
         if (!dirty && !step.moving && skipAmbient) return false;
       } else if (flight) {
         const {from,to,offset,pitch,endPitch,zoom,endZoom,start} = flight;
@@ -336,8 +359,10 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
         renderer.shadowMap.needsUpdate=true;
         lastWorld=world;
       }
-      cached.draw(world,active?.effects ?? water.effects,active?.camera ?? camera,
-        changed,night,active?.sun ?? sun.position,active?.submerged,elapsed);
+      cached.draw(world,active?.effects ?? water.effects,active?.camera ?? camera,{
+        changed,night,sun:active?.sun ?? sun.position,undersea:active?.submerged,seconds:elapsed,
+        hero:active?.lighting,poseChanged,
+      });
       return !active && changed;
     },
     dispose() {

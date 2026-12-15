@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { lampBudget, lampRange, type TravellerLighting } from "./lanterns";
+import { travellerOcclusion, travellerShadow } from "./travellerShadow";
 
 // Secondary rays in view space. Project each segment into the opaque depth
 // buffer, then bisect the first crossing. Reject depth discontinuities so
@@ -53,22 +55,49 @@ export const fullScreen = `
   }
 `;
 
+export const localLighting = `
+  uniform int lampCount;
+  uniform vec3 lampPositions[LAMP_COUNT], lampColors[LAMP_COUNT];
+  ${travellerOcclusion}
+  vec3 lanternLight(vec3 p,vec3 n,float bias) {
+    const float range=${lampRange.toFixed(1)};
+    vec3 result=vec3(0.);
+    for(int i=0;i<LAMP_COUNT;i++) {
+      if(i>=lampCount) break;
+      vec3 toLamp=lampPositions[i]-p;
+      float d2=dot(toLamp,toLamp);
+      if(d2>=range*range || dot(n,toLamp)<=0.) continue;
+      float d=sqrt(d2);
+      vec3 dir=toLamp/d;
+      // Stop short of the glass itself. Missing off-screen depth should
+      // never switch off a lamp behind the player.
+      float blocked=traceRay(p,dir,max(.1,d-2.),bias).z;
+      float visible=(1.-.84*blocked)*(1.-.93*travellerShade(p,i+1));
+      float fade=1.-smoothstep(6.,range,d);
+      result+=lampColors[i]*dot(n,dir)*visible*fade*224./(d2+42.);
+    }
+    return result;
+  }
+`;
+
 /** Trace a direct visibility ray and four cosine-weighted diffuse rays.
  * Store incoming radiance in RGB and visibility in A. The extra pass and
  * its buffer are used only on demand, and only when the scenery changes. */
 export function rayLighting(view:THREE.WebGLRenderTarget, small:boolean) {
   const buffer=new THREE.WebGLRenderTarget(1,1,{depthBuffer:false});
   const light={value:new THREE.Vector3()};
+  const shadows=travellerShadow(small);
   const material=new THREE.ShaderMaterial({
-    uniforms:{distances:{value:view.depthTexture},terrain:{value:view.texture},light},
+    uniforms:{distances:{value:view.depthTexture},terrain:{value:view.texture},light,...shadows.uniforms},
     depthTest:false,depthWrite:false,
-    defines:{RAY_STEPS:small ? 8 : 13},
+    defines:{RAY_STEPS:small ? 8 : 13, LAMP_COUNT:lampBudget(small)},
     vertexShader:fullScreen,
     fragmentShader:`
       varying vec2 at;
       uniform sampler2D terrain;
       uniform vec3 light;
       ${screenRays}
+      ${localLighting}
       vec3 pos(vec2 uv) {
         float z=eyeDistance(textureLod(distances,uv,0.).r);
         vec2 xy=(uv*2.-1.)/vec2(projectionMatrix[0].x,projectionMatrix[1].y);
@@ -100,25 +129,31 @@ export function rayLighting(view:THREE.WebGLRenderTarget, small:boolean) {
           closed+=hit.z;
           incoming+=textureLod(terrain,hit.xy,1.7).rgb*hit.z;
         }
-        float sky=1.-.139*closed;
-        float visibility=sky*(1.-.63*sun)*(.81+.19*diffuse);
-        vec3 skyLight=vec3(.041,.062,.1)*sky;
-        vec3 sunLight=vec3(.32,.213,.088)*diffuse*(1.-sun);
-        gl_FragColor=vec4(incoming*.25+skyLight+sunLight,visibility);
+        // The colour buffer already contains the direct sun/moon and sky.
+        // Only bounce radiance actually received from another surface.
+        float visibility=(1.-.139*closed)*(1.-.58*sun);
+        if(diffuse>0.) visibility*=1.-.85*travellerShade(p,0)*smoothstep(.0,.32,diffuse);
+        // Pack a wider range into the 8-bit target without clipping pools
+        // where several lanterns overlap, retaining precision in the dark.
+        vec3 radiance=incoming*.25+lanternLight(origin,n,offset*3.);
+        gl_FragColor=vec4(.5*sqrt(radiance),visibility);
       }`,
   });
   const quad=new THREE.Mesh(new THREE.PlaneGeometry(2,2),material);
   quad.frustumCulled=false;
   return {
     texture:buffer.texture,
-    draw(renderer:THREE.WebGLRenderer,camera:THREE.Camera,sun:THREE.Vector3) {
+    localLights:shadows.uniforms,
+    draw(renderer:THREE.WebGLRenderer,camera:THREE.Camera,sun:THREE.Vector3,hero?:TravellerLighting) {
       const ratio=small ? .34 : .53;
       buffer.setSize(Math.ceil(view.width*ratio),Math.ceil(view.height*ratio));
       light.value.copy(sun).transformDirection(camera.matrixWorldInverse);
+      shadows.draw(renderer,camera,sun,hero);
       renderer.setRenderTarget(buffer);
       renderer.render(quad,camera);
     },
     dispose() {
+      shadows.dispose();
       buffer.dispose();
       material.dispose();
       quad.geometry.dispose();

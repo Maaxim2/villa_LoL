@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { CELL, GRID, PAD, type Terrain } from "../terrain";
 import { lands } from "../trail";
+import { lanternsIn, travellerLighting } from "../lanterns";
 import { buildSurfaces, type Surfaces } from "./surfaces";
 import { createMovement, GLIDE_HEIGHT, nearestLand, type Movement, type Pose } from "./movement";
 import { followCamera } from "./camera";
@@ -48,6 +49,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
   const scenery = sceneryVisibility(scene,small);
   const movement = createMovement(surface), rig = followCamera(surface);
   const sky = horizon(), hero = traveller(surface), spell = summoning(surface);
+  const lamps=lanternsIn(scene), lighting=travellerLighting(hero.body,hero.group,small);
   const group = new THREE.Group();
   group.add(sky.dome,hero.group,spell.group);
   effects.add(group);
@@ -140,7 +142,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     if (!animate) previous = time;
     return true;
   }
-  function update(time: number, animate: boolean, night: boolean) {
+  function update(time: number, animate: boolean, night: boolean, tracing:boolean) {
     const dt = previous && !player.suspended ? Math.max(0, Math.min(.15,(time-previous)/1000)) : 0;
     previous = time;
     const p = movement.pose;
@@ -158,6 +160,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     }
     resized = false;
     const posing = hero.animate(p,dt,clock,rig.camera,animate);
+    lighting.update(tracing && !submerged ? room?.lamps ?? lamps : undefined, room ? .55 : night ? 1 : .065);
     if (submerged) life!.update(p,clock,night);
     else {
       spell.update(p,clock,animate);
@@ -185,7 +188,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     return player;
   }
   return {
-    player, show, hide, idle, update, camera: rig.camera,
+    player, show, hide, idle, update, camera: rig.camera, lighting,
     get submerged() { return submerged; },
     get world() { return room?.world ?? scene; },
     get sun() { return room?.sun; },

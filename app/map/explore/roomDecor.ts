@@ -139,9 +139,9 @@ export function chains(w:number,h:number,d:number) {
   return chain.finish();
 }
 
-export function hangingLantern({drum,put}:Atelier,x:number,y:number,z:number,roof:number,tone:Finish) {
+export function hangingLantern({drum,put,lantern}:Atelier,x:number,y:number,z:number,roof:number,tone:Finish) {
   drum("brass",x,y+3.1,z,.1,roof-y-3);
-  drum(tone,x,y,z,1.47,3.41);
+  lantern(tone,x,y,z,1.47,3.41);
   for(const f of [0,3.28]) {
     drum("iron",x,y+f,z,1.63,.32);
     drum("gold",x,y+f+.16,z,1.7,.12);

@@ -113,7 +113,7 @@ function shrine(town:Atelier,x:number,y:number,z:number,size:number,count:number
     for(const dx of [-1,1]) for(const dz of [-1,1]) {
       const lx=x+dx*w*.44, lz=z+dz*w*.44, r=w*.037;
       drum("gold",lx,base+h*.63,lz,.65,h*.61);
-      drum("fire",lx,base+h*.6,lz,r,h*.23);
+      town.lantern("fire",lx,base+h*.6,lz,r,h*.23);
       for (const f of [.59,.81]) drum("timber",lx,base+h*f,lz,r*1.04,h*.032);
       for (const f of [.65,.76]) drum("gold",lx,base+h*f,lz,r*1.01,h*.01);
       drum("red",lx,base+h*.49,lz,r*.14,h*.12);
@@ -189,7 +189,7 @@ export function districts(t: Terrain, lights: THREE.Mesh[]) {
     for(const s of [-1,1]) put("wall","ivory",x,y-6,z+s*7,2.45,8,1.35);
     if(i%8===0) {
       put("wall","ivory",x,y-32,z+7,4,36,3);
-      drum("amber",x,y+4,z+7,1,2.7);
+      town.lantern("amber",x,y+4,z+7,1,2.7);
     }
   }
   for(const [x,z,r] of [[609,591,5],[648,622,6],[695,654,6],[720,644,8],[801,614,6],[835,604,5],[851,561,6]]) {
@@ -215,7 +215,7 @@ export function districts(t: Terrain, lights: THREE.Mesh[]) {
     put("wall","iron",x,64.5,z+6,14.3,.7,1.2,yaw);
     put("wall","brass",x,65,z+6,14.3,.8,1.1,yaw);
     drum("iron",x,65.6,z+6,1.32,.56);
-    drum("fire",x,66,z+6,1,2.55);
+    town.lantern("fire",x,66,z+6,1,2.55);
     for(let j=0;j<6;j++) {
       const a=j*tau/6;
       drum("iron",x+Math.sin(a),66,z+6+Math.cos(a),.105,2.7);
@@ -291,7 +291,7 @@ export function harbour(t:Terrain,lights:THREE.Mesh[]) {
     drum("brass",x,-base+9,z,1.46,1.25);
     if (!lamp) return;
     drum("brass",x,-base+15,z,1.5,1);
-    drum("amber",x,-base+16,z,1.13,3.8);
+    town.lantern("amber",x,-base+16,z,1.13,3.8);
     for (let i=0; i<6; i++) {
       const a=i*tau/6;
       drum("brass",x+1.16*Math.sin(a),-base+16,z+1.16*Math.cos(a),.105,3.8);
@@ -324,7 +324,8 @@ export function harbour(t:Terrain,lights:THREE.Mesh[]) {
       put("wall","brick",x,-base+h,z,14.4,.62,2.12);
       if(i%4===0) for(const side of [-1,1]){
         drum("timber",x+side*7,-base+h-1,z,1.08,6.6);
-        drum(i===20?"amber":"brass",x+side*7,-base+h+5.6,z,1.1,i===20?2.45:.62);
+        if (i===20) town.lantern("amber",x+side*7,-base+h+5.6,z,1.1,2.45);
+        else drum("brass",x+side*7,-base+h+5.6,z,1.1,.62);
       }
     }
     for(const side of [-1,1]) {

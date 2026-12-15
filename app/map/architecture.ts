@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { mat } from "./materials";
+import { addLantern } from "./lanterns";
 
 /** A library of unit meshes. Each type of masonry, roof or metalwork is
  * instanced across a district, including its recessed windows and cornices. */
@@ -100,6 +101,7 @@ export type Building = {
 };
 export const atelier = (nightLights: THREE.Mesh[]) => {
   const parts = buildingParts(), palette = finishes();
+  const group = new THREE.Group();
   // Keep the address of the building, even after its pieces have been
   // grouped by material. Door positions follow the town's final transform.
   const buildings:Building[]=[];
@@ -121,6 +123,10 @@ export const atelier = (nightLights: THREE.Mesh[]) => {
   }
   const drum = (m:Finish,x:number,y:number,z:number,r:number,h:number) =>
     put("round",m,x,y,z,2*r,h,2*r);
+  function lantern(m:Finish,x:number,y:number,z:number,r:number,h:number) {
+    drum(m,x,y,z,r,h);
+    addLantern(group,x,y+h/2,z,palette[m].emissive);
+  }
   function arcade(x:number,y:number,z:number,r:number,h:number,wall:Finish,light:Finish,n=10) {
     drum("shadow",x,y,z,r*.89,h);
     const w = 2*r*Math.tan(Math.PI/n);
@@ -146,7 +152,6 @@ export const atelier = (nightLights: THREE.Mesh[]) => {
     put("spire","gold",x,y+r*.79,z,r*.27,r*.59,r*.27);
   }
   function finish() {
-    const group = new THREE.Group();
     if (buildings.length) group.userData.buildings=buildings;
     for(const [part,set] of batches) for (const [material,transforms] of set) {
       const m = palette[material];
@@ -160,6 +165,6 @@ export const atelier = (nightLights: THREE.Mesh[]) => {
     }
     return group;
   }
-  return { put, drum, arcade, cupola, building, finish };
+  return { put, drum, lantern, arcade, cupola, building, finish };
 };
 export type Atelier = ReturnType<typeof atelier>;

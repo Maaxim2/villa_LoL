@@ -200,7 +200,9 @@ function stroke(leg:Leg, phase:number, effort:number, swim:number) {
 export function traveller(surface: Surfaces) {
   const fabric = new THREE.MeshStandardMaterial({vertexColors:true, roughness:.54, metalness:.16, side:THREE.DoubleSide});
   const glow = new THREE.MeshBasicMaterial({vertexColors:true, side:THREE.DoubleSide});
-  const root = new THREE.Group(), hips = new THREE.Group(), chest = coat(fabric);
+  // Isolate the animated silhouette for the light cameras. The additive
+  // trails and summoning effects stay out of the depth pass.
+  const root = new THREE.Scene(), hips = new THREE.Group(), chest = coat(fabric);
   const head = hood(fabric,glow), back = compass(fabric,glow);
   root.scale.setScalar(unit);
   root.add(hips);
@@ -211,6 +213,7 @@ export function traveller(surface: Surfaces) {
   const { wing:right, end } = glider(), left = right.clone();
   const wings = [left,right];
   chest.add(left,right);
+  root.traverse(o=>{ if (o instanceof THREE.Mesh) o.receiveShadow=true; });
   const trails = wings.map(wing=>wingTrail(wing,end));
   const group = new THREE.Group();
   group.add(root,...trails.map(t=>t.mesh));
@@ -256,5 +259,5 @@ export function traveller(surface: Surfaces) {
     }
     return Math.abs(flight-Number(p.flying))>.002 || Math.abs(air-Number(!p.grounded))>.002 || Math.abs(swim-Number(p.swimming))>.002;
   }
-  return { group, animate, dispose: cape.dispose };
+  return { group, body:root, animate, dispose: cape.dispose };
 }
