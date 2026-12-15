@@ -14,10 +14,18 @@ import { sceneryVisibility } from "../app/map/explore/visibility";
 import { doorModels, findDoors, nearestDoor } from "../app/map/explore/doorways";
 import { interior } from "../app/map/explore/rooms";
 import { reef, seabed } from "../app/map/explore/seabed";
+import { createExploration } from "../app/map/explore/experience";
+import { lift } from "../app/map/explore/lift";
+import { locateResidents, nearby, occupied, residents } from "../app/map/explore/residents";
+import { undercity } from "../app/map/explore/zaun";
 
 // Keep the real meshes, buildings and bridges. Only the painted textures
 // require a browser.
 vi.mock("../app/map/materials", () => ({ mat: () => new THREE.MeshStandardMaterial() }));
+vi.mock("../app/map/explore/mantle", async original => ({
+  ...await original<typeof import("../app/map/explore/mantle")>(),
+  mantle: () => ({ flutter: vi.fn(), dispose: vi.fn() }),
+}));
 
 const terrain = buildTerrain();
 const scene = new THREE.Scene();
@@ -566,5 +574,150 @@ describe("accessible buildings", () => {
         expect(m.pose.water).toBe(false);
       } finally { room.dispose(); }
     }
+  });
+});
+
+describe("Zaun and the six residents", () => {
+  it("reaches the cage on foot, steps out at the same landing and leaves all the main doors usable", () => {
+    const tour=createExploration(terrain,scene,new THREE.Scene(),false,galleon);
+    try {
+      const p=tour.show("piltover");
+      tour.resize(1280,720);
+      p.input.forward=1;
+      for (let i=0;i<75;i++) tour.update(100+i*100,false,true,false);
+      expect(p.door).toBe(lift);
+      p.interact();
+      tour.update(7600,false,true,true);
+      expect(p.inside).toBe(lift);
+      expect(p.pose.indoors).toBe(true);
+      expect(tour.world).not.toBe(scene);
+      expect(p.neighbour).toBeUndefined();
+      p.interact();
+      tour.update(7700,false,true,false);
+      expect(p.pose).toMatchObject({x:lift.approach.x,z:lift.approach.z,indoors:false});
+      expect(p.pose.y).toBeCloseTo(lift.approach.y);
+      expect(tour.world).toBe(scene);
+      expect(p.door).toBe(lift);
+      for (const door of p.landmarks) {
+        p.visit(door);
+        expect(p.door).toBe(door);
+        expect(p.neighbour,door.title).toBeUndefined();
+      }
+      p.arrive("bilgewater");
+      p.input.forward=1;
+      for (let i=0;i<35;i++) tour.update(8000+i*100,false,true,false);
+      expect(p.pose.z).toBeLessThan(815);
+    } finally { tour.hide(); tour.dispose(); }
+  });
+
+  it("meets all six in their own region, frames them in both orientations and restores the traveller", () => {
+    const tour=createExploration(terrain,scene,new THREE.Scene(),true,galleon);
+    try {
+      const p=tour.show("reef");
+      expect(residents.map(n=>n.name)).toEqual(["Miss Fortune","Yone","Urgot","Veigar","Leona","Udyr"]);
+      for (const resident of residents) {
+        p.meet(resident);
+        const n=p.neighbour!;
+        expect(n?.id).toBe(resident.id);
+        expect(p.pose.indoors).toBe(!!n.underground);
+        expect(p.pose.swimming).toBe(false);
+        expect(Math.abs(p.pose.y-n.y)).toBeLessThan(2.5);
+        p.speaker=n;
+        const {x,y,z}=p.pose;
+        for (const [w,h] of [[1320,808],[390,844],[844,390]]) {
+          tour.resize(w,h);
+          tour.update(1500,false,false,true);
+          const actor=tour.effects.getObjectByName(n.name)!;
+          expect(actor.visible).toBe(true);
+          actor.updateWorldMatrix(true,true);
+          const bounds=new THREE.Box3().setFromObject(actor.children[0],true);
+          expect(bounds.min.y).toBeCloseTo(n.y,0);
+          expect(bounds.max.y-n.y).toBeCloseTo(n.height,0);
+          const crown=new THREE.Vector3(n.x-WORLD.w/2,bounds.max.y,n.z-WORLD.h/2).project(tour.camera);
+          expect(crown.y,n.name).toBeGreaterThan(.31);
+          expect(crown.y,n.name).toBeLessThan(1);
+          expect(crown.x,n.name).toBeCloseTo(h===390 ? -.47 : 0);
+          expect(tour.lighting).toBeUndefined();
+          expect(p.pose).toMatchObject({x,y,z});
+        }
+        p.speaker=undefined;
+        tour.update(1600,true,true,true);
+        expect(tour.camera.view?.enabled).toBeFalsy();
+        expect(tour.lighting).toBeDefined();
+      }
+      p.arrive("zaun");
+      p.arrive("reef");
+      expect(p.inside).toBeUndefined();
+      expect(p.pose.swimming).toBe(true);
+      expect(p.neighbour).toBeUndefined();
+    } finally { tour.hide(); tour.dispose(); }
+  });
+
+  it("walks both levels of the market, down the west stair, and through the shallow canal", () => {
+    const city=undercity(false);
+    try {
+      const people=locateResidents(true,city.surface);
+      const m=createMovement(occupied(city.surface,people)), p=m.pose;
+      const march=(x:number,z:number,y:number,yaw:number,seconds:number)=>{
+        m.place(WORLD.w/2+x,WORLD.h/2+z,yaw,.12,"room",y);
+        m.input.forward=1;
+        advance(m,seconds);
+        expect(p.flying||p.swimming).toBe(false);
+        return {x:p.x-WORLD.w/2,z:p.z-WORLD.h/2,y:p.y};
+      };
+      expect(march(0,68,20,0,7.65).z).toBeLessThan(-66);
+      expect(nearby(people,p,city.surface)?.id).toBe("Urgot");
+      expect(march(-22,19,6,0,1.3).z).toBeGreaterThan(8);
+      expect(nearby(people,p,city.surface)?.id).toBe("Veigar");
+      expect(march(31,27,6,0,4.07).y).toBe(24);
+      expect(march(31,-45.5,24,-Math.PI/2,3.5).x).toBeLessThan(-30);
+      expect(march(-31,-45.5,24,0,2.13).y).toBe(6);
+      expect(march(-31,-45.5,6,Math.PI,2).z).toBeGreaterThan(-12);
+      expect(march(0,-45.5,24,0,1).y).toBe(24);
+      expect(march(0,-21,6,Math.PI/2,1).x).toBeLessThan(9);
+      for (const x of [-20,20]) {
+        expect(march(x,-3,6,0,1.07).y).toBe(2);
+        advance(m,1);
+        expect(p.y).toBe(6);
+        expect(p.water).toBe(false);
+      }
+    } finally { city.dispose(); }
+  });
+
+  it("carries the traveller to the market and retracts the gates, with an instant arrival for reduced motion", () => {
+    for (const motion of [true,false]) {
+      const city=undercity(true);
+      try {
+        const {x,y,z}=city.spawn;
+        const m=createMovement(city.surface), p=m.pose;
+        m.place(x,z,0,.12,"room",y);
+        m.input.forward=1;
+        city.descend(p,motion);
+        expect(p.y).toBeCloseTo(y+(motion?27:0));
+        for(let i=0;i<90;i++) {
+          city.descend(p,motion);
+          m.advance(1/30);
+          if (motion && i===19) {
+            expect(p.z).toBeGreaterThan(WORLD.h/2+62);
+            expect(p.y).toBeGreaterThan(y+10);
+            expect(p.y).toBeLessThan(y+26);
+            expect(p.grounded).toBe(true);
+          }
+        }
+        expect(p.z).toBeLessThan(WORLD.h/2+38);
+        expect(p.y).toBeLessThan(y);
+        expect(city.surface(x,z,y+HEIGHT).floor).toBe(y);
+      } finally { city.dispose(); }
+    }
+  });
+
+  it("only offers a conversation on the same level with an unobstructed line of sight", () => {
+    const people=locateResidents(true,flat),n=people[0];
+    const m=createMovement(flat);
+    m.place(n.x,n.z+9,0,0,"room");
+    expect(nearby(people,m.pose,flat)).toBe(n);
+    expect(nearby(people,{...m.pose,grounded:false},flat)).toBeUndefined();
+    expect(nearby(people,{...m.pose,y:n.y+18},flat)).toBeUndefined();
+    expect(nearby(people,m.pose,(_,z)=>({...flat(),floor:Math.abs(z-n.z-4)<1 ? 36 : 12}))).toBeUndefined();
   });
 });

@@ -1,7 +1,7 @@
 import { directionDelta } from "./movement";
 import type { Exploration } from "./experience";
 
-type Panel = "travel" | "help";
+export type Panel = "travel" | "help" | "talk";
 type Point = { x: number; y: number };
 
 /** Separate pointer ownership for the stick, lift button and camera so
@@ -51,6 +51,7 @@ export function bindControls(
     if (e.repeat) return;
     keys.add(key);
     if (key==="m" || key==="?") { reset(); open(key==="m" ? "travel" : "help"); return; }
+    if (key==="e" && player.neighbour) { reset(); open("talk"); return; }
     if (key==="e" && (player.inside || player.door)) { reset(); player.interact(); return; }
     if (key===" ") input.jump = true;
     if (key==="c") input.dive = true;

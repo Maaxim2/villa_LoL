@@ -16,7 +16,7 @@ const names:Record<BuildingRegion,[string,string]> = {
 
 export type Door = {
   x:number; z:number; y:number; angle:number; region:BuildingRegion; title:string;
-  principal:boolean; approach:{x:number;z:number;y:number};
+  principal:boolean; lift?:true; approach:{x:number;z:number;y:number};
 };
 
 /** Probe potential sills in front of actual façades. Houses sunk in a

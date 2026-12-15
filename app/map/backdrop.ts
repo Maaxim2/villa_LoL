@@ -1,11 +1,12 @@
 import * as THREE from "three";
-import { fullScreen, rayLighting } from "./rayTracing";
+import { fullScreen, rayLighting, screenRays } from "./rayTracing";
 import { refractionField, underwater } from "./explore/underwater";
+import { paving } from "./explore/paving";
 import type { TravellerLighting } from "./lanterns";
 
 type Frame = {
   changed:boolean; night:boolean; sun:THREE.Vector3; undersea?:boolean;
-  seconds:number; hero?:TravellerLighting; poseChanged:boolean;
+  seconds:number; hero?:TravellerLighting; poseChanged:boolean; conversation?:boolean; underground?:boolean;
 };
 
 /** Cache opaque scenery in colour AND depth. On a stationary camera the
@@ -24,21 +25,24 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
       terrain:{value:view.texture}, distances:{value:view.depthTexture},
       units:{value:1}, range:{value:1}, perspectiveNear:{value:0}, night:{value:0},
       tracing:{value:false}, lighting:{value:rays.texture},
-      undersea:{value:false},seconds:{value:0},inverseLens:{value:new THREE.Vector2()},refraction,
+      underground:{value:false},undersea:{value:false},conversation:{value:false},
+      seconds:{value:0},inverseLens:{value:new THREE.Vector2()},refraction,
     },
+    defines:{RAY_STEPS:small ? 7 : 12},
     depthFunc:THREE.AlwaysDepth,
     vertexShader:fullScreen,
     fragmentShader:`
       varying vec2 at;
       uniform sampler2D terrain;
-      uniform sampler2D distances;
       uniform float units;
       uniform float range;
       uniform float perspectiveNear;
       uniform float night;
-      uniform bool undersea, tracing;
+      uniform bool undersea, tracing, conversation, underground;
       uniform sampler2D lighting;
+      ${screenRays}
       ${underwater}
+      ${paving}
       float depth(float z) {
         if(perspectiveNear==0.) return z*range;
         return perspectiveNear*(range+perspectiveNear)/(perspectiveNear+(1.-z)*range);
@@ -97,6 +101,11 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
         if(exploring) warmth=smoothstep(mix(.36,.03,night),mix(.87,.41,night),radiance.r)
           *smoothstep(mix(.2,.055,night),mix(.68,.35,night),radiance.r-radiance.b)*mix(.27,.84,night);
         c += radiance*warmth*vec3(.69,.46,.24);
+        if(underground) {
+          float glow=smoothstep(.046,.43,radiance.g-radiance.r*.7);
+          c+=radiance*glow*vec3(.37,.45,.28);
+          c=wetPaving(c,eye);
+        }
         float luma = dot(c,vec3(.21,.72,.07));
         c = mix(vec3(luma),c,1.14);
         c = max(vec3(.0),c*vec3(1.05,1.08,1.18)) + vec3(.002,.005,.016)*(1.-smoothstep(.0,.14,luma))*(exploring?.52:1.);
@@ -109,6 +118,17 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
           c-=high*high/(1.-shoulder+high);
           vec3 haze = mix(vec3(.248,.41,.58),vec3(.025,.055,.118),night);
           c = mix(c,haze,1.-exp(-max(0.,eye-125.)*mix(.00056,.00091,night)));
+        }
+        // The animated speaker is drawn afterwards, in focus. The cached
+        // mip chain gives distant lamps a soft circle of confusion.
+        if(conversation) {
+          vec3 bokeh=vec3(0.);
+          vec2 offset=vec2(4.,0.);
+          for(int i=0;i<7;i++) {
+            bokeh+=textureLod(terrain,at+texel*offset,2.4).rgb;
+            offset=mat2(.62349,.78183,-.78183,.62349)*offset;
+          }
+          c=mix(c,bokeh/7.,.94)*(.61-.78*dot(at-.5,at-.5));
         }
         gl_FragColor = vec4(c,1.);
         #include <colorspace_fragment>
@@ -126,10 +146,12 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
       view.setSize(size.width,size.height);
     },
     draw(world:THREE.Scene,effects:THREE.Scene,camera:THREE.OrthographicCamera | THREE.PerspectiveCamera,
-      {changed,night,sun,undersea=false,seconds,hero,poseChanged}:Frame) {
+      {changed,night,sun,undersea=false,seconds,hero,poseChanged,conversation=false,underground=false}:Frame) {
       shader.uniforms.seconds.value=seconds;
+      shader.uniforms.conversation.value=conversation;
+      shader.uniforms.underground.value=underground;
       shader.uniforms.undersea.value=undersea;
-      if (undersea) refraction.value ??= refractionField();
+      if (undersea || underground) refraction.value ??= refractionField();
       if(changed) {
         renderer.setRenderTarget(view);
         renderer.render(world,camera);

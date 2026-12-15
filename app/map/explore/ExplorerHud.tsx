@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../../hextech";
 import { lands, WORLD } from "../trail";
-import { bindControls } from "./controls";
+import { bindControls, type Panel } from "./controls";
 import { limits, type Pose } from "./movement";
 import type { Exploration } from "./experience";
+import { residents } from "./residents";
 import "./explore.css";
 
 type Props = {
@@ -22,6 +23,23 @@ type Props = {
 const headings = ["N","NE","E","SE","S","SO","O","NO"];
 const percent = (f:number) => Math.min(98,Math.max(2,f*100))+"%";
 const markerStyle = (x:number,z:number) => ({left: percent(x/WORLD.w), top: percent(z/WORLD.h)});
+const streetStyle = (x:number,z:number) => ({left:percent((x-WORLD.w/2+70)/140), top:percent((z-WORLD.h/2+114)/226)});
+
+function StreetPlan() {
+  return <>
+    <svg viewBox="-70 -114 140 226" preserveAspectRatio="none" aria-hidden="true">
+      <path fill="#143e3a" stroke="#548070" d="M-42-99H42V100H-42Z"/>
+      <path fill="#0c282d" stroke="#224d43" strokeWidth="8" strokeDasharray="12 3" d="M-49-91V100M49-91V100"/>
+      <path stroke="#539d72" strokeWidth="18" d="M-70-21H70"/>
+      <path fill="#976e46" stroke="#f4cb82" d="M-9-31H9V-11H-9ZM-37-31H-26V-11H-37ZM26-31H37V-11H26Z"/>
+      <path stroke="#82b3a5" strokeWidth="6" fill="none" d="M31 25V-45H-31V-81"/>
+      <path fill="none" stroke="#759f85" strokeWidth="2" d="M-20 62H20M-20 55H20M-20 48H20M-20 41H20M-20 34H20"/>
+      <path fill="#c59b63" d="M-10 91H10V108H-10Z"/>
+      <path stroke="#fdedcc" strokeWidth="2" fill="none" d="M-5 100 0 94 5 100M0 94V105"/>
+    </svg>
+    {residents.filter(n=>n.underground).map(n=><span key={n.id} className="voyage-dot" style={{...streetStyle(n.x,n.z),backgroundColor:n.tint}}/>)}
+  </>;
+}
 
 export function SummonIcon() {
   return <svg viewBox="0 0 32 32" width="25" height="25" fill="none" stroke="currentColor"
@@ -57,8 +75,57 @@ function Waves() {
   </svg>;
 }
 
+function Destinations({player,name,close}: Pick<Props,"player" | "name"> & {close:()=>void}) {
+  const marker=player.inside??player.pose;
+  return <>
+    <div className="voyage-destinations">
+      <div className="voyage-atlas">
+        {lands.map(l=><button key={l.id} style={markerStyle(l.x,l.y)} onClick={()=>{
+          player.arrive(l.id);
+          close();
+        }}><Icon name={l.icon} size={16}/>{name(l.id)}</button>)}
+        <span className="voyage-pointer" style={{...markerStyle(marker.x,marker.z),
+          transform:`translate(-50%,-50%) rotate(${player.pose.yaw}rad)`}}/>
+      </div>
+      <div className="voyage-routes">
+        <button className="voyage-zaun" onClick={()=>{player.arrive("zaun"); close();}}>
+          <svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" aria-hidden="true">
+            <path d="M4 3v18h16V3M7 8l5 4 5-4M7 13l5 4 5-4M12 3v8"/>
+          </svg>Descendre à Zaun
+        </button>
+        <button className="voyage-reef" onClick={()=>{player.arrive("reef"); close();}}>
+          <Waves/>Plonger au récif englouti
+        </button>
+      </div>
+      <div className="voyage-residents">
+        <h3>Rencontrer un champion</h3>
+        {residents.map(n=><button key={n.id} onClick={()=>{player.meet(n);close();}}>
+          <span className="voyage-cameo" style={{color:n.tint}} aria-hidden="true">
+            <span style={{maskImage:`url(/masks/${n.id}.webp)`}}/>
+          </span>
+          <span>{n.name}<small>{n.place}</small></span>
+        </button>)}
+      </div>
+      <div className="voyage-buildings">
+        <h3>Aux portes des bâtiments</h3>
+        <div className="voyage-addresses">
+          {lands.map(l=>{
+            const entrance=player.landmarks.find(d=>d.region===l.id);
+            return entrance && <button key={l.id} onClick={()=>{player.visit(entrance);close();}}>
+              <Icon name={l.icon} size={19}/><span>{entrance.title}<small>{name(l.id)}</small></span>
+            </button>;
+          })}
+        </div>
+      </div>
+    </div>
+    <p>Choisis ta destination. Ton pion et ton Elo restent inchangés.</p>
+  </>;
+}
+
 export function ExplorerHud({player, canvas, name, night, motion, tracing, changeTracing, changeLight, changeMotion, leave}: Props) {
-  const [panel,setPanel] = useState<"travel" | "help">();
+  const [panel,setPanel] = useState<Panel>();
+  const [neighbour,setNeighbour]=useState(player.neighbour);
+  const [answered,setAnswered]=useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const stick = useRef<HTMLDivElement>(null);
   const lift = useRef<HTMLButtonElement>(null);
@@ -77,11 +144,18 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
   const [edge,setEdge] = useState(false);
 
   useEffect(() => {
-    player.suspended = !!panel;
+    player.suspended = !!panel && panel!=="talk";
     if (panel) {
+      if (panel==="talk") {
+        player.speaker=player.neighbour;
+        if (!player.speaker) { setPanel(undefined); return; }
+        setNeighbour(player.speaker);
+        setAnswered(false);
+      }
       const el = dialog.current!;
       el.showModal();
-      return () => el.close();
+      if (panel==="talk") el.querySelector<HTMLButtonElement>(".voyage-reply")?.focus({preventScroll:true});
+      return () => { el.close(); player.speaker=undefined; };
     }
     canvas.focus({preventScroll:true});
     return bindControls(player,canvas,stick.current!,lift.current!,descend.current!,setPanel);
@@ -93,7 +167,7 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
       tape.current?.setAttribute("transform",`translate(${-(turns-Math.floor(turns))*960} 0)`);
       const arrow = pointer.current!;
       const position=player.inside??p;
-      Object.assign(arrow.style, markerStyle(position.x,position.z));
+      Object.assign(arrow.style, player.inside?.lift ? streetStyle(p.x,p.z) : markerStyle(position.x,position.z));
       arrow.style.transform = `translate(-50%,-50%) rotate(${p.yaw}rad)`;
       const id = player.region();
       const atEdge = p.x<=limits.west || p.x>=limits.east || p.z<=limits.north || p.z>=limits.south;
@@ -106,20 +180,22 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
       if (blockedAbove!==p.blockedAbove) setBlockedAbove(p.blockedAbove);
       if (inside!==player.inside) setInside(player.inside);
       if (door!==player.door) setDoor(player.door);
+      const person=player.neighbour;
+      if (neighbour!==person) setNeighbour(person);
       if (p.swimming && depth.current) depth.current.textContent = Math.max(0,Math.round((-p.y-4)/4))+" m";
     }
     player.onFrame = update;
     update(player.pose);
     return () => { player.onFrame = undefined; };
-  },[player,region,flying,atSea,edge,swimming,canDive,blockedAbove,inside,door]);
+  },[player,region,flying,atSea,edge,swimming,canDive,blockedAbove,inside,door,neighbour]);
 
-  const location = atSea ? "Haute mer" : name(region);
-  const marker=inside??player.pose;
+  const location = inside?.lift ? "Zaun" : atSea ? "Haute mer" : name(region);
   const heading = panel === "travel" ? "Voyage rapide" : "Commandes";
-  return <div className="voyage" data-flying={flying || swimming}>
+  const reply=()=>answered ? setPanel(undefined) : setAnswered(true);
+  return <div className="voyage" data-flying={flying || swimming} data-speaking={panel==="talk"}>
     <button className="voyage-map" aria-label="Voyage rapide" aria-keyshortcuts="M" title="Voyage rapide (M)" onClick={()=>setPanel("travel")}>
-      <span className="voyage-chart">
-        {lands.map(l=><span key={l.id} className="voyage-dot" style={markerStyle(l.x,l.y)}/>)}
+      <span className="voyage-chart" data-zaun={!!inside?.lift}>
+        {inside?.lift ? <StreetPlan/> : lands.map(l=><span key={l.id} className="voyage-dot" style={markerStyle(l.x,l.y)}/>)}
         <span ref={pointer} className="voyage-pointer" aria-hidden="true"/>
       </span>
       <span className="voyage-place">{swimming ? <><Waves/>Profondeur <span ref={depth}/></> :
@@ -139,12 +215,19 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
       <path d="m0 26 6 11-6-3-6 3z" fill="#8effff" stroke="#122d42" strokeWidth="1.1"/>
     </svg>
     {(edge || blockedAbove) && <span className="voyage-limit" role="status">{blockedAbove ? "Nage hors de l’obstacle pour remonter" : "Limite de la carte"}</span>}
-    {(inside || door) && <button className="voyage-interact" data-inside={!!inside} aria-keyshortcuts="E" onClick={()=>{
+    {neighbour && <button className="voyage-interact voyage-talk" aria-keyshortcuts="E" onClick={()=>setPanel("talk")}>
+      <kbd>E</kbd>
+      <span>Parler à {neighbour.name}</span>
+      <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
+        <path d="M4 4h16v13H10l-5 4v-4H4zM7 10h2m2 0h2m2 0h2"/>
+      </svg>
+    </button>}
+    {(inside || (door && !neighbour)) && <button className="voyage-interact" data-inside={!!inside} aria-keyshortcuts={neighbour?undefined:"E"} onClick={()=>{
       player.interact();
       canvas.focus({preventScroll:true});
     }}>
-      <kbd>E</kbd>
-      <span>{inside ? "Sortir" : "Entrer"}<small>{(inside??door)?.title}</small></span>
+      {!neighbour && <kbd>E</kbd>}
+      <span>{inside?.lift ? "Remonter" : door?.lift ? "Descendre" : inside ? "Sortir" : "Entrer"}<small>{inside?.lift ? "Piltover" : (inside??door)?.title}</small></span>
       <svg viewBox="0 0 24 24" width="23" height="23" stroke="currentColor" fill="none" strokeWidth="1.7" aria-hidden="true">
         <path d="M5 8V3h14v18H5v-5M2 12h12m-5-5 5 5-5 5"/>
       </svg>
@@ -194,46 +277,44 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
     {panel && <dialog ref={dialog} onCancel={()=>setPanel(undefined)} aria-labelledby="voyage-heading"
       onKeyDown={e=>{
         if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+        if (panel==="talk") {
+          if (e.key.toLowerCase()==="e") {
+            e.stopPropagation();
+            e.preventDefault();
+            reply();
+          }
+          return;
+        }
         if (e.key.toLowerCase() === (panel==="travel" ? "m" : "?")) {
           e.stopPropagation();
           setPanel(undefined);
         }
       }}
-      className="voyage-dialog" onClick={e=>{ if (e.target===e.currentTarget) setPanel(undefined); }}>
-      <section>
+      className="voyage-dialog" data-panel={panel} onClick={e=>{ if (e.target===e.currentTarget) setPanel(undefined); }}>
+      {panel==="talk" && neighbour ? <section className="voyage-conversation">
+        <div className="voyage-dialog-title">
+          <div>
+            <h2 id="voyage-heading" style={{color:neighbour.tint}}>{neighbour.name}</h2>
+            <small>{neighbour.place}</small>
+          </div>
+          <button onClick={()=>setPanel(undefined)} aria-label="Fermer">×</button>
+        </div>
+        <p aria-live="polite">{answered ? neighbour.answer : neighbour.greeting}</p>
+        <button className="voyage-reply" onClick={reply} aria-keyshortcuts="E">
+          <kbd>E</kbd>{answered ? "Reprendre la route" : neighbour.question}
+        </button>
+      </section> : <section>
         <div className="voyage-dialog-title">
           <h2 id="voyage-heading"><Icon name={panel==="travel"?"compass":"map"} size={22}/>{heading}</h2>
           <button autoFocus onClick={()=>setPanel(undefined)} aria-label="Fermer">×</button>
         </div>
-        {panel==="travel" ? <>
-          <div className="voyage-atlas">
-            {lands.map(l=><button key={l.id} style={markerStyle(l.x,l.y)} onClick={()=>{
-              player.arrive(l.id);
-              setPanel(undefined);
-            }}><Icon name={l.icon} size={16}/>{name(l.id)}</button>)}
-            <span className="voyage-pointer" style={{...markerStyle(marker.x,marker.z),
-              transform:`translate(-50%,-50%) rotate(${player.pose.yaw}rad)`}}/>
-          </div>
-          <button className="voyage-reef" onClick={()=>{player.arrive("reef"); setPanel(undefined);}}>
-            <Waves/>Plonger au récif englouti
-          </button>
-          <h3>Aux portes des bâtiments</h3>
-          <div className="voyage-addresses">
-            {lands.map(l=>{
-              const entrance=player.landmarks.find(d=>d.region===l.id);
-              return entrance && <button key={l.id} onClick={()=>{player.visit(entrance);setPanel(undefined);}}>
-                <Icon name={l.icon} size={19}/><span>{entrance.title}<small>{name(l.id)}</small></span>
-              </button>;
-            })}
-          </div>
-          <p>Choisis ta destination. Ton pion et ton Elo restent inchangés.</p>
-        </> : <>
+        {panel==="travel" ? <Destinations player={player} name={name} close={()=>setPanel(undefined)}/> : <>
           <div className="voyage-key-list">
             <p><kbd>ZQSD</kbd> / <kbd>WASD</kbd> ou flèches <span>Se déplacer</span></p>
             <p><kbd>Maj</kbd> <span>Courir ou accélérer en vol et à la nage</span></p>
             <p><kbd>Espace</kbd> <span>Sauter, maintenir pour voler ou remonter</span></p>
             <p><kbd>C</kbd> <span>Descendre ou plonger au ras de l’eau</span></p>
-            <p><kbd>E</kbd> <span>Entrer dans un bâtiment ou en sortir</span></p>
+            <p><kbd>E</kbd> <span>Parler, franchir une porte ou prendre l’ascenseur</span></p>
             <p>Glisser ou <kbd>I J K L</kbd> <span>Tourner la caméra</span></p>
             <p>Molette ou <kbd>+ −</kbd> <span>Zoomer</span></p>
             <p><kbd>R</kbd> <span>Recentrer derrière soi</span></p>
@@ -243,10 +324,11 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
           <p className="voyage-touch-help">Pousse le joystick à fond pour courir. Maintiens les ailes pour monter, relâche pour planer ou appuie sur la double flèche pour descendre. Glisse sur le paysage pour tourner et pince pour zoomer.</p>
           <p>Au ras de l’eau, appuie à nouveau sur C ou sur la double flèche pour plonger. Relâche pour garder ta profondeur. La mini-carte donne accès au récif englouti.</p>
           <p>Approche-toi d’une porte au losange turquoise et choisis « Entrer ». Le voyage rapide te conduit aussi aux portes principales.</p>
+          <p>Sur l’aqueduc de Piltover, cherche l’enseigne verte de l’ascenseur. À Zaun, traverse le marché puis le canal pour atteindre la fonderie. La mini-carte permet de rejoindre les six champions.</p>
           <p>Avec le ray tracing, ton ombre suit le soleil, la lune et les lanternes proches. Il ajoute aussi la lumière indirecte et les reflets sur l’eau. Désactive-le si le jeu ralentit.</p>
           <button className="voyage-motion" onClick={changeMotion}>{motion ? "Suspendre les animations du décor" : "Animer le décor"}</button>
         </>}
-      </section>
+      </section>}
     </dialog>}
   </div>;
 }

@@ -19,6 +19,19 @@ const styles:Record<BuildingRegion,Style> = {
 };
 const floorY=2;
 
+// Interior scenes borrow the textured district finishes and environment.
+// The traveller is reparented outside before this is called.
+export function disposeInterior(...layers:THREE.Scene[]) {
+  const objects=new Set<THREE.BufferGeometry | THREE.Material | THREE.InstancedMesh>();
+  for (const layer of layers) layer.traverse(o=>{
+    if (!(o instanceof THREE.Mesh || o instanceof THREE.Points)) return;
+    objects.add(o.geometry);
+    if (!o.material.map) objects.add(o.material);
+    if (o instanceof THREE.InstancedMesh) objects.add(o);
+  });
+  objects.forEach(o=>o.dispose());
+}
+
 function motes(region:BuildingRegion,accent:number) {
   const rand=mulberry32(7359);
   const buffer=new THREE.BufferGeometry();
@@ -166,16 +179,6 @@ export function interior(door:Door) {
       }
       spark.material.uniforms.seconds.value=clock;
     },
-    dispose() {
-      // The room borrows the shared district finishes and environment.
-      const objects=new Set<THREE.BufferGeometry | THREE.Material | THREE.InstancedMesh>();
-      for (const layer of [world,effects]) layer.traverse(o=>{
-        if (!(o instanceof THREE.Mesh || o instanceof THREE.Points)) return;
-        objects.add(o.geometry);
-        if (!o.material.map) objects.add(o.material);
-        if (o instanceof THREE.InstancedMesh) objects.add(o);
-      });
-      objects.forEach(o=>o.dispose());
-    },
+    dispose() { disposeInterior(world,effects); },
   };
 }
