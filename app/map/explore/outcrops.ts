@@ -4,8 +4,8 @@ import { noise } from "../terrain";
 
 /** Sculpt the close-up mesh inside the atlas solid. The original upper
  * surface and footprint are also the walking and camera collision limits. */
-export function outcrop(template:THREE.BufferGeometry,spire:boolean) {
-  const source=new THREE.IcosahedronGeometry(1,2);
+export function outcrop(template:THREE.BufferGeometry,spire:boolean,distant=false) {
+  const source=new THREE.IcosahedronGeometry(1,distant?0:2);
   source.deleteAttribute("uv");
   source.deleteAttribute("normal");
   const mesh=mergeVertices(source);

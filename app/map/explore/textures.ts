@@ -11,6 +11,7 @@ export type Textures = ReturnType<typeof explorationTextures>;
 export function explorationTextures(small:boolean, refresh:(geometryChanged:boolean)=>void) {
   const sheets=new Map<Sheet,THREE.Texture>();
   const pending=new Set<HTMLImageElement>();
+  const bitmaps=new Set<ImageBitmap>();
   const listeners=new Map<Sheet,Set<()=>void>>();
   function get(name:Sheet) {
     const cached=sheets.get(name);
@@ -37,14 +38,34 @@ export function explorationTextures(small:boolean, refresh:(geometryChanged:bool
     const image=new Image();
     pending.add(image);
     image.decoding="async";
-    image.onload=()=>{
-      pending.delete(image);
+    image.onload=async()=>{
+      const resize=small && image.width>512;
+      const width=Math.round(image.width/2),height=Math.round(image.height/2);
+      let bitmap:ImageBitmap|undefined;
+      // Decode, flip and downsample before the next WebGL texture upload.
+      // Keep the canvas path for browsers without bitmap transformations.
+      if(typeof createImageBitmap==="function") {
+        try {
+          bitmap=await createImageBitmap(image,{
+            imageOrientation:"flipY",premultiplyAlpha:"none",colorSpaceConversion:"none",
+            ...(resize ? {resizeWidth:width,resizeHeight:height} : {}),
+          });
+        } catch { /* The HTML image can still be uploaded directly. */ }
+      }
+      if(!pending.delete(image)) {
+        bitmap?.close();
+        return;
+      }
       // Texture storage is immutable in WebGL2. Release the 1x1 allocation
       // before the renderer uploads the final dimensions.
       texture.dispose();
-      if(small && image.width>512) {
-        canvas.width=Math.round(image.width/2);
-        canvas.height=Math.round(image.height/2);
+      if(bitmap) {
+        bitmaps.add(bitmap);
+        texture.image=bitmap;
+        texture.flipY=false;
+      } else if(resize) {
+        canvas.width=width;
+        canvas.height=height;
         context.drawImage(image,0,0,canvas.width,canvas.height);
       } else texture.image=image;
       texture.userData.ready=true;
@@ -62,6 +83,18 @@ export function explorationTextures(small:boolean, refresh:(geometryChanged:bool
   }
   return {
     get,
+    prime(renderer:THREE.WebGLRenderer) {
+      // Spread the first uploads over frames. Never wait for the network:
+      // late and failed images retain their ordinary fallback path.
+      const start=performance.now();
+      for(const texture of sheets.values()) {
+        if(!texture.userData.ready || texture.userData.primed) continue;
+        renderer.initTexture(texture);
+        texture.userData.primed=true;
+        if(performance.now()-start>4) return false;
+      }
+      return true;
+    },
     whenReady(name:Sheet,use:()=>void) {
       if(get(name).userData.ready) use();
       else {
@@ -75,6 +108,8 @@ export function explorationTextures(small:boolean, refresh:(geometryChanged:bool
       for(const image of pending) image.onload=image.onerror=null;
       pending.clear();
       for(const texture of sheets.values()) texture.dispose();
+      for(const bitmap of bitmaps) bitmap.close();
+      bitmaps.clear();
       sheets.clear();
     },
   };

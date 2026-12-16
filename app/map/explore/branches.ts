@@ -6,11 +6,12 @@ export type Canopy="leaves"|"pine"|"palm";
 
 /** Tiers of radial, curved boughs. Each root stays attached to the same
  * instanced trunk as in the overview, including camera clearance fades. */
-export function branches(kind:Canopy) {
+export function branches(kind:Canopy,distant=false) {
   const rand=mulberry32(6517);
   const position:number[]=[], uv:number[]=[], index:number[]=[], tint:number[]=[];
   const palm=kind==="palm", pine=kind==="pine";
-  const count=palm?13:pine?21:48, segments=palm?7:pine?2:3;
+  const count=palm?13:pine?21:48;
+  const segments=distant ? (palm?3:pine?1:2) : (palm?7:pine?2:3);
   for(let i=0;i<count;i++) {
     const a=2.4*i+rand()*.32, c=Math.cos(a), s=Math.sin(a);
     const tier=(i+.5)/count;
@@ -20,6 +21,9 @@ export function branches(kind:Canopy) {
     const twist=(rand()-.5)*(palm?.42:pine?.89:3.74);
     const turn=(rand()-.5)*(palm?.14:pine?.34:1.55);
     const light=.64+tier*.51+.22*rand();
+    // Keep a subset of the very same boughs, with the same UVs and tint.
+    // Broadleaf trees also have a solid crown behind the cutouts.
+    if(distant && !palm && i%(pine?2:3)!==0) continue;
     const first=position.length/3;
     for(let j=0;j<=segments;j++) for(const edge of [-1,1]) {
       const t=j/segments, w=width*edge, arch=Math.sin(t*Math.PI);

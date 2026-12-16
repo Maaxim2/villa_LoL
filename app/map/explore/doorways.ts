@@ -140,6 +140,7 @@ export function doorModels(doors:Door[]) {
   const group=new THREE.Group(),pose=new THREE.Object3D();
   for (const {geometry,material} of portal()) {
     const mesh=new THREE.InstancedMesh(geometry,material,doors.length);
+    mesh.userData.portal=true;
     for(const [i,d] of doors.entries()) {
       pose.position.set(d.x-WORLD.w/2,d.y,d.z-WORLD.h/2);
       pose.rotation.y=d.angle;

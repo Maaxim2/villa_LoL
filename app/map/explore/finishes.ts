@@ -81,7 +81,7 @@ function texturedFinish(name:string, courses:boolean, textures:Textures, panel=f
   const [scan,color,tile,roughness,metalness=0,depth=1]=finishes[name];
   const m=new THREE.MeshStandardMaterial({
     color,roughness,metalness,map:textures.get(scan),normalMap:textures.get(`${scan}-nr`),
-    normalScale:new THREE.Vector2(depth,depth),side:THREE.DoubleSide,
+    normalScale:new THREE.Vector2(depth,depth),side:panel || name==="trunk" || name==="crown" ? THREE.FrontSide : THREE.DoubleSide,
     vertexColors:["carving","seafloor","chased","tackle","valance","produce","rigging"].includes(name),
   });
   const plank=scan==="planks", rope=name==="rope";
@@ -190,11 +190,15 @@ function glazing(source:THREE.MeshStandardMaterial,textures:Textures,courses:boo
 
 /** Swap only the third-person materials. Keep the collision solids and
  * atlas materials intact. The small shared library also serves new rooms. */
-export function sceneryFinishes(textures:Textures) {
+export function sceneryFinishes(textures:Textures,applyShadows?:(material:THREE.Material)=>void) {
   const library=new Map<string,THREE.Material>();
   const shapes=new Map<Canopy|"stone"|"spur"|"trunk",THREE.BufferGeometry>();
   function cached(id:string,make:()=>THREE.Material) {
-    if(!library.has(id)) library.set(id,make());
+    if(!library.has(id)) {
+      const material=make();
+      applyShadows?.(material);
+      library.set(id,material);
+    }
     return library.get(id)!;
   }
   function dress(group:THREE.Object3D) {
@@ -238,7 +242,13 @@ export function sceneryFinishes(textures:Textures) {
         const panel=(courses && o.name==="wall") || name==="flagstones";
         o.material=cached(`${name}-${courses}-${panel}`,()=>texturedFinish(name,courses,textures,panel));
       } else return;
-      restore.push(()=>{ o.material=previous; o.geometry=geometry; });
+      // Fill depth with the large solids before shading the details they
+      // hide. The atlas retains its own ordering and original materials.
+      const order=o.renderOrder;
+      if(o.userData.terrain) o.renderOrder=-2;
+      else if(courses && o.name==="wall") o.renderOrder=-1;
+      else if(kind) o.renderOrder=kind==="leaves" || kind==="pine" || kind==="palm" ? 3 : 1;
+      restore.push(()=>{ o.material=previous; o.geometry=geometry; o.renderOrder=order; });
     });
     return ()=>restore.forEach(undo=>undo());
   }

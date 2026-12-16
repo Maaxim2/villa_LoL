@@ -41,6 +41,22 @@ La cape et les bouquets proviennent également d’ImageGen. [mantle.webp](../pu
 
 Sur les petits écrans, le jeu réduit de moitié la largeur et la hauteur des images de plus de 512 pixels de large avant l’envoi à la carte graphique. Le poids transféré reste identique. Pour contrôler le chargement, ouvrir la carte en relief, invoquer un personnage, changer de région puis revenir à l’atlas. Les tests de la bibliothèque et des six personnages sont dans [tests/relief-textures.test.ts](../tests/relief-textures.test.ts).
 
+## Fluidité et ombres
+
+À la première invocation, le jeu prépare les programmes graphiques et répartit les premiers transferts de textures sur plusieurs images. On peut annuler avec Échap. Les images encore en téléchargement apparaissent ensuite dès leur décodage. Au loin, les arbres et les rochers utilisent des formes plus simples qui conservent leurs textures.
+
+Si les images restent lentes pendant le déplacement, le jeu réduit par paliers la résolution du rendu 3D et suspend l’anticrénelage multisample du décor. Il remonte progressivement en qualité quand la cadence se stabilise. Le jeu mémorise séparément la résolution avec et sans ray tracing. L’interface et l’atlas gardent leur résolution habituelle.
+
+Après une image particulièrement lente, le personnage et la caméra rattrapent le déplacement sur plusieurs images pour éviter un bond. Le calcul de la résolution utilise toujours la durée réelle des images. Quand la carte occupe tout l’écran, les animations du logo et du fond Circuit s’arrêtent.
+
+Pour contrôler une modification, utiliser la version de production et conserver la même taille de fenêtre.
+
+1. À Bilgewater, courir vers le PNJ du quai et surveiller le temps d’image à l’apparition du bouton « Parler ». Tourner ensuite la caméra sur place. Les ombres des bâtiments doivent rester fixes.
+2. À Ionia, passer derrière les arbres et vérifier que le dégagement de la caméra ne déplace pas les ombres. Refaire le trajet de nuit, puis avec le ray tracing activé.
+3. Comparer les temps d’image en mouvement, en distinguant le premier passage des suivants. À l’arrêt, le jeu espace volontairement les animations et réutilise le décor.
+
+Les [tests de rendu](../tests/exploration-rendering.test.ts) couvrent notamment les changements de résolution, les ombres des arbres, le relais entre lanternes et le retour à l’atlas.
+
 ## Consignes de génération ImageGen
 
 Les textes ci-dessous conservent les instructions originales en anglais. Chaque portrait associe une capture de dialogue du PNJ du projet, le texte commun et le paragraphe du personnage. Les captures de travail restent locales. Une nouvelle génération peut nécessiter un ajustement des UV.

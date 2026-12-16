@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { pageAnimationsPaused } from "./pageAnimations";
 
 export const reduceMotion = () =>
   typeof window !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -116,6 +117,10 @@ export function HexCore({ size = 140, mode = "idle", className, tone = "cyan", e
     };
 
     const frame = () => {
+      if (!still) {
+        raf = requestAnimationFrame(frame);
+        if (pageAnimationsPaused()) return;
+      }
       const m = modeRef.current;
       const now = performance.now(), dt = Math.min(0.1, (now - last) / 1000);
       last = now;
@@ -268,7 +273,6 @@ export function HexCore({ size = 140, mode = "idle", className, tone = "cyan", e
           ctx.shadowBlur = 0;
         }
       }
-      if (!still) raf = requestAnimationFrame(frame);
     };
     frame();
     return () => cancelAnimationFrame(raf);
@@ -643,7 +647,7 @@ export function ClientBackground() {
 
     const loop = (t: number) => {
       raf = requestAnimationFrame(loop);
-      if (document.hidden || t - last < 33) return; // ~30 fps is plenty for ambience
+      if (pageAnimationsPaused() || t - last < 33) return; // ~30 fps is plenty for ambience
       last = t;
       draw(t);
     };

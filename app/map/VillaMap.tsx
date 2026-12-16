@@ -5,6 +5,7 @@ import { BEACONS } from "./terrain";
 import { lands, position, trail } from "./trail";
 import type { MapScene } from "./scene";
 import { Icon, RankEmblem } from "../hextech";
+import { pausePageAnimations } from "../pageAnimations";
 import { ELO_BASE, ELO_SUMMIT, eloGain, eloToT, RANKS, rankOf } from "@/lib/elo";
 import type { PublicState } from "@/lib/state";
 import type { EggId } from "@/lib/eggs";
@@ -71,9 +72,11 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
   const [failed, setFailed] = useState(false);
   const [expanded, setExpanded] = useState(false);
   const [explorer, setExplorer] = useState<Exploration>();
+  const [preparing, setPreparing] = useState(false);
   const summonButton = useRef<HTMLButtonElement>(null);
   const leave = () => {
     sceneRef.current?.leaveExploration();
+    setPreparing(false);
     setExplorer(undefined);
     requestAnimationFrame(()=>summonButton.current?.focus({preventScroll:true}));
   };
@@ -89,6 +92,7 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
   const expandButton = useRef<HTMLButtonElement>(null);
   useEffect(() => {
     if (!expanded && !explorer) return;
+    const resume = pausePageAnimations();
     const escape = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.repeat || document.querySelector("dialog[open]")) return;
       if (explorer) { leave(); return; }
@@ -96,7 +100,10 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
       expandButton.current?.focus();
     };
     document.addEventListener("keydown", escape);
-    return () => document.removeEventListener("keydown", escape);
+    return () => {
+      document.removeEventListener("keydown", escape);
+      resume();
+    };
   }, [expanded,explorer]);
   const [layer, setLayer] = useState<"region" | "rank" | "event" | "none">(()=>
     new URLSearchParams(location.search).get("reperes")==="etapes" ? "event" : "region");
@@ -253,6 +260,7 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
     const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; });
     io.observe(el);
     const lost = () => {
+      setPreparing(false);
       setExplorer(undefined);
       setExpanded(false);
       setFailed(true);
@@ -414,7 +422,11 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
             </button>
           ))}
         </div>
-        {ready && explorer && <ExplorerHud player={explorer} canvas={canvas.current!}
+        {ready && explorer && preparing && <div className="vmap-wait">
+          <span role="status">Préparation de l’exploration…</span>
+          <button className="btn ghost" onClick={leave}>Annuler</button>
+        </div>}
+        {ready && explorer && !preparing && <ExplorerHud player={explorer} canvas={canvas.current!}
           name={id=>regions[id].name.replace(" et ", " & ")} night={night} motion={motion}
           tracing={tracing} changeTracing={()=>setTracing(!tracing)}
           changeLight={toggleLight} changeMotion={()=>setMotion(!motion)} leave={leave}/>}
@@ -423,7 +435,8 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
           onClick={()=>{
             setOpen(undefined);
             down.current = undefined;
-            setExplorer(sceneRef.current?.summon(selected));
+            setPreparing(true);
+            setExplorer(sceneRef.current?.summon(selected,()=>setPreparing(false)));
           }}>
           <SummonIcon/> Invoquer<span>un personnage</span>
         </button>}

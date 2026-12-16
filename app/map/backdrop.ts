@@ -51,12 +51,13 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
       }
       // Denoise the reduced-resolution rays without smearing a bright
       // window onto an unrelated surface at a different depth.
-      vec4 resolveLight(float eye,float width,vec2 texel) {
+      vec4 resolveLight(float eye,float width) {
+        vec2 texel=1./vec2(textureSize(lighting,0));
         vec4 sum=textureLod(lighting,at,0.)*1.6;
         float weight=1.6;
         vec2 stepDir=vec2(1.,0.);
-        for(int i=0;i<9;i++){
-          vec2 offset=stepDir*(1.9+.43*float(i));
+        for(int i=0;i<6;i++){
+          vec2 offset=stepDir*(.84+.21*float(i));
           vec2 uv=at+texel*offset;
           float delta=abs(depth(textureLod(distances,uv,0.).x)-eye);
           float w=1.-smoothstep(.0,width*18.+.45,delta);
@@ -91,7 +92,7 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
         }
         c *= 1.-min(.51,shade*.077);
         if(tracing) {
-          vec4 bounce=resolveLight(eye,width,texel);
+          vec4 bounce=resolveLight(eye,width);
           vec3 indirect=bounce.rgb*(.028+.52*sqrt(c));
           c=c*mix(.28,1.,bounce.a)+indirect;
         } else if(shadowCount>0 && eye<92.) {
@@ -142,13 +143,52 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
   });
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(2,2),shader);
   screen.frustumCulled=false;
+  const preparedEffects=new WeakSet<THREE.Scene>();
+  let atlasReady=false;
+  function compile(world:THREE.Scene,effects:THREE.Scene,camera:THREE.Camera) {
+    // Effects write to the sRGB canvas, scenery to the linear render target.
+    // Queue all variants, including those currently behind the camera.
+    renderer.compile(effects,camera);
+    renderer.compile(screen,camera);
+    const previous=renderer.getRenderTarget();
+    try {
+      renderer.setRenderTarget(view);
+      renderer.compile(world,camera);
+      rays.prepare(renderer,camera);
+    } finally { renderer.setRenderTarget(previous); }
+  }
   return {
     texture:view.texture,
     depth:view.depthTexture!,
     localLights:rays.localLights,
+    prepare(world:THREE.Scene,effects:THREE.Scene,camera:THREE.Camera) {
+      if(preparedEffects.has(effects)) return;
+      compile(world,effects,camera);
+      const gl=renderer.getContext(),parallel=gl.getExtension("KHR_parallel_shader_compile");
+      const programs=renderer.info.programs?.slice() ?? [];
+      // Poll from the existing animation loop so leaving the map cancels
+      // preparation. Reading a program's layout before it is linked blocks
+      // the main thread, including on the first turn towards a new district.
+      return ()=>{
+        const start=performance.now();
+        while(programs.length) {
+          const item=programs[programs.length-1];
+          if(item.program) {
+            if(parallel && !gl.getProgramParameter(item.program,parallel.COMPLETION_STATUS_KHR)) return false;
+            item.getUniforms();
+          }
+          programs.pop();
+          if(programs.length && performance.now()-start>6) return false;
+        }
+        return true;
+      };
+    },
     setTracing(on:boolean){ shader.uniforms.tracing.value=on; },
-    setSize() {
+    setSize(fullQuality:boolean) {
       const size=renderer.getDrawingBufferSize(new THREE.Vector2());
+      const samples=small || !fullQuality ? 0 : 4;
+      if(view.samples!==samples && view.width===size.width && view.height===size.height) view.dispose();
+      view.samples=samples;
       view.setSize(size.width,size.height);
     },
     draw(world:THREE.Scene,effects:THREE.Scene,camera:THREE.OrthographicCamera | THREE.PerspectiveCamera,
@@ -159,6 +199,13 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
       shader.uniforms.undersea.value=undersea;
       if (undersea || underground) refraction.value ??= refractionField();
       if(changed) {
+        if(camera instanceof THREE.OrthographicCamera ? !atlasReady : !preparedEffects.has(effects)) {
+          // A resident or the cutout foliage can finish decoding during
+          // preparation. Batch those last variants before drawing as well.
+          compile(world,effects,camera);
+          if(camera instanceof THREE.OrthographicCamera) atlasReady=true;
+          else preparedEffects.add(effects);
+        }
         renderer.setRenderTarget(view);
         renderer.render(world,camera);
         shader.uniforms.inverseLens.value.set(1/camera.projectionMatrix.elements[0],1/camera.projectionMatrix.elements[5]);

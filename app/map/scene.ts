@@ -11,6 +11,8 @@ import { backdrop } from "./backdrop";
 import { harbourTraffic } from "./traffic";
 import { createExploration, type Exploration } from "./explore/experience";
 import { lightPosition } from "./explore/sky";
+import { shadowSpan, snapShadow } from "./explore/sunlight";
+import { pixelRatio, renderBudget } from "./explore/renderBudget";
 
 export interface MapScene {
   /** Screen position (css px) of a map point, `up` scene units above the ground; visible = in front of the camera. */
@@ -31,7 +33,7 @@ export interface MapScene {
   /** Places on the road: champions met and mode places. Tapping one picks "spot:<id>". */
   setSpots(list: Spot3D[]): void;
   setMotion(enabled:boolean): void;
-  summon(region: string): Exploration;
+  summon(region: string, ready:()=>void): Exploration;
   leaveExploration(): void;
   /** True when the projected HTML markers need a layout update. */
   render(time: number): boolean;
@@ -115,8 +117,20 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   let landscape = false;
   let exploring = false;
   let tracing = false;
-  let lastWorld = scene;
+  const normalBudget=renderBudget(), rayBudget=renderBudget();
+  const budget=()=>tracing ? rayBudget : normalBudget;
+  function resizeBuffer() {
+    const scale=exploring ? budget().scale : 1;
+    const ratio=pixelRatio(width,height,dpr,scale);
+    if(renderer.getPixelRatio()!==ratio || canvas.width!==Math.floor(width*ratio) ||
+      canvas.height!==Math.floor(height*ratio)) renderer.setDrawingBufferSize(width,height,ratio);
+    cached.setSize(scale===1);
+    dirty=true;
+  }
+  // The reef and the coast share one world, but their casters differ.
+  let lastEffects = water.effects;
   let tour: ReturnType<typeof createExploration> | undefined;
+  let preparing:{poll:()=>boolean; ready:()=>void}|undefined;
   const summit = toScene(terrain,1315,22,82).y;
   let overview = true;
   let frame = frameAtlas(width,height,summit);
@@ -169,13 +183,12 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     });
   };
 
-  // The atlas has to cover all six regions. At street level reuse that
-  // same shadow map for nearby buildings and trees, moving the light rig
-  // in discrete steps so a slow camera pan never makes the shadows crawl.
+  // Orbiting the hero should never move the sun's shadow map.
+  const span=shadowSpan(small);
   const centreShadow = (at?:THREE.Vector3) => {
     const target=sun.target.position;
-    if(at && target.distanceToSquared(at)<32**2) return;
-    if(at) target.copy(at);
+    if(at && target.distanceToSquared(at)<(span*.23)**2) return;
+    if(at) snapShadow(target,at,lightPosition(night),2*span/sun.shadow.mapSize.x);
     else target.set(0,0,0);
     sun.position.copy(lightPosition(night)).add(target);
     key.position.copy(sun.position);
@@ -185,7 +198,6 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     night = n;
     dirty = true;
     centreShadow();
-    const span=small?85:121;
     sc.right=exploring?span:1100;
     sc.top=exploring?span:900;
     sc.bottom=-sc.top;
@@ -250,9 +262,8 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
       camera.top = height*pixel/2;
       camera.bottom = -camera.top;
       camera.updateProjectionMatrix();
-      renderer.setPixelRatio(Math.min(dpr,Math.sqrt(3000000/(width*height))));
-      renderer.setSize(width,height,false);
-      cached.setSize();
+      budget().reset();
+      resizeBuffer();
       dirty = true;
     },
     pick(x, y) {
@@ -288,6 +299,8 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     setNight: applyNight,
     setTracing(on) {
       tracing = on;
+      budget().reset();
+      resizeBuffer();
       water.setTracing(on);
       cached.setTracing(on);
       dirty = true;
@@ -317,7 +330,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
       previous = 0;
       dirty = true;
     },
-    summon(region) {
+    summon(region,ready) {
       if (spots) spots.group.visible = false;
       tour ??= createExploration(terrain,scene,water.effects,small,marks.galleon,geometryChanged=>{
         if(!exploring) return;
@@ -326,6 +339,8 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
         if(geometryChanged) renderer.shadowMap.needsUpdate=true;
       },traffic.vessels);
       exploring = true;
+      budget().reset();
+      resizeBuffer();
       controls.enabled = false;
       flight = undefined;
       tour.resize(width,height);
@@ -333,22 +348,34 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
       water.setSky(tour.skyPhoto);
       const player=tour.show(region);
       applyNight(night);
+      const poll=cached.prepare(tour.world,tour.effects,tour.camera);
+      if(poll) preparing={poll,ready};
+      else ready();
       return player;
     },
     leaveExploration() {
+      preparing=undefined;
       tour?.hide();
       exploring = false;
+      resizeBuffer();
       controls.enabled = true;
       if (spots) spots.group.visible = !landscape;
       applyNight(night);
     },
     render(time) {
+      if(preparing) {
+        const uploaded=tour?.prime(renderer);
+        if(!preparing.poll() || !uploaded) return false;
+        preparing.ready();
+        preparing=undefined;
+      }
       const active = exploring ? tour : undefined;
       const skipAmbient = !moving || time-previous < interval-1;
       let poseChanged=false;
       if (active) {
         if (!dirty && (active.player.suspended || (skipAmbient && active.idle(time,moving)))) return false;
         const step = active.update(time,moving,night,tracing);
+        if(budget().frame(time,step.changed && !active.player.suspended && !active.player.speaker)) resizeBuffer();
         dirty ||= step.changed;
         poseChanged=step.moving;
         if (!dirty && !step.moving && skipAmbient) return false;
@@ -374,19 +401,24 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
       const changed = dirty;
       dirty = false;
       if(changed) water.fadeLights(active?.camera.position,active?.player.speaker && !active.player.inside?scene:undefined);
+      const world=active?.world ?? scene;
+      const effects=active?.effects ?? water.effects;
+      const outside=world===scene && !active?.submerged;
       if (moving) {
         if (previous) elapsed += Math.min(time-previous,130)/1000;
         previous = time;
-        water.animate(elapsed);
+        if(outside) water.animate(elapsed);
       }
-      if(moving || changed) traffic.animate(elapsed,active?.flock);
-      const world=active?.world ?? scene;
-      if(active && changed && world===scene) centreShadow(active.camera.position);
-      if(world!==lastWorld) {
+      if(outside && (moving || changed)) traffic.animate(elapsed,active?.flock);
+      if(effects!==lastEffects) {
         renderer.shadowMap.needsUpdate=true;
-        lastWorld=world;
+        lastEffects=effects;
       }
-      cached.draw(world,active?.effects ?? water.effects,active?.camera ?? camera,{
+      if(active && changed && world===scene) {
+        centreShadow(active.shadowFocus);
+        active.prepareScenery(renderer.shadowMap.needsUpdate);
+      }
+      cached.draw(world,effects,active?.camera ?? camera,{
         changed,night,sun:active?.sun ?? lightPosition(night),undersea:active?.submerged,seconds:elapsed,
         hero:active?.lighting,poseChanged,conversation:!!active?.player.speaker,
         underground:active?.player.inside?.lift,

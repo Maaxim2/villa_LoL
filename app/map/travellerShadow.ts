@@ -16,6 +16,7 @@ function localLightUniforms(small:boolean) {
     shadowAtlas:{value:empty},
     shadowViews:{value:[new THREE.Matrix4(),new THREE.Matrix4(),new THREE.Matrix4()]},
     shadowCount:{value:0},
+    shadowWeight:{value:new THREE.Vector3(1,0,0)},
   };
 }
 export type LocalLightUniforms=ReturnType<typeof localLightUniforms>;
@@ -76,6 +77,9 @@ export function travellerShadow(small:boolean) {
         const {position}=lamps[i];
         const distance=position.distanceTo(center);
         if (distance>=lampRange) break;
+        const weight=hero.weight(i,2)*(1-THREE.MathUtils.smoothstep(distance,lampRange-5,lampRange));
+        if(weight<.001) break;
+        uniforms.shadowWeight.value.setComponent(i+1,weight);
         local.position.copy(position);
         local.fov=2*THREE.MathUtils.radToDeg(Math.atan2(7,Math.max(1.5,distance-2)));
         local.updateProjectionMatrix();
@@ -94,6 +98,7 @@ export const travellerOcclusion = `
   uniform highp sampler2DShadow shadowAtlas;
   uniform mat4 shadowViews[3];
   uniform int shadowCount;
+  uniform vec3 shadowWeight;
   float travellerShade(vec3 p,int i) {
     if(i>=shadowCount) return 0.;
     vec4 clip=shadowViews[i]*vec4(p,1.);
@@ -103,6 +108,6 @@ export const travellerOcclusion = `
     uvz.x=(uvz.x+float(i))/3.;
     float shade=1.-texture(shadowAtlas,uvz);
     if(i==0) shade*=1.-smoothstep(.48,.97,uvz.z);
-    return shade*(1.-smoothstep(.45,.495,edge));
+    return shadowWeight[i]*shade*(1.-smoothstep(.45,.495,edge));
   }
 `;
