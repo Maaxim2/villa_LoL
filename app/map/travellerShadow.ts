@@ -20,9 +20,8 @@ function localLightUniforms(small:boolean) {
 }
 export type LocalLightUniforms=ReturnType<typeof localLightUniforms>;
 
-/** Render just the traveller, not the archipelago, from the sun/moon and
- * up to two nearby lanterns. Each light owns a tile in the depth texture.
- * The ray pass projects visible surfaces into the corresponding tile. */
+/** The first tile projects the player and nearby characters onto the
+ * cached scenery. The optional ray pass adds two close lantern views. */
 export function travellerShadow(small:boolean) {
   const size=small ? 160 : 320;
   const depth=new THREE.DepthTexture(size*3,size);
@@ -31,20 +30,20 @@ export function travellerShadow(small:boolean) {
   const atlas=new THREE.WebGLRenderTarget(size*3,size,{depthTexture:depth});
   atlas.scissorTest=true;
   const material=new THREE.MeshDepthMaterial({side:THREE.DoubleSide,colorWrite:false});
-  const distant=new THREE.OrthographicCamera(-13,13,13,-13,.1,76);
+  const distant=new THREE.OrthographicCamera(-19,19,19,-19,.1,76);
   const local=new THREE.PerspectiveCamera(90,1,.18,lampRange);
   const uniforms=localLightUniforms(small);
   const empty=uniforms.shadowAtlas.value;
-  function draw(renderer:THREE.WebGLRenderer,camera:THREE.Camera,sun:THREE.Vector3,hero?:TravellerLighting) {
+  function draw(renderer:THREE.WebGLRenderer,camera:THREE.Camera,sun:THREE.Vector3,hero?:TravellerLighting,localShadows=true) {
     uniforms.shadowCount.value=uniforms.lampCount.value=0;
     if(!hero) return;
-    const {body,center,lamps}=hero;
+    const {body,center,lamps,casters}=hero;
     uniforms.lampCount.value=lamps.length;
     lamps.forEach((lamp,i)=>{
       uniforms.lampPositions.value[i].copy(lamp.position).applyMatrix4(camera.matrixWorldInverse);
       uniforms.lampColors.value[i].copy(lamp.color);
     });
-    const previous=body.overrideMaterial;
+    const previous=body.overrideMaterial,clear=renderer.autoClear;
     body.overrideMaterial=material;
     function tile(light:THREE.Camera) {
       const i=uniforms.shadowCount.value++;
@@ -53,13 +52,27 @@ export function travellerShadow(small:boolean) {
       atlas.scissor.copy(atlas.viewport);
       renderer.setRenderTarget(atlas);
       renderer.render(body,light);
+      if(i===0) {
+        renderer.autoClear=false;
+        for(const actor of casters) {
+          const before=actor.overrideMaterial;
+          actor.overrideMaterial=material;
+          try {
+            actor.updateWorldMatrix(true,false);
+            renderer.render(actor,light);
+          } finally {
+            actor.overrideMaterial=before;
+          }
+        }
+        renderer.autoClear=clear;
+      }
       uniforms.shadowViews.value[i].multiplyMatrices(light.projectionMatrix,light.matrixWorldInverse)
         .multiply(camera.matrixWorld);
     }
     try {
-      distant.position.copy(sun).setLength(20).add(center);
+      distant.position.copy(sun).setLength(31).add(center);
       tile(distant);
-      for (let i=0;i<Math.min(2,lamps.length);i++) {
+      for (let i=0;localShadows && i<Math.min(2,lamps.length);i++) {
         const {position}=lamps[i];
         const distance=position.distanceTo(center);
         if (distance>=lampRange) break;
@@ -71,6 +84,7 @@ export function travellerShadow(small:boolean) {
       uniforms.shadowAtlas.value=depth;
     } finally {
       body.overrideMaterial=previous;
+      renderer.autoClear=clear;
     }
   }
   return {uniforms,draw,dispose(){empty.dispose();atlas.dispose();material.dispose();}};

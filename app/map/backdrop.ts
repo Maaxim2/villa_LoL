@@ -3,6 +3,7 @@ import { fullScreen, rayLighting, screenRays } from "./rayTracing";
 import { refractionField, underwater } from "./explore/underwater";
 import { paving } from "./explore/paving";
 import type { TravellerLighting } from "./lanterns";
+import { travellerOcclusion } from "./travellerShadow";
 
 type Frame = {
   changed:boolean; night:boolean; sun:THREE.Vector3; undersea?:boolean;
@@ -22,7 +23,7 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
   const refraction:{value:THREE.DataTexture|null}={value:null};
   const shader = new THREE.ShaderMaterial({
     uniforms:{
-      terrain:{value:view.texture}, distances:{value:view.depthTexture},
+      terrain:{value:view.texture}, distances:{value:view.depthTexture}, ...rays.localLights,
       units:{value:1}, range:{value:1}, perspectiveNear:{value:0}, night:{value:0},
       tracing:{value:false}, lighting:{value:rays.texture},
       underground:{value:false},undersea:{value:false},conversation:{value:false},
@@ -41,6 +42,7 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
       uniform bool undersea, tracing, conversation, underground;
       uniform sampler2D lighting;
       ${screenRays}
+      ${travellerOcclusion}
       ${underwater}
       ${paving}
       float depth(float z) {
@@ -69,7 +71,7 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
       void main(){
         float z = texture2D(distances,at).x;
         gl_FragDepth=z;
-        if(z>=1. && !undersea) {gl_FragColor=vec4(0.);return;}
+        if(z>=1. && !undersea && !conversation) {gl_FragColor=vec4(0.);return;}
         vec3 c = textureLod(terrain,at,0.).rgb;
         // Darken tight creases where the surroundings are closer to the eye.
         // Opposed samples cancel the slope of an unobstructed planar surface.
@@ -92,6 +94,10 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
           vec4 bounce=resolveLight(eye,width,texel);
           vec3 indirect=bounce.rgb*(.028+.52*sqrt(c));
           c=c*mix(.28,1.,bounce.a)+indirect;
+        } else if(shadowCount>0 && eye<92.) {
+          vec3 point=vec3((at*2.-1.)*inverseLens,-1.)*eye;
+          float occlusion=travellerShade(point,0);
+          c*=1.-occlusion*mix(vec3(.48,.44,.38),vec3(.39,.36,.33),night);
         }
         // Keep the illustration's blue shadows and warm pools of window light.
         bool exploring=perspectiveNear>0. && !undersea;
@@ -163,8 +169,9 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
       }
       // When the camera settles before a landing or wing fold, refresh
       // the silhouette without redrawing the entire archipelago.
-      if(shader.uniforms.tracing.value && (changed || (poseChanged && !undersea))) {
-        rays.draw(renderer,camera,sun,undersea ? undefined : hero);
+      if(changed || (poseChanged && !undersea)) {
+        if(shader.uniforms.tracing.value) rays.draw(renderer,camera,sun,undersea ? undefined : hero);
+        else rays.cast(renderer,camera,sun,undersea ? undefined : hero,false);
       }
       renderer.setRenderTarget(null);
       renderer.render(screen,camera);

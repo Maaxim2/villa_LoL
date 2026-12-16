@@ -30,7 +30,7 @@ export function lanternsIn(world:THREE.Object3D) {
 // just behind the camera. The budget stays fixed as the cities grow.
 export const lampBudget=(small:boolean)=>small ? 6 : 10;
 export const lampRange=28;
-export function travellerLighting(body:THREE.Scene, group:THREE.Group, small:boolean) {
+export function travellerLighting(body:THREE.Scene, group:THREE.Group, small:boolean, casters:THREE.Scene[]=[]) {
   const lights=[new THREE.PointLight(),new THREE.PointLight()];
   group.add(...lights);
   const center=new THREE.Vector3(), lastPosition=new THREE.Vector3();
@@ -70,6 +70,6 @@ export function travellerLighting(body:THREE.Scene, group:THREE.Group, small:boo
       }
     });
   }
-  return {body,center,lamps,update};
+  return {body,center,lamps,update,casters};
 }
 export type TravellerLighting=ReturnType<typeof travellerLighting>;

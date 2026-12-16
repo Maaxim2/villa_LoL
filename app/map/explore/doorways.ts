@@ -131,7 +131,9 @@ export function portal() {
   light.add(hoop(3.35,.075),0x71fff9,0,7.8,.98);
   for (const s of [-1,1]) light.beam(0x7afff4,3.35*s,3.92,.93,.1,7.81,.16);
   panel.beam(0xbd8c58,0,.06,.65,9,.29,2.68);
-  return [panel.finish(),light.finish(new THREE.MeshBasicMaterial({vertexColors:true}))];
+  const door=panel.finish();
+  door.material.name="carving";
+  return [door,light.finish(new THREE.MeshBasicMaterial({vertexColors:true}))];
 }
 
 export function doorModels(doors:Door[]) {

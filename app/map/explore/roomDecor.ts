@@ -28,12 +28,18 @@ export function roseWindow(glass:number) {
   rim.add(ball(1.52),gold,0,0,.51);
   panes.add(ball(1.18),0xfff9d1,0,0,1.14);
   const window=rim.finish();
+  window.userData.finish="chased";
   window.add(panes.finish(new THREE.MeshBasicMaterial({vertexColors:true})));
   return window;
 }
 
 export function blossomTree() {
   const m=model(), rand=mulberry32(55);
+  const flowers=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,0),
+    new THREE.MeshStandardMaterial({roughness:.92}),14*6);
+  flowers.userData.scenery="leaves";
+  flowers.receiveShadow=true;
+  const spray=new THREE.Object3D();
   const trunk=new THREE.CatmullRomCurve3([
     new THREE.Vector3(-1,0,0),new THREE.Vector3(1,6,1),new THREE.Vector3(-1,13,-1),new THREE.Vector3(3,19,0),
   ]);
@@ -44,14 +50,23 @@ export function blossomTree() {
     const base=trunk.getPoint(.23+.52*rand());
     const bough=new THREE.CatmullRomCurve3([base,base.clone().lerp(tip,.68).add(new THREE.Vector3(0,-1.62,0)),tip]);
     m.add(new THREE.TubeGeometry(bough,12,.56,6),0x662337,0,0,0);
-    for(let k=0;k<8;k++) {
+    for(let k=0;k<6;k++) {
       const col=[0xf87192,0xffccd0,0xfa4771,0xfaaaae][k%4];
-      const size=1.6+rand()*2.2;
-      m.add(new THREE.IcosahedronGeometry(size,1).scale(1,.62,.92),col,
-        tip.x+(rand()-.5)*5,tip.y+rand()*4,tip.z+(rand()-.5)*5);
+      const size=2.3+rand()*1.7;
+      spray.scale.set(size,.79*size,size);
+      spray.position.set(tip.x+(rand()-.5)*6,tip.y+rand()*3,tip.z+(rand()-.5)*6);
+      spray.rotation.set(rand()-.5,a,rand()-.5);
+      spray.updateMatrix();
+      flowers.setMatrixAt(i*6+k,spray.matrix);
+      flowers.setColorAt(i*6+k,new THREE.Color(col));
+      const stem=new THREE.LineCurve3(tip,spray.position);
+      m.add(new THREE.TubeGeometry(stem,1,.16,5),0x652535,0,0,0);
     }
   }
-  return m.finish();
+  const tree=m.finish();
+  tree.userData.finish="cherry";
+  tree.add(flowers);
+  return tree;
 }
 
 export function orrery() {
@@ -70,6 +85,7 @@ export function orrery() {
   core.add(gem(3.2,6.6,3.2),0x5efbff,0,0,0);
   core.add(gem(2.92,5.49,2.92).rotateY(.78),0x1bafff,0,0,0);
   const device=m.finish();
+  device.userData.finish="chased";
   device.add(core.finish(new THREE.MeshBasicMaterial({vertexColors:true})));
   return device;
 }
@@ -83,7 +99,9 @@ export function helm() {
     wheel.add(ball(.53),gold,x*8.9,y*8.9,.45);
   }
   wheel.add(gem(1.1,1.6,1),0x74e1d3,0,0,1);
-  return wheel.finish();
+  const steering=wheel.finish();
+  steering.userData.finish="carving";
+  return steering;
 }
 
 export function gear(radius:number,teeth:number) {
@@ -95,7 +113,9 @@ export function gear(radius:number,teeth:number) {
     if(i%3===0) wheel.beam(brass,x*radius*.5,y*radius*.5,0,.84,radius,.81,-a);
   }
   wheel.add(gem(1.34,1.34,1.11),0x6ee5ef,0,0,0);
-  return wheel.finish();
+  const cog=wheel.finish();
+  cog.userData.finish="chased";
+  return cog;
 }
 
 export function starMap(w:number,h:number) {
@@ -136,7 +156,9 @@ export function chains(w:number,h:number,d:number) {
       chain.add(link,0x88564a,x,y,z);
     }
   }
-  return chain.finish();
+  const links=chain.finish();
+  links.userData.finish="tackle";
+  return links;
 }
 
 export function hangingLantern({drum,put,lantern}:Atelier,x:number,y:number,z:number,roof:number,tone:Finish) {

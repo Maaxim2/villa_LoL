@@ -167,6 +167,8 @@ export function interior(door:Door) {
     update(clock:number,night:boolean,env:THREE.Texture|null) {
       world.environment=env;
       world.environmentIntensity=.17;
+      effects.environment=env;
+      effects.environmentIntensity=.19;
       ambient.intensity=night ? .49 : .72;
       sun.intensity=night ? .43 : 1;
       sun.color.set(night?0xa9d9ff:0xffecd4);

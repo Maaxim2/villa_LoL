@@ -5,6 +5,8 @@ import { WORLD } from "../trail";
 import type { Pose } from "./movement";
 import { reef } from "./seabed";
 import { terrainHeight } from "./surfaces";
+import type { Textures } from "./textures";
+import { reefFish } from "./wildlife";
 
 const tau=Math.PI*2;
 type Clock = { value:number };
@@ -24,29 +26,14 @@ function fins(g:THREE.BufferGeometry, color:number, time:Clock, motion:string) {
   return new THREE.Mesh(g,m);
 }
 
-function fish(time:Clock) {
-  const m=model();
-  const body=new THREE.SphereGeometry(1,16,10).scale(1,.52,.24);
-  const pos=body.attributes.position, tints=[];
-  for(let i=0;i<pos.count;i++){
-    const x=pos.getX(i), y=pos.getY(i);
-    const stripe=Math.cos(x*10+y*1.7);
-    const k=stripe>.49?1.55:stripe>.23?.27:1;
-    tints.push(k,k,k*(1-.63*y));
-  }
-  body.setAttribute("color",new THREE.Float32BufferAttribute(tints,3));
-  m.add(body,0xffffff,0,0,0);
-  for(const s of [-1,1]) {
-    const fin=(a:number,b:number,c:number)=>new THREE.OctahedronGeometry(1).scale(a,b,c);
-    m.add(fin(.49,.19,.039).rotateZ(-s*.46),0xffbd51,-1.13,s*.17,0);
-    m.add(fin(.51,.19,.034).rotateZ(-s*.15),0xffad48,-.29,s*.458,0);
-    m.add(fin(.29,.094,.069).rotateY(s*.47),0xffc845,-.11,-.11,.29*s);
-    m.add(new THREE.IcosahedronGeometry(.088,1),0x071325,.67,.085,s*.17);
-    m.add(new THREE.IcosahedronGeometry(.026),0xffffff,.695,.112,s*.24);
-  }
-  return fins(m.finish().geometry,0xffd079,time,`
+function fish(time:Clock,textures:Textures) {
+  const swimmer=fins(reefFish(),0x359aba,time,`
     transformed.z += sin(seed+seconds*7.+position.x*2.7)*(.039+.29*smoothstep(-.2,1.65,-position.x));
   `);
+  swimmer.material.map=textures.get("wildlife");
+  swimmer.material.emissiveIntensity=.027;
+  swimmer.material.roughness=.36;
+  return swimmer;
 }
 
 function manta(time:Clock) {
@@ -147,7 +134,7 @@ function bubbles(time:Clock) {
   }};
 }
 
-export function marineLife(t:Terrain) {
+export function marineLife(t:Terrain,textures:Textures) {
   const effects=new THREE.Scene();
   const sun=new THREE.DirectionalLight(0xffefd3,2.48);
   sun.position.set(-34,55,18);
@@ -157,7 +144,7 @@ export function marineLife(t:Terrain) {
   effects.fog=fog;
   const time={value:0}, air=bubbles(time);
   effects.add(air.points);
-  const batches=[fish(time),manta(time),jelly(time)].map(({geometry,material},i)=>{
+  const batches=[fish(time,textures),manta(time),jelly(time)].map(({geometry,material},i)=>{
     const mesh=new THREE.InstancedMesh(geometry,material,i ? 28 : 360);
     mesh.frustumCulled=false;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -179,8 +166,10 @@ export function marineLife(t:Terrain) {
   shoal(reef.x-18,reef.z-11,2,-28);
   shoal(294,868,0,-21);
   for(let i=0;i<1460;i++) shoal(rng()*SPAN.w-PAD,rng()*SPAN.h-PAD,i%14===0?1:i%6===0?2:0);
-  const o=new THREE.Object3D(), color=new THREE.Color();
-  function update(p:Pose,seconds:number,night:boolean) {
+  const o=new THREE.Object3D(),color=new THREE.Color(),white=new THREE.Color(0xffffff);
+  const view=new THREE.Frustum(),projection=new THREE.Matrix4(),bounds=new THREE.Sphere();
+  function update(p:Pose,seconds:number,night:boolean,camera:THREE.Camera) {
+    view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     time.value=seconds;
     fog.color.set(night?0x071c40:0x075678);
     sun.intensity=night?1.13:2.48;
@@ -195,15 +184,20 @@ export function marineLife(t:Terrain) {
         const x=a.x+Math.sin(angle)*radius, z=a.z+Math.cos(angle)*radius;
         const y=a.y+Math.cos(5.3*j+a.phase)*4+Math.sin(angle*5.2+j)*(a.k ? 2 : .68);
         const size=a.size*(.91+.19*Math.sin(3.43*j));
+        bounds.center.set(x-WORLD.w/2,y,z-WORLD.h/2);
+        bounds.radius=(a.k?3.5:1.75)*size;
+        if(!view.intersectsSphere(bounds)) continue;
         const gap=Math.min(y-terrainHeight(t,x,z,true),-y,Math.hypot(x-p.x,z-p.z,y-p.y-4));
         const fade=THREE.MathUtils.smoothstep(gap,.7*size,2.74*size);
         if (!fade) continue;
-        o.position.set(x-WORLD.w/2,y,z-WORLD.h/2);
+        o.position.copy(bounds.center);
         o.rotation.set(0,angle,jellies?0:Math.cos(angle*5.2+j)*.11,"YXZ");
         o.scale.setScalar(size*fade);
         o.updateMatrix();
         mesh.setMatrixAt(mesh.count,o.matrix);
-        mesh.setColorAt(mesh.count++,color.setHex(a.tint).multiplyScalar(1.25));
+        color.setHex(a.tint);
+        if(!a.k) color.lerp(white,.24);
+        mesh.setColorAt(mesh.count++,color.multiplyScalar(a.k?1.25:1.55));
       }
     }
     for (const mesh of batches) {

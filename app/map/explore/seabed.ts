@@ -62,6 +62,7 @@ function bottom(t:Terrain, map:THREE.Texture) {
   g.setIndex(faces);
   g.computeVertexNormals();
   const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({map,bumpMap:map,bumpScale:.38,vertexColors:true,roughness:.89}));
+  mesh.userData.finish="seafloor";
   // Rows are contiguous even though dry cells have no triangles. Beyond
   // 210 units the water is opaque, so do not submit the whole sea floor.
   return {mesh,update(camera:THREE.Camera){
@@ -216,6 +217,7 @@ function coralGarden(t:Terrain,small:boolean) {
     const {geometry,material}=species[k];
     const mesh=new THREE.InstancedMesh(geometry,material,rows[k].length);
     mesh.name=k?"leaves":"stone";
+    if(!k) mesh.userData.finish="boulder";
     const color=new THREE.Color();
     const roots:THREE.Vector4[]=[];
     for(const [i,row] of rows[k].entries()) {

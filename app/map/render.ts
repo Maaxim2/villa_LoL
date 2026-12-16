@@ -49,6 +49,7 @@ function islands(t: Terrain, rock: THREE.Texture, shade: Float32Array) {
   geometry.rotateX(-Math.PI/2);
   const pos = geometry.attributes.position;
   const colors = new THREE.BufferAttribute(new Float32Array(pos.count*3), 3);
+  const groundCover = new THREE.BufferAttribute(new Uint8Array(pos.count*3),3,true);
   const color = new THREE.Color();
   const sand = new THREE.Color(0xe4c89e), kelp = new THREE.Color(0x295449);
   const faces: number[] = [];
@@ -67,15 +68,18 @@ function islands(t: Terrain, rock: THREE.Texture, shade: Float32Array) {
     color.set(cliffs[z]);
     if (z !== 5) {
       const turf = 1 - THREE.MathUtils.smoothstep(slope - v*.34,.28,1);
+      if (z!==3) groundCover.setX(i,turf);
       color.lerp(new THREE.Color(greens[z]),turf);
       if (z !== 3 && h < 12) {
         // A broken tide line. Sand collects on shelving beaches, kelp on rock.
         const low=1-THREE.MathUtils.smoothstep(h-v*4,1,10);
         const rock=THREE.MathUtils.smoothstep(slope+grain*.78,.55,2.1);
+        groundCover.setXY(i,turf*(1-low),low*(1-rock));
         color.lerp(sand,low*(1-rock)*.84).lerp(kelp,low*rock*.53);
       }
     } else {
       const snow = THREE.MathUtils.smoothstep(h,7,44) * (1-THREE.MathUtils.smoothstep(slope - v*.38,1.52,3.54));
+      groundCover.setZ(i,snow);
       color.lerp(new THREE.Color(0xf4f3ff),snow).multiplyScalar(1.38);
     }
     if (z === 3 && h > 12) {
@@ -96,6 +100,7 @@ function islands(t: Terrain, rock: THREE.Texture, shade: Float32Array) {
   }
   geometry.setIndex(faces);
   geometry.setAttribute("color",colors);
+  geometry.setAttribute("groundCover",groundCover);
   geometry.computeVertexNormals();
   const ground=new THREE.MeshStandardMaterial({vertexColors:true,roughness:.91,map:rock,bumpMap:rock,bumpScale:.42});
   // Blend three projections on the cliffs so that a near-vertical slope
@@ -117,6 +122,7 @@ function islands(t: Terrain, rock: THREE.Texture, shade: Float32Array) {
     `);
   };
   const mesh = new THREE.Mesh(geometry,ground);
+  mesh.userData.terrain=true;
   mesh.receiveShadow = mesh.castShadow = true;
   return mesh;
 }
@@ -235,6 +241,7 @@ function scenery(scene: THREE.Scene, t: Terrain) {
     });
     const mesh = new THREE.InstancedMesh(shapes[shape],material,batch.length);
     mesh.name = shape;
+    mesh.userData.scenery=shape;
     // Keep the pivot of each tree across the separate trunk and crown batches.
     // The follow camera can then clear the sightline without detaching leaves.
     if (batch[0][2]) mesh.userData.roots = batch.map(([, ,root])=>root);
@@ -290,6 +297,7 @@ function viaduct(scene: THREE.Scene, t: Terrain, rock: THREE.Texture, x: number,
   const g = new THREE.Group();
   const bridge = new THREE.Mesh(new THREE.ExtrudeGeometry(shape, {depth:15,bevelEnabled:false,curveSegments:8}),new THREE.MeshStandardMaterial({color:0x95836f}));
   bridge.name = "viaduct";
+  bridge.userData.finish="stone";
   bridge.userData.spans = spans;
   bridge.position.z = -7.5;
   bridge.castShadow = bridge.receiveShadow = true;
@@ -298,10 +306,13 @@ function viaduct(scene: THREE.Scene, t: Terrain, rock: THREE.Texture, x: number,
   const pier = new THREE.MeshStandardMaterial({color:0xc2b39f,map:rock});
   const lamp = new THREE.MeshStandardMaterial({color:0xffe6a4, emissive:0xffa43a});
   const parapets = new THREE.InstancedMesh(new THREE.BoxGeometry(4,deck+6,3),pier,(spans+1)*2);
+  parapets.userData.finish="limestone";
   const lanterns = new THREE.InstancedMesh(new THREE.CylinderGeometry(1.25,1.32,3,6),lamp,(spans+1)*2);
+  lanterns.userData.finish="bridgeLamp";
   const fitting = lanternCase();
   const fittings = new THREE.InstancedMesh(fitting.geometry,fitting.material,lanterns.count);
   fittings.name = "ornament";
+  fittings.userData.finish="chased";
   const trim = model();
   // Cut blocks fan around each opening, with a deeper central keystone.
   const count=13;
@@ -313,6 +324,7 @@ function viaduct(scene: THREE.Scene, t: Terrain, rock: THREE.Texture, x: number,
     roughness:.89, map:rock, bumpMap:rock, bumpScale:.12,
   }),spans*count*2+paving*3);
   const block=new THREE.Object3D(), tint=new THREE.Color(), rand=mulberry32(x);
+  stone.userData.finish="flagstones";
   let index=0;
   function setBlock(colour:number) {
     block.updateMatrix();
@@ -337,6 +349,7 @@ function viaduct(scene: THREE.Scene, t: Terrain, rock: THREE.Texture, x: number,
     const wallUV = wallGeo.attributes.uv;
     for (let i=0;i<wallUV.count;i++) wallUV.setXY(i,wallUV.getX(i)*length/18,wallUV.getY(i)*.3);
     const wall = new THREE.Mesh(wallGeo,rail);
+    wall.userData.finish="limestone";
     wall.position.set(length/2,deck+1,z);
     g.add(wall);
     trim.beam(0xe4c18c,length/2,deck-4,z*1.07,length,1.3,2.4);
@@ -361,6 +374,7 @@ function viaduct(scene: THREE.Scene, t: Terrain, rock: THREE.Texture, x: number,
   stone.receiveShadow=true;
   const mouldings = trim.finish();
   mouldings.name = "ornament";
+  mouldings.userData.finish="chased";
   g.add(parapets,lanterns,fittings,stone,mouldings);
   g.position.set(start.x,0,start.z);
   g.rotation.y = -Math.atan2(y2-y,x2-x);
@@ -490,13 +504,17 @@ export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Tex
   }
   return {
     effects, bridgeLights,
-    fadeLights(eye?:THREE.Vector3) {
+    fadeLights(eye?:THREE.Vector3,background?:THREE.Scene) {
+      // Occlusion of a distant halo must be blurred with the branches
+      // in front of it. Otherwise their silhouettes cut into the bokeh.
+      const layer=background??effects;
+      if(lights.parent!==layer) layer.add(lights);
       for (const lamp of lights.children) {
         const material=(lamp as THREE.Sprite).material;
         material.opacity=eye ? THREE.MathUtils.smoothstep(lamp.position.distanceTo(eye),27,95) : 1;
       }
     },
-    setTracing:water.setTracing,
+    setTracing:water.setTracing, setSky:water.setSky,
     animate(seconds:number){
       current.uniforms.time.value=seconds;
       water.animate(seconds);

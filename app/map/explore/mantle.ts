@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import { model } from "../model";
 import { mulberry32 } from "../terrain";
+import { embroideredSilk } from "./tailoring";
+import type { Textures } from "./textures";
 
 // Embroidered star chart. The cloth UVs stay fixed as the folds move.
 function embroidery() {
@@ -76,12 +78,13 @@ function embroidery() {
   return texture;
 }
 
-export function mantle(parent: THREE.Object3D) {
-  const g = new THREE.PlaneGeometry(1, 1, 22, 18);
+export function mantle(parent: THREE.Object3D,textures:Textures) {
+  const g = new THREE.PlaneGeometry(1, 1, 36, 24);
   const map = embroidery();
-  const cloth = new THREE.Mesh(g, new THREE.MeshStandardMaterial({
-    map, emissiveMap: map, emissive: 0x6996b4, roughness: .8, side: THREE.DoubleSide,
-  }));
+  const cloth = new THREE.Mesh(g, embroideredSilk(map,textures));
+  const cancel=textures.whenReady("mantle",()=>{
+    cloth.material.map=textures.get("mantle");
+  });
   cloth.frustumCulled = false;
   parent.add(cloth);
   const { position: pos, uv } = g.attributes;
@@ -97,13 +100,14 @@ export function mantle(parent: THREE.Object3D) {
       const hem = t * (1.157 - .15*Math.abs(u) + .032*fold);
       const x = w*u + sway*t*t;
       const y = .593 - hem * Math.cos(lift) + ripple*pace;
-      const z = .188 - u*u*.1 + t*.18 + hem*Math.sin(lift) + fold*(.014+.025*t) + ripple;
+      const gathers = .012*Math.sin(19*u+3*t)*(1-t)**2;
+      const z = .188 - u*u*.1 + t*.18 + hem*Math.sin(lift) + fold*(.023+.026*t) + gathers + ripple;
       pos.setXYZ(i, x, y, z);
     }
     pos.needsUpdate = true;
     g.computeVertexNormals();
   }
-  return { flutter, dispose: () => map.dispose() };
+  return { flutter, dispose() { cancel(); map.dispose(); } };
 }
 
 /** Articulated brass spars and overlapping, faceted glass vanes. */

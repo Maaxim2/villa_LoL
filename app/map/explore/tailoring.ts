@@ -1,0 +1,92 @@
+import * as THREE from "three";
+import { packedRelief, type Textures } from "./textures";
+
+/** Each articulated part uses one draw call. Use the existing palette
+ * to distinguish the brass bindings, leather boots and woven clothing. */
+export function travelClothes(textures:Textures) {
+  const material=new THREE.MeshStandardMaterial({
+    vertexColors:true,map:textures.get("linen"),normalMap:textures.get("linen-nr"),
+    roughness:.74,metalness:.08,side:THREE.DoubleSide,
+  });
+  const hide=textures.get("leather"), hideNR=textures.get("leather-nr");
+  const plate=textures.get("metal"), plateNR=textures.get("metal-nr");
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.hideColor={value:hide};
+    shader.uniforms.hideRelief={value:hideNR};
+    shader.uniforms.plateColor={value:plate};
+    shader.uniforms.plateRelief={value:plateNR};
+    shader.vertexShader=shader.vertexShader.replace("#include <uv_vertex>",`
+      #include <uv_vertex>
+      vMapUv=vec2(position.x+.65*position.z,position.y+.35*position.z)*1.62;
+      vNormalMapUv=vMapUv;
+    `);
+    shader.fragmentShader=`
+      uniform sampler2D hideColor, hideRelief, plateColor, plateRelief;
+    `+shader.fragmentShader
+      .replace("#include <map_fragment>",`
+        float brass=step(.7,vColor.r)*step(.32,vColor.g)*(1.-step(.4,vColor.b));
+        float boot=step(.042,vColor.r)*(1.-step(.3,vColor.r))*step(vColor.g,vColor.r);
+        vec3 dyed=mix(texture2D(map,vMapUv).rgb,texture2D(hideColor,vMapUv).rgb,boot);
+        dyed=mix(dyed,texture2D(plateColor,vMapUv).rgb,brass);
+        diffuseColor.rgb*=clamp(dyed*3.1-.33,.17,2.);
+      `)
+      .replace("#include <roughnessmap_fragment>",`
+        vec3 detail=mix(texture2D(normalMap,vNormalMapUv).rgb,texture2D(hideRelief,vNormalMapUv).rgb,boot);
+        detail=mix(detail,texture2D(plateRelief,vNormalMapUv).rgb,brass);
+        float roughnessFactor=clamp(roughness-.14*boot-.43*brass+.58*(detail.b-.7),.21,1.);
+      `)
+      .replace("#include <metalnessmap_fragment>",`
+        float metalnessFactor=metalness+.52*brass;
+      `)
+      .replace("#include <opaque_fragment>",`
+        vec3 eye=normalize(vViewPosition);
+        vec3 key=normalize(vec3(-.72,.87,.41));
+        float lit=max(0.,dot(normal,key));
+        float spec=pow(max(0.,dot(normal,normalize(eye+key))),mix(86.,8.,roughnessFactor));
+        float rim=pow(1.-clamp(dot(eye,normal),0.,1.),3.);
+        outgoingLight+=diffuseColor.rgb*(.18+lit*.48);
+        outgoingLight+=mix(vec3(.028),vec3(.8,.62,.4),brass)*spec;
+        outgoingLight+=vec3(.039,.063,.087)*rim*(1.+brass);
+        #include <opaque_fragment>
+      `);
+    packedRelief(shader);
+  };
+  return material;
+}
+
+/** Fixed UVs follow the moving fabric, including its jacquard weave. */
+export function embroideredSilk(map:THREE.Texture,textures:Textures) {
+  const material=new THREE.MeshStandardMaterial({
+    map,normalMap:textures.get("damask-nr"),normalScale:new THREE.Vector2(.77,.77),
+    roughness:.76,side:THREE.DoubleSide,
+  });
+  const jacquard=textures.get("damask");
+  material.onBeforeCompile=shader=>{
+    shader.uniforms.jacquard={value:jacquard};
+    shader.vertexShader=shader.vertexShader.replace("#include <uv_vertex>",`
+      #include <uv_vertex>
+      vNormalMapUv=uv*vec2(1.38,2.1);
+    `);
+    packedRelief(shader);
+    shader.fragmentShader="uniform sampler2D jacquard;\n"+shader.fragmentShader
+      .replace("#include <map_fragment>",`
+        #include <map_fragment>
+        float braid=smoothstep(.15,.83,diffuseColor.r);
+        float weave=texture2D(jacquard,vNormalMapUv).g;
+        diffuseColor.rgb*=clamp(weave*3.2-.41,.42,1.45);
+      `)
+      .replace("#include <metalnessmap_fragment>",`
+        float metalnessFactor=braid*.29;
+        roughnessFactor*=1.-braid*.57;
+      `)
+      .replace("#include <opaque_fragment>",`
+        float lit=max(dot(normal,normalize(vec3(-.76,.49,.5))),0.);
+        float edge=pow(1.-abs(dot(normal,normalize(vViewPosition))),3.);
+        outgoingLight+=diffuseColor.rgb*(.16+.58*lit+.16*braid);
+        outgoingLight+=vec3(.016,.039,.079)*edge;
+        outgoingLight/=1.+.39*outgoingLight;
+        #include <opaque_fragment>
+      `);
+  };
+  return material;
+}

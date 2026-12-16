@@ -48,15 +48,17 @@ export function undercity(small:boolean) {
   const animate=zaunEffects(effects,small);
   return {
     world,effects,surface:lift.surface,descend:lift.descend,spawn,sun:sun.position,lamps:lanternsIn(world),
-    update(clock:number,night:boolean,env:THREE.Texture|null) {
+    update(clock:number,night:boolean,env:THREE.Texture|null,dialogue=false) {
       world.environment=env;
       world.environmentIntensity=.17;
+      effects.environment=env;
+      effects.environmentIntensity=.21;
       fog.color.set(night?0x124537:0x306256);
       ambient.intensity=night?.52:.83;
       sun.intensity=night?.56:1.04;
       key.intensity=sun.intensity+1.09;
       sky.intensity=ambient.intensity+.65;
-      animate(clock);
+      animate(clock,dialogue?world:effects);
     },
     dispose() {
       sun.shadow.dispose();
