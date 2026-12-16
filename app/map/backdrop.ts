@@ -74,6 +74,14 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
         gl_FragDepth=z;
         if(z>=1. && !undersea && !conversation) {gl_FragColor=vec4(0.);return;}
         vec3 c = textureLod(terrain,at,0.).rgb;
+        // Keep fine stone and timber grain legible after the canvas is
+        // resampled. Limit local contrast to avoid halos around lamps.
+        if(perspectiveNear>0. && !undersea && !conversation) {
+          vec3 lumaWeights=vec3(.21,.72,.07);
+          float here=dot(c,lumaWeights);
+          float nearby=dot(textureLod(terrain,at,1.).rgb,lumaWeights);
+          c*=1.+clamp(.42*(here-nearby)/(.035+here+nearby),-.09,.09);
+        }
         // Darken tight creases where the surroundings are closer to the eye.
         // Opposed samples cancel the slope of an unobstructed planar surface.
         vec2 texel=1./vec2(textureSize(distances,0));
@@ -184,12 +192,11 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
       };
     },
     setTracing(on:boolean){ shader.uniforms.tracing.value=on; },
-    setSize(fullQuality:boolean) {
-      const size=renderer.getDrawingBufferSize(new THREE.Vector2());
-      const samples=small || !fullQuality ? 0 : 4;
-      if(view.samples!==samples && view.width===size.width && view.height===size.height) view.dispose();
+    setSize(width:number,height:number,atlas:boolean) {
+      const samples=atlas && !small ? 4 : 0;
+      if(view.samples!==samples && view.width===width && view.height===height) view.dispose();
       view.samples=samples;
-      view.setSize(size.width,size.height);
+      view.setSize(width,height);
     },
     draw(world:THREE.Scene,effects:THREE.Scene,camera:THREE.OrthographicCamera | THREE.PerspectiveCamera,
       {changed,night,sun,undersea=false,seconds,hero,poseChanged,conversation=false,underground=false}:Frame) {

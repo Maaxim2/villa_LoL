@@ -45,7 +45,11 @@ Sur les petits écrans, le jeu réduit de moitié la largeur et la hauteur des i
 
 À la première invocation, le jeu prépare les programmes graphiques et répartit les premiers transferts de textures sur plusieurs images. On peut annuler avec Échap. Les images encore en téléchargement apparaissent ensuite dès leur décodage. Au loin, les arbres et les rochers utilisent des formes plus simples qui conservent leurs textures.
 
-Si les images restent lentes pendant le déplacement, le jeu réduit par paliers la résolution du rendu 3D et suspend l’anticrénelage multisample du décor. Il remonte progressivement en qualité quand la cadence se stabilise. Le jeu mémorise séparément la résolution avec et sans ray tracing. L’interface et l’atlas gardent leur résolution habituelle.
+En exploration, le jeu peut calculer une image plus grande que l’écran pour lisser les contours et conserver les détails des textures. Pour une fenêtre de 1 920 × 1 080 pixels physiques, le rendu démarre à 2 400 × 1 350. Si le PC dispose de suffisamment de marge en mouvement, il peut monter jusqu’à 3 840 × 2 160. Sur petit écran, le jeu reste dans la limite de la définition physique et de 2,4 millions de pixels. L’atlas conserve son anticrénelage et son budget de 3 millions de pixels. L’interface reste à la définition du navigateur.
+
+Le jeu mesure la cadence en mouvement, séparément avec et sans ray tracing. Il attend que les ralentissements se confirment avant de réduire la définition, sauf en cas de forte surcharge. Lors d’une baisse modérée, le décor peut s’alléger pendant que les personnages et l’eau restent nets.
+
+Quand la cadence se stabilise, le jeu rétablit progressivement la définition. Sur un écran à 60 Hz, il peut aussi essayer de dépasser la définition de départ après une dizaine de secondes de mouvement fluide. Si ce palier ralentit aussitôt le jeu, il redescend et attend au moins 15 secondes de mouvement avant de réessayer.
 
 Après une image particulièrement lente, le personnage et la caméra rattrapent le déplacement sur plusieurs images pour éviter un bond. Le calcul de la résolution utilise toujours la durée réelle des images. Quand la carte occupe tout l’écran, les animations du logo et du fond Circuit s’arrêtent.
 
@@ -54,6 +58,7 @@ Pour contrôler une modification, utiliser la version de production et conserver
 1. À Bilgewater, courir vers le PNJ du quai et surveiller le temps d’image à l’apparition du bouton « Parler ». Tourner ensuite la caméra sur place. Les ombres des bâtiments doivent rester fixes.
 2. À Ionia, passer derrière les arbres et vérifier que le dégagement de la caméra ne déplace pas les ombres. Refaire le trajet de nuit, puis avec le ray tracing activé.
 3. Comparer les temps d’image en mouvement, en distinguant le premier passage des suivants. À l’arrêt, le jeu espace volontairement les animations et réutilise le décor.
+4. Changer la taille de la fenêtre ou déplacer le jeu vers un écran de densité différente. Vérifier la netteté des visages, les bords du quai et l’alignement de l’écume, puis revenir à l’atlas et vérifier les marqueurs.
 
 Les [tests de rendu](../tests/exploration-rendering.test.ts) couvrent notamment les changements de résolution, les ombres des arbres, le relais entre lanternes et le retour à l’atlas.
 

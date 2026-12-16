@@ -188,10 +188,38 @@ function glazing(source:THREE.MeshStandardMaterial,textures:Textures,courses:boo
   return m;
 }
 
+// The atelier groups stationary walls and columns by finish. Their many
+// overlapping faces all use the same local coordinates within a district.
+// Draw depth once per shape before paying for textures and lighting.
+function districtDepth(district:THREE.Object3D,material:THREE.Material) {
+  const solids=new Map<THREE.BufferGeometry,THREE.InstancedMesh[]>();
+  for(const o of district.children) {
+    if(!(o instanceof THREE.InstancedMesh) || !o.geometry.hasAttribute("courses") ||
+      (o.name!=="wall" && o.name!=="round") || !o.visible ||
+      !(o.material instanceof THREE.MeshStandardMaterial) || o.material.transparent || o.material.alphaTest) continue;
+    if(!solids.has(o.geometry)) solids.set(o.geometry,[]);
+    solids.get(o.geometry)!.push(o);
+  }
+  const masks:THREE.InstancedMesh[]=[];
+  for(const [shape,parts] of solids) {
+    const mesh=new THREE.InstancedMesh(shape,material,parts.reduce((n,o)=>n+o.count,0));
+    let offset=0;
+    for(const part of parts) {
+      mesh.instanceMatrix.array.set(part.instanceMatrix.array.subarray(0,part.count*16),offset);
+      offset+=part.count*16;
+    }
+    mesh.renderOrder=-3;
+    district.add(mesh);
+    masks.push(mesh);
+  }
+  return ()=>masks.forEach(mesh=>{mesh.removeFromParent();mesh.dispose();});
+}
+
 /** Swap only the third-person materials. Keep the collision solids and
  * atlas materials intact. The small shared library also serves new rooms. */
 export function sceneryFinishes(textures:Textures,applyShadows?:(material:THREE.Material)=>void) {
   const library=new Map<string,THREE.Material>();
+  const depth=new THREE.MeshBasicMaterial({colorWrite:false,polygonOffset:true,polygonOffsetUnits:1});
   const shapes=new Map<Canopy|"stone"|"spur"|"trunk",THREE.BufferGeometry>();
   function cached(id:string,make:()=>THREE.Material) {
     if(!library.has(id)) {
@@ -203,7 +231,9 @@ export function sceneryFinishes(textures:Textures,applyShadows?:(material:THREE.
   }
   function dress(group:THREE.Object3D) {
     const restore:(()=>void)[]=[];
+    const districts:THREE.Object3D[]=[];
     group.traverse(o=>{
+      if(o.userData.buildings) districts.push(o);
       if(!(o instanceof THREE.Mesh) || !(o.material instanceof THREE.MeshStandardMaterial)) return;
       const previous=o.material, geometry=o.geometry;
       const courses=geometry.hasAttribute("courses");
@@ -250,11 +280,13 @@ export function sceneryFinishes(textures:Textures,applyShadows?:(material:THREE.
       else if(kind) o.renderOrder=kind==="leaves" || kind==="pine" || kind==="palm" ? 3 : 1;
       restore.push(()=>{ o.material=previous; o.geometry=geometry; o.renderOrder=order; });
     });
+    for(const district of districts) restore.push(districtDepth(district,depth));
     return ()=>restore.forEach(undo=>undo());
   }
   return {
     dress,
     dispose() {
+      depth.dispose();
       library.forEach(m=>m.dispose());
       shapes.forEach(g=>g.dispose());
     },

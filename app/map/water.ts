@@ -59,13 +59,14 @@ const field = `
 `;
 
 function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE.Texture, depth:THREE.DepthTexture, lights:LocalLightUniforms) {
+  const viewport=new THREE.Vector2();
   const depths = new THREE.DataTexture(Uint8Array.from(t.height, h => THREE.MathUtils.clamp(216+h*3,0,255)),GRID.w,GRID.h,THREE.RedFormat);
   depths.minFilter = depths.magFilter = THREE.LinearFilter;
   depths.needsUpdate = true;
   const material = new THREE.ShaderMaterial({
     defines:{RAY_STEPS:16,LAMP_COUNT:lights.lampColors.value.length},
     uniforms: {
-      ...uniforms, ...lights, depths: { value:depths }, coast: { value:coast },
+      ...uniforms, ...lights, viewport:{value:viewport}, depths: { value:depths }, coast: { value:coast },
       distances:{value:depth}, tracing:{value:false}, source:{value:lightPosition(false)},
       cloudPhoto:{value:null}, waveField:{value:null},
       span: { value:new THREE.Vector2(SPAN.w,SPAN.h) },
@@ -86,7 +87,7 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
       uniform sampler2D depths;
       uniform sampler2D coast;
       uniform sampler2D waveField;
-      uniform vec2 span;
+      uniform vec2 span, viewport;
       varying vec2 at;
       void main(){
         vec2 p = (at*(1.-1./vec2(textureSize(depths,0))))/span+.5;
@@ -134,8 +135,7 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
         sea += sky*(.003+farSide*farSide*.035)*(.38+ripple)*(.55+.98*spec);
         sea += sky*(.037 + .57*spec)*smoothstep(.62,.85,ripple+slope.y*.43);
         // Distorted, distance-faded reflections below the visible shoreline.
-        vec2 size = vec2(textureSize(coast,0));
-        vec2 screen = gl_FragCoord.xy / size;
+        vec2 screen = gl_FragCoord.xy / viewport;
         float scale = projectionMatrix[1][1]*.5/distanceToEye;
         float travel = (6.+(ripple+.21*foamNoise)*78.)*scale;
         vec2 lookup = screen+vec2((swellB+ripple-1.)*.15,1.)*travel;
@@ -197,6 +197,9 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
       }`,
   });
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(12000,12000),material);
+  // The water is drawn on the canvas, which can be sharper than the
+  // cached coast. Keep foam, depth tests and reflections in screen space.
+  sea.onBeforeRender=renderer=>{renderer.getDrawingBufferSize(viewport);};
   sea.rotation.x = -Math.PI/2;
   return {sea,depths};
 }

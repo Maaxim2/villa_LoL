@@ -12,7 +12,7 @@ import { harbourTraffic } from "./traffic";
 import { createExploration, type Exploration } from "./explore/experience";
 import { lightPosition } from "./explore/sky";
 import { shadowSpan, snapShadow } from "./explore/sunlight";
-import { pixelRatio, renderBudget } from "./explore/renderBudget";
+import { atlasRatio, renderBudget, resolutionPlan } from "./explore/renderBudget";
 
 export interface MapScene {
   /** Screen position (css px) of a map point, `up` scene units above the ground; visible = in front of the camera. */
@@ -40,11 +40,13 @@ export interface MapScene {
   dispose(): void;
 }
 
-export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: number): MapScene {
+export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapScene {
   const terrain = buildTerrain();
   const elevation = routeElevation(terrain);
+  let dpr=window.devicePixelRatio || 1;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: dpr <= 1.25, alpha: true, powerPreference: "high-performance" });
-  renderer.setPixelRatio(dpr);
+  const gl=renderer.getContext();
+  const maxSide=Math.min(renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = THREE.PCFShadowMap;
@@ -117,14 +119,20 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   let landscape = false;
   let exploring = false;
   let tracing = false;
-  const normalBudget=renderBudget(), rayBudget=renderBudget();
-  const budget=()=>tracing ? rayBudget : normalBudget;
+  function budgets() {
+    const plan=resolutionPlan(width,height,dpr,small,maxSide);
+    return {normal:renderBudget(plan),rays:renderBudget(plan)};
+  }
+  let quality=budgets();
+  const budget=()=>tracing ? quality.rays : quality.normal;
   function resizeBuffer() {
-    const scale=exploring ? budget().scale : 1;
-    const ratio=pixelRatio(width,height,dpr,scale);
-    if(renderer.getPixelRatio()!==ratio || canvas.width!==Math.floor(width*ratio) ||
-      canvas.height!==Math.floor(height*ratio)) renderer.setDrawingBufferSize(width,height,ratio);
-    cached.setSize(scale===1);
+    const scenery=exploring ? budget().ratio : atlasRatio(width,height,dpr);
+    const foreground=exploring ? budget().foreground : scenery;
+    if(renderer.getPixelRatio()!==foreground || canvas.width!==Math.floor(width*foreground) ||
+      canvas.height!==Math.floor(height*foreground)) renderer.setDrawingBufferSize(width,height,foreground);
+    // Exploration already samples the whole scene at the chosen density.
+    // Reserve the extra multisample target for the fixed-resolution atlas.
+    cached.setSize(Math.max(1,Math.floor(width*scenery)),Math.max(1,Math.floor(height*scenery)),!exploring);
     dirty=true;
   }
   // The reef and the coast share one world, but their casters differ.
@@ -251,8 +259,14 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
       return { x: (v.x+1)*width/2, y: (1-v.y)*height/2, visible: Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 };
     },
     setSize(w,h) {
-      width = Math.max(1,w);
-      height = Math.max(1,h);
+      w=Math.max(1,w);
+      h=Math.max(1,h);
+      const density=window.devicePixelRatio || 1;
+      if(width===w && height===h && dpr===density) return;
+      width=w;
+      height=h;
+      dpr=density;
+      quality=budgets();
       tour?.resize(width,height);
       frame = frameAtlas(width,height,summit);
       const pixel = frame.unitsPerPixel;
@@ -262,7 +276,6 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
       camera.top = height*pixel/2;
       camera.bottom = -camera.top;
       camera.updateProjectionMatrix();
-      budget().reset();
       resizeBuffer();
       dirty = true;
     },
@@ -373,7 +386,10 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
       const skipAmbient = !moving || time-previous < interval-1;
       let poseChanged=false;
       if (active) {
-        if (!dirty && (active.player.suspended || (skipAmbient && active.idle(time,moving)))) return false;
+        if (!dirty && (active.player.suspended || (skipAmbient && active.idle(time,moving)))) {
+          budget().frame(time,false);
+          return false;
+        }
         const step = active.update(time,moving,night,tracing);
         if(budget().frame(time,step.changed && !active.player.suspended && !active.player.speaker)) resizeBuffer();
         dirty ||= step.changed;

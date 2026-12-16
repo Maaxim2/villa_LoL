@@ -31,14 +31,24 @@ export function groundMaterial(textures:Textures,boulder=false) {
     shader.fragmentShader=params+`
       uniform sampler2D rockColor, grassColor, snowColor, sandColor;
       uniform sampler2D rockNR, grassNR, snowNR, sandNR;
+      // Take gradients before branching so the remaining pixels keep the
+      // same mip level even along the boundary of a patch of sand or snow.
+      vec3 layer(sampler2D sheet,vec2 uv,float weight) {
+        vec2 dx=dFdx(uv), dy=dFdy(uv);
+        if(weight<=0.) return vec3(0.);
+        return textureGrad(sheet,uv,dx,dy).rgb*weight;
+      }
     `+shader.fragmentShader
       .replace("#include <map_fragment>",`
         vec3 n=normalize(groundNormal);
         vec3 w=pow(abs(n),vec3(5.));
         w/=max(.001,w.x+w.y+w.z);
         vec3 p=groundPos/${boulder?"12.":"23."};
-        vec3 stone=texture2D(rockColor,p.zy).rgb*w.x
-          +texture2D(rockColor,p.xz).rgb*w.y+texture2D(rockColor,p.xy).rgb*w.z;
+        // Fully covered meadow and beach need neither the rock pigment
+        // nor its grain to break up the transition between materials.
+        vec3 rockWeight=max(cover.x,cover.y)>=1. ? vec3(0.) : w;
+        vec3 stone=layer(rockColor,p.zy,rockWeight.x)
+          +layer(rockColor,p.xz,rockWeight.y)+layer(rockColor,p.xy,rockWeight.z);
         vec2 terrace=groundPos.xz;
         vec2 meadow=terrace/13., shore=terrace/9., drift=terrace/11.;
         vec3 weight=clamp(cover+(stone.g-.42)*cover*(1.-cover)*1.6,0.,1.);
@@ -48,8 +58,8 @@ export function groundMaterial(textures:Textures,boulder=false) {
         weight.z*=deposit;
         weight/=max(1.,dot(weight,vec3(1.)));
         float bare=1.-dot(weight,vec3(1.));
-        vec3 pigment=stone*bare+texture2D(snowColor,drift).rgb*weight.z;
-        ${boulder?"":"pigment+=texture2D(grassColor,meadow).rgb*weight.x+texture2D(sandColor,shore).rgb*weight.y;"}
+        vec3 pigment=stone*bare+layer(snowColor,drift,weight.z);
+        ${boulder?"":"pigment+=layer(grassColor,meadow,weight.x)+layer(sandColor,shore,weight.y);"}
         diffuseColor.rgb*=max(vec3(.13),pigment*2.08);
       `)
       .replace("#include <color_fragment>",`
@@ -62,15 +72,15 @@ export function groundMaterial(textures:Textures,boulder=false) {
         `}
       `)
       .replace("#include <normal_fragment_maps>",`
-        vec3 side=texture2D(rockNR,p.zy).rgb-.5;
-        vec3 roof=texture2D(rockNR,p.xz).rgb-.5;
-        vec3 face=texture2D(rockNR,p.xy).rgb-.5;
-        vec3 ground=texture2D(snowNR,drift).rgb*weight.z-.5*(1.-bare);
-        ${boulder?"":"ground+=texture2D(grassNR,meadow).rgb*weight.x+texture2D(sandNR,shore).rgb*weight.y;"}
-        vec3 slope=bare*(vec3(0.,side.yx)*w.x+vec3(roof.x,0.,roof.y)*w.y+
-          vec3(face.xy,0.)*w.z)+vec3(ground.x,0.,ground.y);
+        vec3 rock=bare*w;
+        vec3 side=layer(rockNR,p.zy,rock.x)-.5*rock.x;
+        vec3 roof=layer(rockNR,p.xz,rock.y)-.5*rock.y;
+        vec3 face=layer(rockNR,p.xy,rock.z)-.5*rock.z;
+        vec3 ground=layer(snowNR,drift,weight.z)-.5*(1.-bare);
+        ${boulder?"":"ground+=layer(grassNR,meadow,weight.x)+layer(sandNR,shore,weight.y);"}
+        vec3 slope=vec3(0.,side.yx)+vec3(roof.x,0.,roof.y)+vec3(face.xy,0.)+vec3(ground.x,0.,ground.y);
         normal=normalize(normal+mat3(viewMatrix)*(slope-n*dot(n,slope))*2.25);
-        float micro=ground.z+bare*dot(w,vec3(side.z,roof.z,face.z));
+        float micro=ground.z+side.z+roof.z+face.z;
         roughnessFactor=clamp(.65+micro-.24*weight.z-.29*weight.y,.39,.98);
       `);
   };

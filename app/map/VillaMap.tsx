@@ -159,6 +159,9 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
     let sc: MapScene | undefined;
     const el = wrap.current!;
     const surface = canvas.current!;
+    // Use the same CSS dimensions as the markers, including on the first
+    // frame. ResizeObserver's fractional widths can differ by one pixel.
+    const resize = () => sc?.setSize(el.clientWidth, el.clientHeight);
     const loop = (time: number) => {
       raf = requestAnimationFrame(loop);
       if (!visible || document.hidden || !sc) return;
@@ -246,17 +249,26 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
       try {
         const { createMapScene } = await import("./scene");
         if (!alive) return;
-        sc = createMapScene(surface, night, Math.min(1.75, window.devicePixelRatio || 1));
+        sc = createMapScene(surface, night);
         sceneRef.current = sc;
-        sc.setSize(el.clientWidth, el.clientHeight);
+        resize();
         setReady(true);
         raf = requestAnimationFrame(loop);
       } catch {
         setFailed(true);
       }
     })();
-    const ro = new ResizeObserver(([e]) => sc?.setSize(e.contentRect.width, e.contentRect.height));
+    const ro = new ResizeObserver(resize);
     ro.observe(el);
+    // Moving the window to another display can change the pixel density
+    // without changing the map's CSS dimensions.
+    let density: MediaQueryList;
+    const watchDensity = () => {
+      density = window.matchMedia(`(resolution: ${window.devicePixelRatio}dppx)`);
+      density.addEventListener("change", watchDensity, { once: true });
+      resize();
+    };
+    watchDensity();
     const io = new IntersectionObserver(([e]) => { visible = e.isIntersecting; });
     io.observe(el);
     const lost = () => {
@@ -302,6 +314,7 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
       el.removeEventListener("wheel",overPortrait);
       for (const type of pointerTypes) el.removeEventListener(type,touchMarker);
       surface.removeEventListener("webglcontextlost",lost);
+      density.removeEventListener("change", watchDensity);
       ro.disconnect();
       io.disconnect();
       sc?.dispose();
