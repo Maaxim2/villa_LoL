@@ -83,6 +83,9 @@ export function followCamera(surface: Surfaces) {
     if (camera.view?.enabled) camera.clearViewOffset();
     const intro = animate && !p.indoors && !p.swimming ? 1 - smoothstep(p.age, 0, 1.12) : 0;
     flying = reset ? 0 : damp(flying, p.flying ? 1 : 0, 5, dt);
+    // Let the background cache settle after landing instead of tracking
+    // invisible sub-pixel changes for several more seconds.
+    if(Math.abs(flying-Number(p.flying))<.0004) flying=Number(p.flying);
     const fov = 56 + 12 * portrait + (animate ? 4 * smoothstep(p.speed, RUN*.7, 75) : 0);
     const lensChanged = Math.abs(fov - camera.fov) > .01;
     if (lensChanged) {

@@ -73,6 +73,7 @@ export function undergrowth(terrain:Terrain,textures:Textures,small:boolean) {
   }
   for(const mesh of [grass,stones]) {
     mesh.count=0;
+    mesh.renderOrder=mesh===grass?3:2;
     mesh.frustumCulled=false;
     mesh.receiveShadow=true;
     mesh.userData.decorative=true;
@@ -132,8 +133,16 @@ export function undergrowth(terrain:Terrain,textures:Textures,small:boolean) {
         }
       }
     }
-    plants.tile.needsUpdate=true;
-    for(const mesh of [grass,stones]) mesh.instanceMatrix.needsUpdate=mesh.instanceColor!.needsUpdate=true;
+    for(const mesh of [grass,stones]) {
+      if(!mesh.count) continue;
+      const buffers=[mesh.instanceMatrix,mesh.instanceColor!];
+      if(mesh===grass) buffers.push(plants.tile);
+      for(const buffer of buffers) {
+        buffer.clearUpdateRanges();
+        buffer.addUpdateRange(0,mesh.count*buffer.itemSize);
+        buffer.needsUpdate=true;
+      }
+    }
   }
   return {group,update};
 }

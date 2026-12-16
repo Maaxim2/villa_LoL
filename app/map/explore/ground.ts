@@ -48,8 +48,8 @@ export function groundMaterial(textures:Textures,boulder=false) {
         weight.z*=deposit;
         weight/=max(1.,dot(weight,vec3(1.)));
         float bare=1.-dot(weight,vec3(1.));
-        vec3 pigment=stone*bare + texture2D(grassColor,meadow).rgb*weight.x
-          + texture2D(sandColor,shore).rgb*weight.y + texture2D(snowColor,drift).rgb*weight.z;
+        vec3 pigment=stone*bare+texture2D(snowColor,drift).rgb*weight.z;
+        ${boulder?"":"pigment+=texture2D(grassColor,meadow).rgb*weight.x+texture2D(sandColor,shore).rgb*weight.y;"}
         diffuseColor.rgb*=max(vec3(.13),pigment*2.08);
       `)
       .replace("#include <color_fragment>",`
@@ -65,8 +65,8 @@ export function groundMaterial(textures:Textures,boulder=false) {
         vec3 side=texture2D(rockNR,p.zy).rgb-.5;
         vec3 roof=texture2D(rockNR,p.xz).rgb-.5;
         vec3 face=texture2D(rockNR,p.xy).rgb-.5;
-        vec3 ground=texture2D(grassNR,meadow).rgb*weight.x
-          +texture2D(sandNR,shore).rgb*weight.y+texture2D(snowNR,drift).rgb*weight.z-.5*(1.-bare);
+        vec3 ground=texture2D(snowNR,drift).rgb*weight.z-.5*(1.-bare);
+        ${boulder?"":"ground+=texture2D(grassNR,meadow).rgb*weight.x+texture2D(sandNR,shore).rgb*weight.y;"}
         vec3 slope=bare*(vec3(0.,side.yx)*w.x+vec3(roof.x,0.,roof.y)*w.y+
           vec3(face.xy,0.)*w.z)+vec3(ground.x,0.,ground.y);
         normal=normalize(normal+mat3(viewMatrix)*(slope-n*dot(n,slope))*2.25);

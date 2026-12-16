@@ -98,7 +98,8 @@ export function horizon(textures:Textures) {
   });
   const dome = new THREE.Mesh(new THREE.SphereGeometry(1600,32,18),material);
   dome.frustumCulled = false;
-  dome.renderOrder = -1;
+  // Let opaque waves and vessels reject hidden sky fragments first.
+  dome.renderOrder = 1;
   return {
     dome,photo,
     update(camera: THREE.Camera, night: boolean, time: number) {

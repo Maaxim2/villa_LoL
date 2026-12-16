@@ -112,15 +112,24 @@ function actor(n:Neighbour,surface:Surfaces,textures:Textures) {
 export function inhabitants(textures:Textures) {
   const group=new THREE.Group(), loaded=new Map<Champion,ReturnType<typeof actor>>();
   const casters:THREE.Scene[]=[];
+  const range=159;
+  const distance=(n:Neighbour,p:Pose)=>Math.hypot(n.x-p.x,n.z-p.z,n.y-p.y);
+  // Start at the travel command, before the next render and shader setup.
+  function prefetch(people:Neighbour[],p:Pose) {
+    for(const n of people) if(distance(n,p)<=range) textures.get(`npc/${n.id}`);
+  }
   function update(people:Neighbour[],p:Pose,surface:Surfaces,time:number,dt:number,speaker?:Neighbour,bearing?:number) {
     casters.length=0;
     for(const [id,a] of loaded) {
       if (!people.some(n=>n.id===id)) a.group.visible=false;
     }
     for (const n of people) {
-      const d=Math.hypot(n.x-p.x,n.z-p.z,n.y-p.y);
+      const d=distance(n,p);
       let a=loaded.get(n.id);
-      if (d>159 || (speaker && speaker!==n)) {
+      if (d>range || (speaker && speaker!==n)) {
+        // A short lead on foot avoids building a temporary figure just
+        // before its costume arrives. Keep the distant districts unloaded.
+        if(!a && !speaker && d<range+52) textures.get(`npc/${n.id}`);
         if (a) a.group.visible=false;
         continue;
       }
@@ -133,5 +142,5 @@ export function inhabitants(textures:Textures) {
       if(!speaker && d<29) casters.push(a.root);
     }
   }
-  return {group,update,casters};
+  return {group,update,casters,prefetch};
 }

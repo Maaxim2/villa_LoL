@@ -38,6 +38,14 @@ export function travellerLighting(body:THREE.Scene, group:THREE.Group, small:boo
   const pool=Array.from({length:lampBudget(small)},()=>({position:new THREE.Vector3(),color:new THREE.Color()}));
   const {smoothstep}=THREE.MathUtils;
   let previous:ReturnType<typeof lanternsIn> | undefined, previousStrength=-1;
+  // Fade a light before another takes its slot. Otherwise a single step
+  // between two lanterns can move an entire pool of light across the quay.
+  function weight(i:number,slots:number) {
+    if(!lamps[i]) return 0;
+    const next=lamps[slots];
+    if(!next) return 1;
+    return smoothstep(next.position.distanceTo(center)-lamps[i].position.distanceTo(center),0,3.5);
+  }
   function update(sources:ReturnType<typeof lanternsIn> | undefined, strength:number) {
     if (previous===sources && strength===previousStrength && lastPosition.equals(body.position)) return;
     previous=sources;
@@ -62,7 +70,7 @@ export function travellerLighting(body:THREE.Scene, group:THREE.Group, small:boo
     lights.forEach((light,i)=>{
       light.visible=!!sources;
       const lamp=lamps[i];
-      light.intensity=lamp ? 112 : 0;
+      light.intensity=112*weight(i,lights.length);
       light.distance=lampRange;
       if (lamp) {
         light.position.copy(lamp.position);
@@ -70,6 +78,6 @@ export function travellerLighting(body:THREE.Scene, group:THREE.Group, small:boo
       }
     });
   }
-  return {body,center,lamps,update,casters};
+  return {body,center,lamps,update,casters,weight};
 }
 export type TravellerLighting=ReturnType<typeof travellerLighting>;

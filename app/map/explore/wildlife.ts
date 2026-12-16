@@ -122,13 +122,29 @@ export function seabirds(textures:Textures,count:number) {
   const mesh=new THREE.InstancedMesh(geometry,material,count);
   mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
   mesh.frustumCulled=false;
+  const clip=new THREE.Matrix4(), frustum=new THREE.Frustum(), bounds=new THREE.Sphere(new THREE.Vector3(),7);
+  let cull=false,visible=0;
+  function focus(camera:THREE.Camera) {
+    frustum.setFromProjectionMatrix(clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    cull=true;
+  }
   const pose=new THREE.Object3D();
   function place(i:number,x:number,y:number,z:number,heading:number,shoulder:number,wrist:number) {
+    if(cull) {
+      bounds.center.set(x,y,z);
+      if(!frustum.intersectsSphere(bounds)) return;
+      i=visible++;
+    }
     pose.position.set(x,y,z);
     pose.rotation.set(-.19,heading,0,"YXZ");
     pose.updateMatrix();
     mesh.setMatrixAt(i,pose.matrix);
     beats.setXY(i,shoulder,wrist);
   }
-  return {mesh,place,flush(){mesh.instanceMatrix.needsUpdate=beats.needsUpdate=true;}};
+  function flush() {
+    mesh.count=cull?visible:count;
+    visible=0;
+    if(mesh.count) mesh.instanceMatrix.needsUpdate=beats.needsUpdate=true;
+  }
+  return {mesh,place,flush,focus};
 }

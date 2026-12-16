@@ -132,10 +132,12 @@
 .voyage-addresses button { text-align: left; justify-content: flex-start; padding: 6px 9px; height: auto; font-size: 13px; white-space: normal; }
 .voyage-addresses svg { flex: none; color: var(--cyan); }
 .voyage-addresses small, .voyage-interact small { display: block; font-size: 12px; color: #b8d7e5; font-weight: 500; margin-top: 2px; }
+/* This prompt appears mid-stride. Avoid compiling gradient and blur
+   pipelines on the first frame in range of a resident or door. */
 .voyage .voyage-interact {
   position: absolute; bottom: calc(var(--bottom) + 52px); left: 50%; transform: translateX(-50%);
-  background: linear-gradient(105deg,#093040,#031824); border-color: #72f9fc;
-  padding: 8px 16px; height: auto; gap: 15px; box-shadow: 0 4px 12px #02182677, inset 0 0 12px #32edff20;
+  background: #062535; border-color: #72f9fc;
+  padding: 8px 16px; height: auto; gap: 15px; box-shadow: none;
   text-align: left; font-size: 16px;
 }
 .voyage-interact svg { color: var(--cyan); }

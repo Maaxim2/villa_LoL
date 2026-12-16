@@ -63,7 +63,7 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
   depths.minFilter = depths.magFilter = THREE.LinearFilter;
   depths.needsUpdate = true;
   const material = new THREE.ShaderMaterial({
-    defines:{RAY_STEPS:22,LAMP_COUNT:lights.lampColors.value.length},
+    defines:{RAY_STEPS:16,LAMP_COUNT:lights.lampColors.value.length},
     uniforms: {
       ...uniforms, ...lights, depths: { value:depths }, coast: { value:coast },
       distances:{value:depth}, tracing:{value:false}, source:{value:lightPosition(false)},
@@ -151,8 +151,6 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
           travel=(1.74+min(7.,gap*.42))*scale;
           lookup=screen+vec2(n.x*1.1,1.+n.z*1.35)*travel;
         }
-        vec4 reflection = textureLod(coast,clamp(lookup,.0,1.),1.8);
-        float weight = reflection.a * clamp(1.-travel/(scale*99.),0.,1.) * (1.-smoothstep(.92,1.,lookup.y));
         if (tracing) {
           vec3 eye=(viewMatrix*vec4(at.x,.28,at.y,1.)).xyz;
           vec3 wave=isOrthographic?normalize(vec3(swellB-.5,6.8,ripple-.5)):n;
@@ -161,14 +159,22 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
             sea+=lanternLight(eye,mat3(viewMatrix)*wave,.55)*(.055+.1*ripple)
               *(1.-smoothstep(115.,175.,distanceToEye));
           }
-          vec3 ray=mat3(viewMatrix)*reflect(-view,wave);
-          vec3 hit=traceRay(eye,ray,clamp(115.+distanceToEye*.31,115.,465.),3.);
-          vec3 mirror=textureLod(coast,hit.xy,1.2).rgb;
-          float fresnel=.27+.59*pow(1.-clamp(dot(wave,view),0.,1.),3.);
-          // The sea already reflects the sky. A missed ray must leave it alone.
-          sea=mix(sea,mirror,hit.z*fresnel*(1.-smoothstep(.41,1.,foam)));
-          sea+=mirror*hit.z*max(0.,ripple-.38)*.5;
+          // Beyond the harbour, fade the short-range reflection into the
+          // reflected sky instead of marching rays all the way to the horizon.
+          float nearWater=isOrthographic ? 1. : 1.-smoothstep(185.,415.,distanceToEye);
+          if(nearWater>0.) {
+            vec3 ray=mat3(viewMatrix)*reflect(-view,wave);
+            vec3 hit=traceRay(eye,ray,clamp(115.+distanceToEye*.31,115.,465.),3.);
+            if(hit.z>0.) {
+              vec3 mirror=textureLod(coast,hit.xy,1.2).rgb;
+              float fresnel=.27+.59*pow(1.-clamp(dot(wave,view),0.,1.),3.);
+              sea=mix(sea,mirror,nearWater*hit.z*fresnel*(1.-smoothstep(.41,1.,foam)));
+              sea+=mirror*nearWater*hit.z*max(0.,ripple-.38)*.5;
+            }
+          }
         } else {
+          vec4 reflection=textureLod(coast,clamp(lookup,.0,1.),1.8);
+          float weight=reflection.a*clamp(1.-travel/(scale*99.),0.,1.)*(1.-smoothstep(.92,1.,lookup.y));
           sea = mix(sea,reflection.rgb*.58,weight*.47);
           sea += reflection.rgb*weight*max(0.,ripple-.39)*1.5;
         }

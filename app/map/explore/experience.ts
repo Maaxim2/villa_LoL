@@ -10,6 +10,8 @@ import { horizon } from "./sky";
 import { summoning } from "./summoning";
 import { traveller } from "./traveller";
 import { sceneryVisibility } from "./visibility";
+import { streetShadows } from "./sunlight";
+import { motionStep } from "./renderBudget";
 import { reef, seabed } from "./seabed";
 import { marineLife } from "./marineLife";
 import { doorModels, findDoors, nearestDoor, type Door } from "./doorways";
@@ -44,14 +46,17 @@ export type Exploration = Pick<Movement, "pose" | "input" | "look" | "zoom" | "s
 export function createExploration(terrain: Terrain, scene: THREE.Scene, effects: THREE.Scene, small: boolean, galleon: THREE.Group,
   refresh:(geometryChanged:boolean)=>void=()=>{},vessels=galleon) {
   const textures=explorationTextures(small,refresh);
-  const finishes=sceneryFinishes(textures);
+  const shadows=streetShadows(small);
+  const finishes=sceneryFinishes(textures,shadows.apply);
   let restoreWorld:(()=>void) | undefined, restoreRoom:(()=>void) | undefined, restoreBed:(()=>void) | undefined;
   const outside = buildSurfaces(terrain,scene,galleon);
   const doors=findDoors(scene,outside), entrances=doorModels(doors);
   doors.push(lift);
   entrances.add(liftStation());
   const panels=buildSurfaces(-Infinity,entrances);
+  const portals=sceneryVisibility(entrances,small,small?290:480);
   const verges=undergrowth(terrain,textures,small);
+  verges.group.children.forEach(o=>{if(o instanceof THREE.Mesh) shadows.apply(o.material);});
   entrances.add(quayside(),verges.group);
   scene.add(entrances);
   let room:ReturnType<typeof interior | typeof undercity> | undefined;
@@ -73,6 +78,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
   const surface:Surfaces = (...args) => current(...args);
   const scenery = sceneryVisibility(scene,small);
   const movement = createMovement(surface), rig = followCamera(surface);
+  const stepTime=motionStep();
   const sky = horizon(textures), hero = traveller(surface,textures), spell = summoning(surface);
   const group = new THREE.Group(), actors=inhabitants(textures);
   const flock=seabirds(textures,gullCount);
@@ -128,6 +134,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     reset=true;
     player.speaker=undefined;
     player.suspended=false;
+    actors.prefetch(people,movement.pose);
   }
   const player: Exploration = {
     pose:movement.pose, input:movement.input,
@@ -211,11 +218,14 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
   function idle(time: number, animate: boolean) {
     const i = movement.input;
     if (reset || resized || !settled || i.forward || i.right || i.jump || i.held || i.turn || i.tilt || i.descend || i.dive) return false;
-    if (!animate) previous = time;
+    if (!animate) {
+      previous = time;
+      stepTime(0);
+    }
     return true;
   }
   function update(time: number, animate: boolean, night: boolean, tracing:boolean) {
-    const dt = previous && !player.suspended ? Math.max(0, Math.min(.15,(time-previous)/1000)) : 0;
+    const dt = stepTime(previous && !player.suspended ? (time-previous)/1000 : 0);
     previous = time;
     const p = movement.pose;
     const moving = !speaker && !!(p.speed || p.vy || p.landing > .001 || Math.abs(p.bank) > .001);
@@ -227,8 +237,10 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     const wet = p.swimming && rig.camera.position.y<0;
     changed ||= wet!==submerged;
     submerge(wet);
+    shadows.update(p,rig.camera);
     if (!room && (changed || resized)) {
-      scenery.update(rig.camera,speaker ? {...p,x:speaker.x,z:speaker.z,bodyY:speaker.y} : p);
+      portals.update(rig.camera,p);
+      flock.focus(rig.camera);
       if (submerged) bed!.update(rig.camera,p);
       else verges.update(rig.camera);
     }
@@ -240,7 +252,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
       // screen-space reflections disabled. Reuse the sorted lamp list.
       pools.forEach((source,i)=>{
         const lamp=lighting.lamps[i];
-        source.intensity=lamp ? (tracing?54:108) : 0;
+        source.intensity=(tracing?54:108)*lighting.weight(i,pools.length);
         if(lamp) {
           source.position.copy(lamp.position);
           source.color.copy(lamp.color);
@@ -271,6 +283,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     player.stop();
     player.onFrame = undefined;
     scenery.restore();
+    portals.restore();
   }
   function show(region: string) {
     if(!restoreWorld) {
@@ -284,7 +297,12 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     return player;
   }
   return {
-    player, show, hide, idle, update, camera: rig.camera, skyPhoto:sky.photo, flock,
+    player, show, hide, idle, update, camera: rig.camera, skyPhoto:sky.photo, flock, shadowFocus:shadows.focus,
+    prime:textures.prime,
+    prepareScenery(shadowPass:boolean) {
+      const p=movement.pose;
+      scenery.update(rig.camera,speaker ? {...p,x:speaker.x,z:speaker.z,bodyY:speaker.y} : p,shadowPass);
+    },
     get lighting() { return speaker ? undefined : lighting; },
     get submerged() { return submerged; },
     get world() { return room?.world ?? scene; },
@@ -297,6 +315,8 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
       submerge(false);
       restoreWorld?.();
       restoreBed?.();
+      scenery.dispose();
+      portals.dispose();
       scene.remove(streetLights);
       finishes.dispose();
       textures.dispose();

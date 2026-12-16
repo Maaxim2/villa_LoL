@@ -1,3 +1,5 @@
+import { pageAnimationsPaused } from "./pageAnimations";
+
 // Canvas renderer for the dark theme's hextech circuit background.
 //
 // The circuit is designed as an animated SVG (public/circuit-*.svg). Shown as live SVG it
@@ -234,7 +236,7 @@ export function runCircuit(baseCanvas: HTMLCanvasElement, canvas: HTMLCanvasElem
   const FRAME = 1000 / 30; // the motion is slow: 30 fps is plenty and halves the work
   const loop = (now: number) => {
     raf = requestAnimationFrame(loop);
-    if (last >= 0 && now - last < FRAME - 2) return;
+    if (pageAnimationsPaused() || (last >= 0 && now - last < FRAME - 2)) return;
     last = now;
     draw(Math.max(0, now - t0) / 1000);
   };

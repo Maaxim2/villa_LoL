@@ -162,13 +162,21 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
   }, [player,canvas,panel]);
 
   useEffect(() => {
+    let heading=NaN,x=NaN,z=NaN,metres=NaN;
     function update(p: Pose) {
-      const turns = p.yaw / (2*Math.PI);
-      tape.current?.setAttribute("transform",`translate(${-(turns-Math.floor(turns))*960} 0)`);
       const arrow = pointer.current!;
-      const position=player.inside??p;
-      Object.assign(arrow.style, player.inside?.lift ? streetStyle(p.x,p.z) : markerStyle(position.x,position.z));
-      arrow.style.transform = `translate(-50%,-50%) rotate(${p.yaw}rad)`;
+      if(heading!==p.yaw) {
+        heading=p.yaw;
+        const turns=heading/(2*Math.PI);
+        tape.current?.setAttribute("transform",`translate(${-(turns-Math.floor(turns))*960} 0)`);
+        arrow.style.transform=`translate(-50%,-50%) rotate(${heading}rad)`;
+      }
+      if(x!==p.x || z!==p.z) {
+        x=p.x;
+        z=p.z;
+        const position=player.inside??p;
+        Object.assign(arrow.style, player.inside?.lift ? streetStyle(x,z) : markerStyle(position.x,position.z));
+      }
       const id = player.region();
       const atEdge = p.x<=limits.west || p.x>=limits.east || p.z<=limits.north || p.z>=limits.south;
       if (edge!==atEdge) setEdge(atEdge);
@@ -179,10 +187,15 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
       if (canDive!==p.canDive) setCanDive(p.canDive);
       if (blockedAbove!==p.blockedAbove) setBlockedAbove(p.blockedAbove);
       if (inside!==player.inside) setInside(player.inside);
-      if (door!==player.door) setDoor(player.door);
+      const entrance=player.door;
+      if (door!==entrance) setDoor(entrance);
       const person=player.neighbour;
       if (neighbour!==person) setNeighbour(person);
-      if (p.swimming && depth.current) depth.current.textContent = Math.max(0,Math.round((-p.y-4)/4))+" m";
+      if (p.swimming && depth.current) {
+        const value=Math.max(0,Math.round((-p.y-4)/4));
+        if(metres!==value) depth.current.textContent=value+" m";
+        metres=value;
+      }
     }
     player.onFrame = update;
     update(player.pose);

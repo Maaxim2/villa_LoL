@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { lampBudget, lampRange, type TravellerLighting } from "./lanterns";
 import { travellerOcclusion, travellerShadow } from "./travellerShadow";
+import { rayScale } from "./explore/renderBudget";
 
 // Secondary rays in view space. Project each segment into the opaque depth
 // buffer, then bisect the first crossing. Reject depth discontinuities so
@@ -145,8 +146,11 @@ export function rayLighting(view:THREE.WebGLRenderTarget, small:boolean) {
     texture:buffer.texture,
     localLights:shadows.uniforms,
     cast:shadows.draw,
+    prepare(renderer:THREE.WebGLRenderer,camera:THREE.Camera) {
+      renderer.compile(quad,camera);
+    },
     draw(renderer:THREE.WebGLRenderer,camera:THREE.Camera,sun:THREE.Vector3,hero?:TravellerLighting) {
-      const ratio=small ? .34 : .53;
+      const ratio=rayScale(view.width,view.height,small);
       buffer.setSize(Math.ceil(view.width*ratio),Math.ceil(view.height*ratio));
       light.value.copy(sun).transformDirection(camera.matrixWorldInverse);
       shadows.draw(renderer,camera,sun,hero);
