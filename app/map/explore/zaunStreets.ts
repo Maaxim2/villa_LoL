@@ -226,9 +226,7 @@ function market(town:Atelier,kit:Ironwork) {
         const r=.35+rng()*.46,Z=z+1.56*i;
         const paint=rng()<.72?color:warm;
         if (staffed && !level && Math.abs(i)<2) continue;
-        orb(paint,X,h+r,Z,r,true,r*1.27);
-        kit.drum(paint,X,h+r*1.67,Z,r*.45,r,true);
-        kit.drum(black,X,h+r*2.65,Z,r*.56,.27);
+        kit.vial(paint,X,h-.06,Z,r);
       }
     }
   }
@@ -313,6 +311,9 @@ export function streets() {
   workshop(kit);
   gutters(kit);
   const shell=town.finish(), decorations=kit.finish();
+  for (const mesh of shell.children) {
+    if(mesh.userData.finish==="slate") mesh.userData.finish="cobbles";
+  }
   const exit=liftStation(true);
   exit.position.set(0,landing,104);
   exit.rotation.y=Math.PI;

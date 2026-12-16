@@ -19,6 +19,7 @@ function ventilator() {
     part.add(new THREE.CylinderGeometry(r,r,.94,24).rotateX(Math.PI/2),color,0,0,z);
   }
   const rotor=part.finish();
+  rotor.userData.finish="tackle";
   rotor.position.set(0,35,-95.12);
   return rotor;
 }
@@ -103,7 +104,8 @@ function vapour(seconds:{value:number},small:boolean) {
 export function zaunEffects(effects:THREE.Scene,small:boolean) {
   const seconds={value:0}, rotor=ventilator();
   effects.add(rotor,runoff(seconds),vapour(seconds,small));
-  return (time:number)=>{
+  return (time:number,layer=effects)=>{
+    if(rotor.parent!==layer) layer.add(rotor);
     rotor.rotation.z=time*.55;
     seconds.value=time;
   };

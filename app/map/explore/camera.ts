@@ -15,10 +15,11 @@ export function followCamera(surface: Surfaces) {
   const camera = new THREE.PerspectiveCamera(57, 1, .32, 2450);
   const target = new THREE.Vector3(), eye = new THREE.Vector3(), lastTarget = new THREE.Vector3();
   let arm = 0, distance = 0, targetY = 0, flying = 0, clearancePitch = 0;
-  let sidePanel=false;
+  let sidePanel=false, reframe=false;
   function resize(w: number, h: number) {
     camera.aspect = w / h;
     sidePanel=h<=540 && w/h>=4/3;
+    reframe=true;
     camera.updateProjectionMatrix();
   }
   let conversationAge=0, bearing=0, room=0;
@@ -45,19 +46,25 @@ export function followCamera(surface: Surfaces) {
   function converse(p:Pose,n:Neighbour,dt:number,animate:boolean,reset:boolean,portrait:number) {
     conversationAge=reset ? 0 : conversationAge+dt;
     const intro=animate ? 1-smoothstep(conversationAge,0,.42) : 0;
-    const h=n.height, focus=n.id==="Veigar" ? .548-portrait*.09 : .66-portrait*.127;
+    const h=n.height, focus=n.id==="Veigar" ? .57-portrait*.223 : n.id==="Urgot" ? .681-portrait*.132
+      : .715-portrait*(n.id==="Leona"?.254:.152);
     const fov=39+portrait*16;
-    const fit=n.id==="Veigar" ? .62+portrait*.36 : n.id==="Urgot" ? .56+portrait*.48
-      : .53+portrait*(n.id==="Leona"?.32:.21);
+    const framing=n.id==="Veigar" ? .57+portrait*.33 : n.id==="Urgot" ? .51+portrait*.42
+      : .418+portrait*(n.id==="Leona"?.29:.237);
+    // The staff and sun disc stick out towards the lens. Give those
+    // silhouettes a horizontal margin on particularly narrow phones.
+    const span=n.id==="Veigar"?.498:n.id==="Leona"?.477:0;
+    const fit=Math.max(framing,Math.min(1.23,span/camera.aspect));
     const size=h/Math.tan(fov*Math.PI/360);
     target.set(n.x-WORLD.w/2,n.y+focus*h,n.z-WORLD.h/2);
     const y=n.y+h*(n.id==="Veigar"?.68:.82);
-    if (reset || camera.fov!==fov) frameSpeaker(p,n,y,size*(fit+.085));
+    if (reset || reframe || camera.fov!==fov) frameSpeaker(p,n,y,size*(fit+.085));
     const reach=Math.min(room,size*(fit+.085*intro));
     eye.set(target.x+reach*Math.sin(bearing),y,target.z+reach*Math.cos(bearing));
-    const changed=reset || camera.fov!==fov || !!camera.view?.enabled!==sidePanel ||
+    const changed=reset || reframe || camera.fov!==fov || !!camera.view?.enabled!==sidePanel ||
       !camera.position.equals(eye) || !lastTarget.equals(target);
     if (changed) {
+      reframe=false;
       lastTarget.copy(target);
       camera.fov=fov;
       // Shift the lens for the side-by-side dialogue on a short screen.

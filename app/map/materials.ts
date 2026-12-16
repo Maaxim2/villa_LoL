@@ -229,6 +229,7 @@ export function mat(kind: MatKind): THREE.MeshStandardMaterial {
     };
     m.customProgramCacheKey=()=>kind==="wood" ? "timber" : "masonry";
   }
+  m.name=kind;
   cache.set(kind, m);
   return m;
 }

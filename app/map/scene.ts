@@ -68,11 +68,6 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   sun.castShadow = true;
   sun.shadow.mapSize.set(small ? 1024 : 2048, small ? 1024 : 2048);
   const sc = sun.shadow.camera as THREE.OrthographicCamera;
-  sc.left = -1100; sc.right = 1100; sc.top = 900; sc.bottom = -900; sc.near = 10; sc.far = 3200;
-  sc.updateProjectionMatrix();
-  sun.shadow.bias = -0.0004;
-  sun.shadow.normalBias = 0.6;
-  sun.shadow.radius = 3;
   const hemi = new THREE.HemisphereLight(0xe2efff, 0xafa1aa, 0.6);
   scene.add(sun, sun.target, hemi);
   const envs: Record<string, THREE.Texture> = {};
@@ -108,10 +103,11 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
   // the opaque world renders this map, before the animated layer is drawn.
   const key=sun.clone();
   key.shadow=sun.shadow;
+  key.target=sun.target;
   const sky=hemi.clone();
   water.effects.add(key,sky);
   const traffic=harbourTraffic(water.effects,marks.galleon);
-  traffic(0);
+  traffic.animate(0);
   water.animate(0);
 
   let width = 1, height = 1, dirty = true;
@@ -173,13 +169,37 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     });
   };
 
+  // The atlas has to cover all six regions. At street level reuse that
+  // same shadow map for nearby buildings and trees, moving the light rig
+  // in discrete steps so a slow camera pan never makes the shadows crawl.
+  const centreShadow = (at?:THREE.Vector3) => {
+    const target=sun.target.position;
+    if(at && target.distanceToSquared(at)<32**2) return;
+    if(at) target.copy(at);
+    else target.set(0,0,0);
+    sun.position.copy(lightPosition(night)).add(target);
+    key.position.copy(sun.position);
+    renderer.shadowMap.needsUpdate=true;
+  };
   const applyNight = (n: boolean) => {
     night = n;
     dirty = true;
-    renderer.shadowMap.needsUpdate = true;
-    sun.position.copy(lightPosition(n));
+    centreShadow();
+    const span=small?85:121;
+    sc.right=exploring?span:1100;
+    sc.top=exploring?span:900;
+    sc.bottom=-sc.top;
+    sc.left=-sc.right;
+    sc.near=exploring?915:10;
+    sc.far=exploring?1780:3200;
+    sc.updateProjectionMatrix();
+    sun.shadow.bias=exploring?-.00008:-.0004;
+    sun.shadow.normalBias=exploring?.127:.6;
+    sun.shadow.radius=exploring?1.7:3;
     water.setNight(n);
     scene.environment = envFor(n);
+    water.effects.environment=exploring?scene.environment:null;
+    water.effects.environmentIntensity=n?.45:.31;
     // At ground level the sky, snow and masonry fill the frame. Leave room
     // for the local lights and keep the overview's brighter illustration.
     if (exploring) {
@@ -197,7 +217,6 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
       hemi.intensity = n ? .79 : 1.05;
       scene.environmentIntensity = n ? .38 : .51;
     }
-    key.position.copy(sun.position);
     key.color.copy(sun.color);
     key.intensity=sun.intensity;
     key.castShadow=exploring;
@@ -300,14 +319,21 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
     },
     summon(region) {
       if (spots) spots.group.visible = false;
-      tour ??= createExploration(terrain,scene,water.effects,small,marks.galleon);
+      tour ??= createExploration(terrain,scene,water.effects,small,marks.galleon,geometryChanged=>{
+        if(!exploring) return;
+        dirty=true;
+        // The new canopy changes the sun's depth map even at rest.
+        if(geometryChanged) renderer.shadowMap.needsUpdate=true;
+      },traffic.vessels);
       exploring = true;
       controls.enabled = false;
       flight = undefined;
       tour.resize(width,height);
       water.setZoom(3);
+      water.setSky(tour.skyPhoto);
+      const player=tour.show(region);
       applyNight(night);
-      return tour.show(region);
+      return player;
     },
     leaveExploration() {
       tour?.hide();
@@ -347,20 +373,21 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean, dpr: n
       if (!active && !dirty && skipAmbient) return false;
       const changed = dirty;
       dirty = false;
-      if(changed) water.fadeLights(active?.camera.position);
+      if(changed) water.fadeLights(active?.camera.position,active?.player.speaker && !active.player.inside?scene:undefined);
       if (moving) {
         if (previous) elapsed += Math.min(time-previous,130)/1000;
         previous = time;
         water.animate(elapsed);
-        traffic(elapsed);
       }
+      if(moving || changed) traffic.animate(elapsed,active?.flock);
       const world=active?.world ?? scene;
+      if(active && changed && world===scene) centreShadow(active.camera.position);
       if(world!==lastWorld) {
         renderer.shadowMap.needsUpdate=true;
         lastWorld=world;
       }
       cached.draw(world,active?.effects ?? water.effects,active?.camera ?? camera,{
-        changed,night,sun:active?.sun ?? sun.position,undersea:active?.submerged,seconds:elapsed,
+        changed,night,sun:active?.sun ?? lightPosition(night),undersea:active?.submerged,seconds:elapsed,
         hero:active?.lighting,poseChanged,conversation:!!active?.player.speaker,
         underground:active?.player.inside?.lift,
       });

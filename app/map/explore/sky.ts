@@ -1,20 +1,40 @@
 import * as THREE from "three";
 import { mulberry32 } from "../terrain";
+import type { Textures } from "./textures";
 
 // Shared by the directional light, sky disc and its reflection in the sea.
 const sun = new THREE.Vector3(-920,890,410), moon = new THREE.Vector3(730,890,410);
 export const lightPosition = (night:boolean) => night ? moon : sun;
 export const horizonColor = "mix(vec3(.68,.598,.495),vec3(.027,.062,.123),night)";
 
+// Upper hemisphere of the Kloofendal sky. Its photographed sun is at
+// u=.602, elevation 38°. Rotate the panorama with the actual light and
+// match the elevation without moving the horizon or the zenith.
+export const skySample = `
+  uniform sampler2D cloudPhoto;
+  vec3 cloudsAt(vec3 ray,vec3 source,float lod) {
+    float u=.602+(atan(ray.z,ray.x)-atan(source.z,source.x))*.159155;
+    float v=.63662*asin(clamp(ray.y,0.,1.));
+    float shift=.63662*asin(normalize(source).y)-.425;
+    v-=shift*sin(v*3.141593);
+    vec3 day=textureLod(cloudPhoto,vec2(u,v),lod).rgb;
+    vec3 dark=day*vec3(.042,.071,.129);
+    return mix(day,dark,night);
+  }
+`;
+
 /** The atlas never sees the horizon. At eye level the dome follows the
  * camera, with layered clouds, a moonlit star field or a low afternoon sun. */
-export function horizon() {
+export function horizon(textures:Textures) {
+  const photo=textures.get("sky");
   const rng = mulberry32(147);
   const field = new THREE.DataTexture(Uint8Array.from({ length: 256**2 }, () => rng()*256),256,256,THREE.RedFormat);
   field.wrapS = field.wrapT = THREE.RepeatWrapping;
   field.minFilter = field.magFilter = THREE.LinearFilter;
   field.needsUpdate = true;
-  const uniforms = { field: {value:field}, night: {value:0}, time: {value:0}, source: {value:sun} };
+  const uniforms = { field: {value:field}, night: {value:0}, time: {value:0}, source: {value:sun},
+    cloudPhoto:{value:photo},ready:{value:false} };
+  const unbind=textures.whenReady("sky",()=>{ uniforms.ready.value=true; });
   const material = new THREE.ShaderMaterial({
     side: THREE.BackSide, depthWrite:false, uniforms,
     vertexShader:`
@@ -29,6 +49,8 @@ export function horizon() {
       uniform float night, time;
       uniform vec3 source;
       uniform sampler2D field;
+      uniform bool ready;
+      ${skySample}
       float noiseAt(vec2 p) { return texture2D(field,p/256.).r; }
       float layers(vec2 p) {
         return noiseAt(p)*.49 + noiseAt(p*2.08)*.26 + noiseAt(p*4.32)*.15
@@ -50,6 +72,7 @@ export function horizon() {
         vec3 zenith = mix(vec3(.023,.12,.38),vec3(.001,.003,.021),night);
         vec3 sky = mix(horizon,middle,1.-exp(-y*6.));
         sky = mix(sky,zenith,smoothstep(.03,.94,y));
+        if(ready) sky=mix(sky,cloudsAt(ray,source,0.),mix(.91,.67,night));
         float d = distance(ray,normalize(source));
         vec3 light = mix(vec3(1.,.51,.18),vec3(.33,.64,1.),night);
         sky += (.106/(.048+10.*d*d)+.096*exp(-2.*d))*light*mix(1.,.28,night);
@@ -60,7 +83,7 @@ export function horizon() {
           float aurora = exp(-abs(ray.y-.42-.19*ray.x)*11.) * layers(coords*13.);
           sky += vec3(.02,.076,.118)*aurora;
         }
-        float disc = 1.-smoothstep(.043,.045,d);
+        float disc = 1.-smoothstep(.018,.021,d);
         sky += disc*mix(vec3(1.7,1.52,1.08), vec3(.57,.74,.91)*(.62+layers(ray.xy*110.)), night);
         vec2 cloudUV = p*vec2(4.35,7.4)+vec2(time*.021,-time*.013);
         float density = layers(cloudUV)+.23*layers(cloudUV*2.3);
@@ -68,7 +91,7 @@ export function horizon() {
         vec3 clouds = mix(vec3(.81,.8,.76),vec3(.023,.047,.096),night);
         clouds *= 1.26 - .64*smoothstep(.55,.89,density);
         clouds += light*exp(-d*3.)*mix(.48,.12,night);
-        sky = mix(sky,clouds,cover*.88);
+        sky = mix(sky,clouds,cover*(ready?.096:.88));
         gl_FragColor = vec4(mix(horizon,sky,smoothstep(0.,.09,y)),1.);
         #include <colorspace_fragment>
       }`,
@@ -77,13 +100,13 @@ export function horizon() {
   dome.frustumCulled = false;
   dome.renderOrder = -1;
   return {
-    dome,
+    dome,photo,
     update(camera: THREE.Camera, night: boolean, time: number) {
       dome.position.copy(camera.position);
       uniforms.source.value = lightPosition(night);
       uniforms.night.value = Number(night);
       uniforms.time.value = time;
     },
-    dispose: () => field.dispose(),
+    dispose() { unbind(); field.dispose(); },
   };
 }

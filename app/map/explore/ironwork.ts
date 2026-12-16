@@ -77,6 +77,10 @@ export function ironwork() {
   const shapes={
     plate:new THREE.BoxGeometry(), pipe:new THREE.CylinderGeometry(1,1,1,12),
     orb:new THREE.SphereGeometry(1,14,9), band:new THREE.TorusGeometry(1,.055,5,36),
+    flask:new THREE.LatheGeometry([
+      [.01,0],[.57,0],[.72,.07],[.72,.17],[.91,.4],[1,.77],[.99,1.14],
+      [.86,1.48],[.64,1.72],[.41,1.88],[.38,2.1],[.38,2.35],[.48,2.39],[.48,2.56],[.32,2.61],
+    ].map(([r,h])=>new THREE.Vector2(r,h)),20),
   };
   type Shape=keyof typeof shapes;
   const paints=[metal,bulb];
@@ -109,6 +113,15 @@ export function ironwork() {
     tmp.rotation.set(0,0,0);
     tmp.scale.set(r,h,r);
     store("orb",color,lit);
+  }
+  function vial(color:number,x:number,y:number,z:number,r:number) {
+    tmp.position.set(x,y,z);
+    tmp.rotation.set(0,0,0);
+    tmp.scale.setScalar(r);
+    store("flask",color,true);
+    drum(brass,x,y+r*2.15,z,r*.42,r*.19);
+    drum(0x743420,x,y+r*2.53,z,r*.32,r*.44);
+    drum(black,x,y+r*2.84,z,r*.36,r*.12);
   }
   function ring(color:number,x:number,y:number,z:number,r:number,lit=false,yaw=0) {
     tmp.position.set(x,y,z);
@@ -145,18 +158,57 @@ export function ironwork() {
     const c=new THREE.Color();
     batches.forEach((batch,i)=>{
       for(const [kind,instances] of batch) {
-        const mesh=new THREE.InstancedMesh(shapes[kind],paints[i],instances.length);
+        const mesh=new THREE.InstancedMesh(shapes[kind],kind==="flask"?bottles():paints[i],instances.length);
         instances.forEach(({pose,color},j)=>{
           mesh.setMatrixAt(j,pose);
           mesh.setColorAt(j,c.setHex(color));
         });
         mesh.userData.decorative=true;
+        if (i===0) mesh.userData.finish="pipework";
         mesh.receiveShadow=i===0;
         group.add(mesh);
       }
     });
     return group;
   }
-  return {box,pipe,drum,orb,ring,conduit,railing,lamp,finish,dispose:()=>roughness.dispose()};
+  return {box,pipe,drum,orb,vial,ring,conduit,railing,lamp,finish,dispose:()=>roughness.dispose()};
 }
 export type Ironwork=ReturnType<typeof ironwork>;
+
+/** Refract a bright interior through a dark glass rim. The fill line and
+ * air bubbles are fixed to each vessel, the reflections to the camera. */
+function bottles() {
+  const m=new THREE.MeshBasicMaterial();
+  m.onBeforeCompile=shader=>{
+    const varying="varying vec3 vial, toEye, glassNormal; varying float batch;\n";
+    shader.vertexShader=varying+shader.vertexShader.replace("#include <project_vertex>",`
+      #include <project_vertex>
+      vial=position;
+      toEye=-mvPosition.xyz;
+      glassNormal=normalMatrix*mat3(instanceMatrix)*normal;
+      batch=fract(dot(instanceMatrix[3].xz,vec2(.132,.319)));
+    `);
+    shader.fragmentShader=varying+shader.fragmentShader.replace("#include <color_fragment>",`
+      #include <color_fragment>
+      vec3 n=normalize(glassNormal), v=normalize(toEye);
+      float cosTheta=clamp(dot(n,v),0.,1.);
+      float rim=pow(1.-cosTheta,2.7);
+      float h=vial.y-(.88+batch*.87)+.095*cosTheta;
+      float aa=max(.012,fwidth(h)*.7);
+      float liquid=1.-smoothstep(-aa,aa,h);
+      float line=1.-smoothstep(.0,.051+aa,abs(h));
+      vec2 uv=vec2(atan(vial.z,vial.x),vial.y)*vec2(5.,3.)+batch*31.;
+      vec2 p=fract(uv)-.5;
+      float gas=fract(sin(dot(floor(uv),vec2(13.45,7.88)))*118.37);
+      float bubbles=(1.-smoothstep(.02,.13+aa,abs(length(p)-.13)))*step(.81,gas)*liquid;
+      vec3 r=reflect(-v,n);
+      float glint=pow(max(0.,dot(r,normalize(vec3(-.69,.75,.93)))),39.);
+      float rail=exp(-92.*abs(r.x-.54))*max(0.,1.-abs(r.y));
+      float glow=(.29+.79*cosTheta)*liquid+line*.39+.16*(1.-rim);
+      glow*=smoothstep(.0,.44,vial.y);
+      diffuseColor.rgb=diffuseColor.rgb*glow+vec3(.014,.019,.016);
+      diffuseColor.rgb+=vec3(.66,.93,1.)*(.22*rim+.8*glint+.35*rail+.23*bubbles+.19*line);
+    `);
+  };
+  return m;
+}

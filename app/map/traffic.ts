@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { model } from "./model";
 import { WORLD } from "./trail";
+import type { seabirds } from "./explore/wildlife";
 
 const tau=2*Math.PI;
 const X=WORLD.w/2,Z=WORLD.h/2;
@@ -31,7 +32,9 @@ function rig(colour:number){
     sail.computeVertexNormals();
     m.add(sail,s>0 ? 0xffe6bc:colour,0,0,0);
   }
-  return m.finish();
+  const ship=m.finish();
+  ship.userData.finish="rigging";
+  return ship;
 }
 
 function zeppelin(){
@@ -57,6 +60,7 @@ function zeppelin(){
   m.add(new THREE.SphereGeometry(3,10,8),gold,32,0,0);
   m.beam(gold,-14,-18,0,9,1,1);
   const ship=m.finish();
+  ship.userData.finish="rigging";
   const rotor=new THREE.Mesh(new THREE.BoxGeometry(.8,11,1.2),new THREE.MeshStandardMaterial({color:0xaf6b30}));
   rotor.position.set(-18,-18,0);
   ship.add(rotor);
@@ -90,10 +94,11 @@ function wake(){
 
 /** One flock mesh, with separate shoulder and wrist angles. Birds glide
  * and bank through turns on slightly different beats. */
+const zones=[[348,782,101,77,92],[744,633,101,70,102],[1231,520,122,84,138],[361,362,99,69,106]];
+export const gullCount=zones.length*5;
 function gulls(effects:THREE.Scene){
-  const zones=[[348,782,101,77,92],[744,633,101,70,102],[1231,520,122,84,138],[361,362,99,69,106]];
   const g=new THREE.BufferGeometry();
-  const count=zones.length*5;
+  const count=gullCount;
   const p=new THREE.BufferAttribute(new Float32Array(count*9*3),3).setUsage(THREE.DynamicDrawUsage);
   g.setAttribute("position",p);
   const indices:number[]=[], paint:number[]=[];
@@ -111,7 +116,8 @@ function gulls(effects:THREE.Scene){
   const birds=new THREE.Mesh(g,new THREE.MeshBasicMaterial({side:THREE.DoubleSide, vertexColors:true}));
   birds.frustumCulled=false;
   effects.add(birds);
-  return (time:number)=>{
+  return (time:number,flock?:ReturnType<typeof seabirds>)=>{
+    birds.visible=!flock;
     zones.forEach(([cx,cz,rx,rz,alt],j)=>{
       for(let i=0;i<5;i++){
         const s=(j*5+i)*9;
@@ -119,13 +125,19 @@ function gulls(effects:THREE.Scene){
         const dx=Math.cos(phase),dz=Math.sin(phase), width=rx+(i%2?7:-6);
         const x=cx-X+dx*width,z=cz-Z+dz*(rz+i*3);
         const y=alt+Math.sin(phase*2+i)*6+i*2.1;
-        p.setXYZ(s,x-dz*1.9,y,z+dx*1.9);
         const beat=time*10.4+i*3.9;
         const glide=THREE.MathUtils.smoothstep(Math.sin(time*1.37+i*.72),-.38,.46);
+        const lift=.16+.63*Math.sin(beat)*glide;
+        const flex=-.19+.32*Math.sin(beat-1.6)*glide;
+        if(flock) {
+          flock.place(j*5+i,x,y,z,-Math.atan2(dx*(rz+i*3),-dz*width),lift,lift+flex);
+          continue;
+        }
+        p.setXYZ(s,x-dz*1.9,y,z+dx*1.9);
         for(const side of [-1,1]){
           const a=s+(side===1?1:5);
-          const shoulder=side*.19+.16+.63*Math.sin(beat)*glide;
-          const wrist=shoulder-.19+.32*Math.sin(beat-1.6)*glide;
+          const shoulder=side*.19+lift;
+          const wrist=shoulder+flex;
           const reach=2.65*Math.cos(shoulder), rise=2.65*Math.sin(shoulder);
           const tip=reach+3.4*Math.cos(wrist);
           p.setXYZ(a,x+dz*1.3,y-.27,z-dx*1.3);
@@ -135,22 +147,25 @@ function gulls(effects:THREE.Scene){
         }
       }
     });
-    p.needsUpdate=true;
+    if(flock) flock.flush();
+    else p.needsUpdate=true;
   };
 }
 
 export function harbourTraffic(effects:THREE.Scene, galleon:THREE.Group){
+  const vessels=new THREE.Group();
   const fleet=channels.map((path,i)=>{
     const ship=rig([0xb94f35,0x3c847a,0xe5993b][i]);
     const foam=wake();
-    effects.add(ship,foam);
+    vessels.add(ship,foam);
     return {path,ship,foam};
   });
   const a=zeppelin();
   const birds=gulls(effects);
-  effects.add(a.ship,galleon);
+  vessels.add(a.ship,galleon);
+  effects.add(vessels);
   const at=new THREE.Vector3(), tangent=new THREE.Vector3();
-  return (time:number)=>{
+  function animate(time:number,flock?:ReturnType<typeof seabirds>) {
     // The discoverable vessel remains at anchor inside its picking volume.
     galleon.position.y=.46+Math.sin(time*1.8)*.89;
     galleon.rotation.set(.053*Math.sin(time*1.87),.43+.036*Math.sin(time*.54),.032*Math.sin(time*1.27),"YXZ");
@@ -170,6 +185,7 @@ export function harbourTraffic(effects:THREE.Scene, galleon:THREE.Group){
     a.ship.position.set(1230-X+149*Math.cos(turn),135+5.4*Math.sin(.53*time),551-Z+116*Math.sin(turn));
     a.ship.rotation.set(.075*Math.sin(turn*2),-Math.atan2(116*Math.cos(turn),-149*Math.sin(turn)),.034*Math.cos(time*.49),"YXZ");
     a.rotor.rotation.x=time*11;
-    birds(time);
-  };
+    birds(time,flock);
+  }
+  return {animate,vessels};
 }

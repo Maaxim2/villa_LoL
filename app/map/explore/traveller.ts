@@ -5,6 +5,8 @@ import { glider, mantle } from "./mantle";
 import { HEIGHT, RUN, WALK, type Pose } from "./movement";
 import { wingTrail } from "./trail";
 import type { Surfaces } from "./surfaces";
+import { travelClothes } from "./tailoring";
+import type { Textures } from "./textures";
 
 const ink = 0x12162c, navy = 0x243766, blue = 0x225891, teal = 0x06878c;
 const hide = 0x763e2a, boot = 0x3e2730, gold = 0xe9a64a, trim = 0xffdc83;
@@ -197,8 +199,8 @@ function stroke(leg:Leg, phase:number, effort:number, swim:number) {
   ankle.rotation.x = lerp(ankle.rotation.x,-.79+.15*Math.sin(kick-1),swim);
 }
 
-export function traveller(surface: Surfaces) {
-  const fabric = new THREE.MeshStandardMaterial({vertexColors:true, roughness:.54, metalness:.16, side:THREE.DoubleSide});
+export function traveller(surface: Surfaces, textures:Textures) {
+  const fabric = travelClothes(textures);
   const glow = new THREE.MeshBasicMaterial({vertexColors:true, side:THREE.DoubleSide});
   // Isolate the animated silhouette for the light cameras. The additive
   // trails and summoning effects stay out of the depth pass.
@@ -208,7 +210,7 @@ export function traveller(surface: Surfaces) {
   root.add(hips);
   hips.add(chest);
   chest.add(head,back);
-  const cape = mantle(chest);
+  const cape = mantle(chest,textures);
   const legs = [-1,1].map(s=>limbs(hips,chest,s,fabric));
   const { wing:right, end } = glider(), left = right.clone();
   const wings = [left,right];

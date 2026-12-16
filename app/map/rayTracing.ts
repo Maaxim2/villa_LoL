@@ -144,6 +144,7 @@ export function rayLighting(view:THREE.WebGLRenderTarget, small:boolean) {
   return {
     texture:buffer.texture,
     localLights:shadows.uniforms,
+    cast:shadows.draw,
     draw(renderer:THREE.WebGLRenderer,camera:THREE.Camera,sun:THREE.Vector3,hero?:TravellerLighting) {
       const ratio=small ? .34 : .53;
       buffer.setSize(Math.ceil(view.width*ratio),Math.ceil(view.height*ratio));

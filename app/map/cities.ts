@@ -347,7 +347,7 @@ export function harbour(t:Terrain,lights:THREE.Mesh[]) {
       put("wall","timber",X,-base+8.4,Z,4,3.8,5.6,yaw);
     }
     for(let i=-3;i<=3;i++){
-      put("wall",i%2?"ivory":x===68?"navy":"red",x+i*2.5*Math.cos(yaw),-base+16.9,z-i*2.5*Math.sin(yaw),2.52,.72,12,yaw,.24);
+      put("awning",i%2?"ivory":x===68?"navy":"red",x+i*2.5*Math.cos(yaw),-base+16.9,z-i*2.5*Math.sin(yaw),2.52,.72,12,yaw,.24);
     }
   }
   return town.finish();

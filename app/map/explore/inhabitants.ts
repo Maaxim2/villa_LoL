@@ -6,19 +6,48 @@ import { solarGuardian, spiritWalker } from "./mountain";
 import type { Champion, Neighbour } from "./residents";
 import type { Surfaces } from "./surfaces";
 import { captain, wanderer } from "./wayfarers";
+import { costume, type Costume } from "./costume";
+import { fitCaptain } from "./captain";
+import { fitWanderer } from "./wanderer";
+import { fitMachinist } from "./machinist";
+import { fitSorcerer } from "./sorcerer";
+import { fitGuardian } from "./guardian";
+import { fitWalker } from "./walker";
+import type { Textures } from "./textures";
 
 const build={
   MissFortune:captain, Yone:wanderer, Urgot:machinist, Veigar:sorcerer,
   Leona:solarGuardian, Udyr:spiritWalker,
 };
 
-function actor(n:Neighbour,surface:Surfaces) {
-  const {root,animate}=build[n.id](), group=new THREE.Group();
-  animate(0,0,false);
-  const bounds=new THREE.Box3().setFromObject(root,true);
-  root.scale.setScalar(n.height/(bounds.max.y-bounds.min.y));
-  root.position.y=-bounds.min.y*root.scale.y;
-  root.traverse(o=>{ if (o instanceof THREE.Mesh) o.receiveShadow=true; });
+const outfit:Record<Champion,(rig:Costume)=>void>={
+  MissFortune:fitCaptain,Yone:fitWanderer,Urgot:fitMachinist,Veigar:fitSorcerer,
+  Leona:fitGuardian,Udyr:fitWalker,
+};
+
+function actor(n:Neighbour,surface:Surfaces,textures:Textures) {
+  // Isolate the body from the marker and contact patch for the light camera.
+  const root=new THREE.Scene(), group=new THREE.Group();
+  const fit=outfit[n.id], sheet=textures.get(`npc/${n.id}`);
+  let detailed=false;
+  function dress() {
+    if(!sheet.userData.ready) return build[n.id]();
+    const rig=costume(n.id,textures);
+    fit(rig);
+    detailed=true;
+    return rig.finish();
+  }
+  function mount(figure:ReturnType<typeof dress>) {
+    figure.animate(0,0,false);
+    const bounds=new THREE.Box3().setFromObject(figure.root,true);
+    const scale=n.height/(bounds.max.y-bounds.min.y);
+    figure.root.scale.setScalar(scale);
+    figure.root.position.y=-bounds.min.y*scale;
+    figure.root.traverse(o=>{ if (o instanceof THREE.Mesh) o.receiveShadow=true; });
+    root.add(figure.root);
+    return figure.animate;
+  }
+  let animate=mount(dress());
   group.name=n.name;
   group.position.set(n.x-WORLD.w/2,n.y,n.z-WORLD.h/2);
   // Project the contact patch onto the actual boards, steps or snow.
@@ -50,9 +79,21 @@ function actor(n:Neighbour,surface:Surfaces) {
   const phase=n.x*.34;
   root.rotation.y=n.angle;
   function update(p:Pose,d:number,time:number,dt:number,bearing?:number) {
+    if(!detailed && sheet.userData.ready) {
+      const release=new Set<THREE.BufferGeometry | THREE.Material>();
+      root.traverse(o=>{
+        if(o instanceof THREE.Mesh) {
+          release.add(o.geometry);
+          release.add(o.material);
+        }
+      });
+      release.forEach(item=>item.dispose());
+      root.clear();
+      animate=mount(dress());
+    }
     const t=time+phase;
     const talking=bearing!==undefined;
-    const turn=directionDelta(n.angle,talking ? bearing-.17 : Math.atan2(p.x-n.x,p.z-n.z));
+    const turn=directionDelta(n.angle,talking ? bearing-.07 : Math.atan2(p.x-n.x,p.z-n.z));
     const look=turn*(1-THREE.MathUtils.smoothstep(d,14,30));
     const torso=n.angle+look*.84;
     const snap=!group.visible || !dt || talking;
@@ -63,14 +104,16 @@ function actor(n:Neighbour,surface:Surfaces) {
     marker.rotation.y=t*1.14;
     group.visible=true;
   }
-  return {group,update};
+  return {group,root,update};
 }
 
 /** Construct a local character only when first approaching their district.
  * The figures belong to the animated layer, never the relief-map cache. */
-export function inhabitants() {
+export function inhabitants(textures:Textures) {
   const group=new THREE.Group(), loaded=new Map<Champion,ReturnType<typeof actor>>();
+  const casters:THREE.Scene[]=[];
   function update(people:Neighbour[],p:Pose,surface:Surfaces,time:number,dt:number,speaker?:Neighbour,bearing?:number) {
+    casters.length=0;
     for(const [id,a] of loaded) {
       if (!people.some(n=>n.id===id)) a.group.visible=false;
     }
@@ -82,12 +125,13 @@ export function inhabitants() {
         continue;
       }
       if (!a) {
-        a=actor(n,surface);
+        a=actor(n,surface,textures);
         group.add(a.group);
         loaded.set(n.id,a);
       }
       a.update(p,d,time,dt,speaker===n ? bearing : undefined);
+      if(!speaker && d<29) casters.push(a.root);
     }
   }
-  return {group,update};
+  return {group,update,casters};
 }

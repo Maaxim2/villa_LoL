@@ -39,6 +39,7 @@ function vault() {
 function buildingParts() {
   return {
     wall: new THREE.BoxGeometry(),
+    awning: new THREE.BoxGeometry(1,1,1,6,1,7),
     round: new THREE.CylinderGeometry(.5,.5,1,16),
     flare: new THREE.CylinderGeometry(.5,.39,1,16),
     taper: new THREE.CylinderGeometry(.37,.5,1,12),
@@ -155,9 +156,10 @@ export const atelier = (nightLights: THREE.Mesh[]) => {
     if (buildings.length) group.userData.buildings=buildings;
     for(const [part,set] of batches) for (const [material,transforms] of set) {
       const m = palette[material];
-      if (m.map) courses(part,parts[part]);
+      courses(part,parts[part]);
       const mesh = new THREE.InstancedMesh(parts[part],m,transforms.length);
       mesh.name = part;
+      mesh.userData.finish = material;
       transforms.forEach((tr,i)=>mesh.setMatrixAt(i,tr));
       mesh.castShadow = mesh.receiveShadow = !m.emissiveIntensity || m.emissive.getHex()===0;
       if (!mesh.castShadow) nightLights.push(mesh);
