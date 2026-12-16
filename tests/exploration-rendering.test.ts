@@ -4,7 +4,7 @@ import { backdrop } from "../app/map/backdrop";
 import { pageAnimationsPaused, pausePageAnimations } from "../app/pageAnimations";
 import { WORLD } from "../app/map/trail";
 import { createMovement } from "../app/map/explore/movement";
-import { motionStep, pixelRatio, rayScale, renderBudget } from "../app/map/explore/renderBudget";
+import { atlasRatio, motionStep, rayScale, renderBudget, resolutionPlan } from "../app/map/explore/renderBudget";
 import { lightPosition } from "../app/map/explore/sky";
 import { shadowSpan, snapShadow, streetShadows } from "../app/map/explore/sunlight";
 import { sceneryVisibility } from "../app/map/explore/visibility";
@@ -12,6 +12,7 @@ import { doorModels, type Door } from "../app/map/explore/doorways";
 import { inhabitants } from "../app/map/explore/inhabitants";
 import { residents } from "../app/map/explore/residents";
 import { explorationTextures } from "../app/map/explore/textures";
+import { sceneryFinishes } from "../app/map/explore/finishes";
 import { travellerLighting } from "../app/map/lanterns";
 import { followCamera } from "../app/map/explore/camera";
 
@@ -22,6 +23,7 @@ const traveller=()=>{
 };
 
 describe("exploration rendering budget",()=>{
+  const fullHD=resolutionPlan(1920,1080,1,false,16384);
   it("resumes the page only after the last full-screen layer closes",()=>{
     vi.stubGlobal("document",{hidden:false});
     try {
@@ -109,10 +111,10 @@ describe("exploration rendering budget",()=>{
   });
 
   it("ignores idle frames, pauses and a single slow upload",()=>{
-    const budget=renderBudget();
+    const budget=renderBudget(fullHD);
     for(let i=1;i<=200;i++) budget.frame(i*40,false);
     for(let i=1;i<=250;i++) budget.frame(9000+i*16.7+(i>10?115:0)+(i>152?5000:0),true);
-    expect(budget.scale).toBe(1);
+    expect(budget.ratio).toBe(1.25);
   });
 
   it("smooths an isolated stall without losing travel time or replaying a pause",()=>{
@@ -135,15 +137,25 @@ describe("exploration rendering budget",()=>{
 
   it("reacts to repeated missed refreshes as well as very slow hardware",()=>{
     for(const frameTime of [0,180]) {
-      const budget=renderBudget();
+      const budget=renderBudget(fullHD);
       let t=1;
-      for(let i=1;i<=55;i++) budget.frame(t+=frameTime || (i%5===0?2:1)*1000/60,true);
-      expect(budget.scale).toBeLessThan(1);
+      for(let i=1;i<=95;i++) budget.frame(t+=frameTime || (i%5===0?2:1)*1000/60,true);
+      expect(budget.ratio).toBeLessThan(1.25);
     }
   });
 
-  it("backs off on sustained slow motion, and recovers only with prolonged headroom",()=>{
-    const budget=renderBudget();
+  it("avoids reallocating the canvas for short bursts of dropped frames",()=>{
+    const budget=renderBudget(fullHD);
+    let t=1;
+    for(let i=0;i<4;i++) {
+      for(let j=0;j<44;j++) budget.frame(t+=j%5===0?1000/30:1000/60,true);
+      for(let j=0;j<160;j++) budget.frame(t+=10,true);
+      expect(budget.ratio).toBe(1.25);
+    }
+  });
+
+  it("uses the display resolution before sacrificing native pixels and backs off after a failed promotion",()=>{
+    const budget=renderBudget(fullHD);
     let t=1;
     const run=(n:number,ms:number)=>{
       let changes=0;
@@ -152,37 +164,99 @@ describe("exploration rendering budget",()=>{
     };
     expect(run(20,32)).toBe(0);
     expect(run(12,32)).toBe(1);
-    const lower=budget.scale;
-    expect(lower).toBeLessThan(1);
-    expect(run(220,16.7)).toBe(0);
-    expect(run(450,10)).toBe(0);
-    expect(run(370,10)).toBe(1);
-    expect(budget.scale).toBe(1);
+    expect(budget.ratio).toBe(1);
+    expect(run(120,16.7)).toBe(0);
+    expect(run(100,16.7)).toBe(1);
+    expect(budget.ratio).toBe(1.125);
+    // Let the mixed window finish and stop the overload as soon as the
+    // renderer returns to native, within two seconds of active motion.
+    const deadline=t+2000;
+    while(t<deadline && budget.ratio>1) budget.frame(t+=24,true);
+    expect(budget.ratio).toBe(1);
+    expect(run(900,10)).toBe(0);
+    expect(run(720,10)).toBe(1);
     run(300,40);
-    expect(budget.scale).toBeGreaterThan(.6);
+    expect(budget.ratio).toBe(.65);
     expect(run(250,40)).toBe(0);
   });
 
   it("can recover on a display capped at 60 Hz",()=>{
-    const budget=renderBudget();
-    for(let i=1;i<=30;i++) budget.frame(33*i,true);
-    expect(budget.scale).toBeLessThan(1);
-    for(let i=0;i<1300;i++) budget.frame(1000+i*1000/60,true);
-    expect(budget.scale).toBe(1);
+    const budget=renderBudget(fullHD);
+    let t=1;
+    for(let i=0;i<56;i++) budget.frame(t+=33,true);
+    expect(budget.ratio).toBeLessThan(1);
+    for(let i=0;i<740;i++) budget.frame(t+=1000/60,true);
+    expect(budget.ratio).toBe(1.25);
+  });
+
+  it("tries extra detail at a steady 60 Hz and backs off if it costs refreshes",()=>{
+    const budget=renderBudget(fullHD);
+    let t=1;
+    const run=(frames:number,ms=1000/60)=>{
+      for(let i=0;i<frames;i++) budget.frame(t+=ms,true);
+    };
+    run(600);
+    expect(budget.ratio).toBe(1.25);
+    run(85);
+    expect(budget.ratio).toBe(1.4);
+    // A missed refresh every tenth frame drops the rate to about 55 fps.
+    for(let i=0;i<16;i++) {run(9);run(1,1000/30);}
+    expect(budget.ratio).toBe(1.25);
+    run(780);
+    expect(budget.ratio).toBe(1.25);
+    // The failed step has a 15 s cooldown, then each further step
+    // needs just over ten seconds with no dropped refreshes.
+    run(40*60);
+    expect(budget.ratio).toBe(2);
+  });
+
+  it("does not mistake occasional missed refreshes for spare capacity at 60 Hz",()=>{
+    const budget=renderBudget(fullHD);
+    let t=1;
+    for(let i=0;i<1800;i++) budget.frame(t+=(i%120===0?2:1)*1000/60,true);
+    expect(budget.ratio).toBe(1.25);
   });
 
   it("recovers across short walks but never counts the idle time in between",()=>{
-    const budget=renderBudget();
+    const budget=renderBudget(fullHD);
     let t=1;
     for(let i=0;i<30;i++) budget.frame(t+=33,true);
-    const low=budget.scale;
-    expect(low).toBeLessThan(1);
-    for(let walk=0;walk<10;walk++) {
+    const low=budget.ratio;
+    expect(low).toBe(1);
+    for(let walk=0;walk<5;walk++) {
       for(let i=0;i<260;i++) budget.frame(t+=35,false);
-      if(walk<8) expect(budget.scale).toBe(low);
+      if(walk<4) expect(budget.ratio).toBe(low);
       for(let i=0;i<80;i++) budget.frame(t+=10,true);
     }
-    expect(budget.scale).toBe(1);
+    expect(budget.ratio).toBe(1.125);
+  });
+
+  it("reserves higher supersampling for sustained spare capacity and keeps ray tracing independent",()=>{
+    const normal=renderBudget(fullHD),rays=renderBudget(fullHD);
+    for(let i=1;i<=360;i++) normal.frame(i*10,true);
+    expect(normal.ratio).toBe(1.25);
+    for(let i=361;i<=1900;i++) normal.frame(i*10,true);
+    expect(normal.ratio).toBe(2);
+    for(let i=1;i<=40;i++) rays.frame(i*24,true);
+    normal.reset();
+    rays.reset();
+    expect(rays.ratio).toBe(1.125);
+    expect(normal.ratio).toBe(2);
+  });
+
+  it("keeps characters at 1080p through moderate pressure and recovers with uneven high-refresh timing",()=>{
+    const budget=renderBudget(fullHD);
+    let t=1;
+    for(let i=0;i<111;i++) budget.frame(t+=24,true);
+    expect(budget.ratio).toBe(.875);
+    expect(budget.foreground).toBe(1);
+    // Each group averages 13.5 ms, with a quarter of intervals over 20 ms.
+    for(let i=0;i<250;i++) budget.frame(t+=[6,12,12,24][i%4],true);
+    expect(budget.ratio).toBe(1);
+    expect(budget.foreground).toBe(1);
+    for(let i=0;i<100;i++) budget.frame(t+=45,true);
+    expect(budget.ratio).toBe(.65);
+    expect(budget.foreground).toBe(.65);
   });
 
   it("stops redrawing the entire background after landing",()=>{
@@ -194,16 +268,28 @@ describe("exploration rendering budget",()=>{
     expect(camera.update(p,1/60,false,false)).toBe(false);
   });
 
-  it("bounds the size of the ray pass without upscaling small viewports",()=>{
-    for(const [w,h,dpr] of [[3840,2160,1.75],[1920,1080,1],[390,844,1.75],[640,360,.8]]) {
-      const high=pixelRatio(w,h,dpr,1),low=pixelRatio(w,h,dpr,.62);
-      expect(low).toBeLessThanOrEqual(high);
-      expect(high).toBeLessThanOrEqual(dpr);
-      expect(w*h*high**2).toBeLessThanOrEqual(3000001);
+  it("scales to 4K while respecting the device limit, pixel density, and separate atlas and ray budgets",()=>{
+    for(const [w,h,dpr] of [[3840,2160,1],[1920,1080,2],[2560,1440,1],[1920,1080,1],
+      [390,844,3],[640,360,.8],[5120,1440,1.5],[1366,768,1.25],[1440,900,2]]) {
+      const small=h<700 || w<700;
+      const {levels,native,initial}=resolutionPlan(w,h,dpr,small,4096);
+      expect(levels).toContain(native);
+      expect(levels[initial]).toBeGreaterThan(0);
+      if(!small) expect(levels[initial]).toBeGreaterThanOrEqual(atlasRatio(w,h,dpr));
+      expect(levels).toEqual([...new Set(levels)].sort((a,b)=>a-b));
+      const high=levels.at(-1)!;
+      expect(high).toBeLessThanOrEqual(dpr*(small?1:2));
+      expect(w*h*high**2).toBeLessThanOrEqual(small?2400001:3840*2160+1);
+      expect(Math.max(w,h)*high).toBeLessThanOrEqual(4096);
+      expect(w*h*atlasRatio(w,h,dpr)**2).toBeLessThanOrEqual(3000001);
       expect(w*h*rayScale(w,h,false)**2).toBeLessThanOrEqual(320001);
       expect(w*h*rayScale(w,h,true)**2).toBeLessThanOrEqual(110001);
     }
-    expect(pixelRatio(640,360,.8,.62)).toBe(.8);
+    expect(resolutionPlan(640,360,.8,true,4096).levels).toEqual([.8]);
+    expect(resolutionPlan(3840,2160,1,false,4096).levels.at(-1)).toBe(1);
+    expect(resolutionPlan(1920,1080,2,false,4096).levels.at(-1)).toBe(2);
+    expect(renderBudget(resolutionPlan(390,844,3,true,4096)).ratio).toBeGreaterThan(1.75);
+    expect(atlasRatio(390,844,3)).toBe(1.75);
   });
 });
 
@@ -271,6 +357,45 @@ describe("street shadows",()=>{
 });
 
 describe("visible instances",()=>{
+  it("writes district depth once per opaque shape and restores all atlas instances",()=>{
+    const book=explorationTextures(false,vi.fn()), finishes=sceneryFinishes(book);
+    const scene=new THREE.Scene(), shape=new THREE.BoxGeometry();
+    shape.setAttribute("courses",new THREE.BufferAttribute(new Float32Array(shape.attributes.position.count*4),4));
+    const wall=(x:number,transparent=false)=>{
+      const mesh=new THREE.InstancedMesh(shape,new THREE.MeshStandardMaterial({transparent}),2);
+      mesh.name="wall";
+      if(!transparent) mesh.userData.finish="timber";
+      mesh.count=1;
+      mesh.setMatrixAt(0,new THREE.Matrix4().makeTranslation(x,0,0));
+      return mesh;
+    };
+    const port=new THREE.Group(),city=new THREE.Group();
+    port.userData.buildings=city.userData.buildings=[{}];
+    port.add(wall(2),wall(7),wall(9,true));
+    city.add(wall(17));
+    scene.add(port,city);
+    const originals=port.children.slice();
+    const restore=finishes.dress(scene);
+    const mask=port.children[3] as THREE.InstancedMesh<THREE.BufferGeometry,THREE.MeshBasicMaterial>;
+    expect(port.children).toHaveLength(4);
+    expect(city.children).toHaveLength(2);
+    expect(mask.count).toBe(2);
+    expect(mask.instanceMatrix.array[12]).toBe(2);
+    expect(mask.instanceMatrix.array[28]).toBe(7);
+    expect(mask.material.colorWrite).toBe(false);
+    expect(mask.material.depthWrite).toBe(true);
+    expect(mask.castShadow).toBe(false);
+    expect(mask.renderOrder).toBeLessThan(port.children[0].renderOrder);
+    const released=vi.fn();
+    mask.addEventListener("dispose",released);
+    restore();
+    expect(released).toHaveBeenCalledOnce();
+    expect(port.children).toEqual(originals);
+    expect(city.children).toHaveLength(1);
+    finishes.dispose();
+    book.dispose();
+  });
+
   it("keeps the original tree silhouette when the camera needs a clear line of sight",()=>{
     const scene=new THREE.Scene(), camera=new THREE.PerspectiveCamera(60,1,.1,2450);
     const trunk=new THREE.InstancedMesh(new THREE.CylinderGeometry(),new THREE.MeshStandardMaterial(),1);
