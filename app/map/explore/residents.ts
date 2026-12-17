@@ -21,42 +21,42 @@ export const residents: Resident[] = [
     x:277.1, z:839, head:17, angle:0, radius:1.55, height:9.1,
     greeting:"Tu sens cette odeur de cuivre ? Trois caisses de Piltover sont tombées à la mer. Le manifeste dit qu’elles étaient vides.",
     question:"Et tu le crois ?",
-    answer:"Une caisse vide, ça flotte. Plonge au bout du ponton et ouvre l’œil près des arches.",
+    answer:"Une caisse vide, ça flotte. Ouvre la bouteille sur le ponton. Son message te servira sous l’arche du récif englouti.",
   },
   {
     id:"Yone", name:"Yone", place:"Jardins d’Ionia", tint:"#ff867f",
     x:324, z:400, head:71, angle:-.25, radius:1.45, height:9.6,
     greeting:"Quand le vent s’arrête, un pétale continue de tourner au pied du temple. Il revient toujours au même endroit.",
     question:"Qu’est-ce qui le retient ?",
-    answer:"Un souvenir. J’en connais qui traverseraient la mer pour entendre une dernière fois cette cloche.",
+    answer:"Un souvenir. Dans le Temple des pétales, fais sonner la cloche près du bassin. Commence par le son le plus grave.",
   },
   {
     id:"Urgot", name:"Urgot", place:"Fonderie de Zaun", tint:"#a9ef72",
     x:WORLD.w/2+9, z:WORLD.h/2-70, head:16, angle:-.24, radius:5.7, height:12.4, underground:true,
     greeting:"En haut, les horloges donnent l’heure. Ici, on compte les coups de la pompe. Quand elle se tait, tout le quartier retient son souffle.",
     question:"Qui la fait tourner ?",
-    answer:"Ceux qui vivent sous les passerelles. Piltover prend la lumière et nous laisse la rouille.",
+    answer:"Ceux qui vivent sous les passerelles. Monte l’escalier à l’est du marché. Cette lueur violette, là-haut, ce n’est pas la pompe.",
   },
   {
     id:"Veigar", name:"Veigar", place:"Marché de Zaun", tint:"#d8a2ff",
     x:WORLD.w/2-22, z:WORLD.h/2+6, head:14, angle:1.14, radius:1.45, height:6.7, underground:true,
     greeting:"Ne touche pas à la fiole violette ! Elle contient la nuit entière. Enfin… celle de mardi.",
     question:"Pourquoi mardi ?",
-    answer:"Parce que mercredi, ils ont rallumé les lampes du marché. Va donc admirer mon œuvre depuis la passerelle !",
+    answer:"Parce que mercredi, ils ont rallumé les lampes du marché. Et maintenant j’ai oublié la fiole en haut de la passerelle !",
   },
   {
     id:"Leona", name:"Leona", place:"Sentier de Targon", tint:"#ffcf69",
     x:1326, z:229, head:86, angle:-.54, radius:1.85, height:9.65,
     greeting:"Au lever du jour, les vitres du sanctuaire s’allument une à une. C’est le signal du départ pour les pèlerins.",
     question:"Et ceux qui montent de nuit ?",
-    answer:"Ils suivent l’étoile, tout au nord. Même dans la brume, on voit son reflet sur la neige.",
+    answer:"Ils suivent l’étoile au nord du sentier. De jour, elle se tait. Attends que la lune se lève pour la toucher.",
   },
   {
     id:"Udyr", name:"Udyr", place:"Col des neiges", tint:"#8ceffa",
     x:1342, z:154, head:130, angle:.3, radius:2.05, height:10.2,
     greeting:"Cette neige me rappelle le Freljord. Regarde les traces qui montent du col. Deux pistes, mais un seul voyageur.",
     question:"Tu n’étais pas seul ?",
-    answer:"L’ours marche avec moi. Sur ce versant, il sent l’orage bien avant que je voie les nuages.",
+    answer:"L’ours marche avec moi. Il a senti une étoile tomber dans la neige, en contrebas du col, vers le sud.",
   },
 ];
 
@@ -91,11 +91,13 @@ export function nearby(people:Neighbour[],p:Pose,surface:Surfaces) {
   });
 }
 
-/** Stand clear of a resident's feet while retaining flight over their head. */
-export function occupied(surface:Surfaces,people:Neighbour[]):Surfaces {
+/** Stand clear of people and objects while retaining flight above them. */
+type Obstacle = Pick<Neighbour,"x"|"y"|"z"|"radius"|"height"> & { submerged?: boolean };
+export function occupied(surface:Surfaces,obstacles:Obstacle[]):Surfaces {
   return (x,z,head,radius=0,wet)=>{
     const s=surface(x,z,head,radius,wet);
-    if (!wet) for (const n of people) {
+    for (const n of obstacles) {
+      if (!!wet !== !!n.submerged) continue;
       if ((n.x-x)**2+(n.z-z)**2>=(n.radius+radius)**2) continue;
       if (head<n.y) s.ceiling=Math.min(s.ceiling,n.y);
       else s.floor=Math.max(s.floor,n.y+n.height);

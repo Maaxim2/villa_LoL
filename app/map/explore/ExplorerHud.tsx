@@ -1,14 +1,23 @@
 import { useEffect, useRef, useState } from "react";
 import { Icon } from "../../hextech";
+import { TREASURE_IDS, type TreasureId } from "@/lib/treasures";
+import type { Explorer } from "@/lib/voyage";
 import { lands, WORLD } from "../trail";
 import { bindControls, type Panel } from "./controls";
 import { limits, type Pose } from "./movement";
 import type { Exploration } from "./experience";
 import { residents } from "./residents";
+import { InspectTreasure, TreasureJournal, notes, type TreasureHunt } from "./Treasures";
+import { PartyMarkers, PlayersPanel, useParty } from "./Party";
 import "./explore.css";
+import "./treasures.css";
+import "./party.css";
 
 type Props = {
   player: Exploration;
+  hunt: TreasureHunt;
+  roster: (Explorer & { me?: boolean })[];
+  version: string;
   canvas: HTMLCanvasElement;
   name: (id: typeof lands[number]["id"]) => string;
   night: boolean;
@@ -118,12 +127,32 @@ function Destinations({player,name,close}: Pick<Props,"player" | "name"> & {clos
         </div>
       </div>
     </div>
-    <p>Choisis ta destination. Ton pion et ton Elo restent inchangés.</p>
+    <p>Le voyage est gratuit. Ouvre le Carnet pour trouver les trésors de chaque région.</p>
   </>;
 }
 
-export function ExplorerHud({player, canvas, name, night, motion, tracing, changeTracing, changeLight, changeMotion, leave}: Props) {
+export function ExplorerHud({player, canvas, name, night, motion, tracing, changeTracing, changeLight, changeMotion, leave, hunt, roster, version}: Props) {
   const [panel,setPanel] = useState<Panel>();
+  const close=()=>setPanel(undefined);
+  const party = useParty({player,roster,version,choose:hunt.chooseProfile,close});
+  const labels = party.labels;
+  const [posing,setPosing] = useState(player.posing);
+  const [trial, setTrial] = useState<TreasureId[]>([]);
+  const book = hunt.players.length ? hunt : { ...hunt, found: trial };
+  const [treasure, setTreasure] = useState(player.treasure);
+  // Keep the inspected object until the player dismisses the receipt, even
+  // after saving it removes the proximity prompt.
+  const [inspecting, setInspecting] = useState<TreasureId>();
+  function openPanel(next: Panel) {
+    if (next === "players") party.setFocus(undefined);
+    if (next === "treasure") {
+      const id = player.treasure;
+      if (!id) return;
+      setInspecting(id);
+    }
+    setPanel(next);
+  }
+  useEffect(() => { player.setTreasures(book.found); }, [player, book.found]);
   const [neighbour,setNeighbour]=useState(player.neighbour);
   const [answered,setAnswered]=useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -155,15 +184,44 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
       const el = dialog.current!;
       el.showModal();
       if (panel==="talk") el.querySelector<HTMLButtonElement>(".voyage-reply")?.focus({preventScroll:true});
-      return () => { el.close(); player.speaker=undefined; };
+      // Disabling a completed puzzle's last input can move focus to the
+      // document body. Keep shortcuts working for the lifetime of the modal.
+      const shortcut = (e: KeyboardEvent) => {
+        if (!el.open || e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
+        if (e.target !== document.body && !el.contains(e.target as Node)) return;
+        if ((e.target as Element)?.closest?.("input,textarea,select,[contenteditable=true]")) return;
+        const key = e.key.toLowerCase();
+        if (key !== ({ talk: "e", treasure: "e", travel: "m", journal: "b", help: "?", players:"p" })[panel]) return;
+        e.stopPropagation();
+        e.preventDefault();
+        if (key === "e") el.querySelector<HTMLButtonElement>(".treasure-primary, .voyage-reply")?.click();
+        else setPanel(undefined);
+      };
+      document.addEventListener("keydown", shortcut);
+      return () => {
+        document.removeEventListener("keydown", shortcut);
+        el.close();
+        player.speaker=undefined;
+      };
     }
     canvas.focus({preventScroll:true});
-    return bindControls(player,canvas,stick.current!,lift.current!,descend.current!,setPanel);
+    return bindControls(player,canvas,stick.current!,lift.current!,descend.current!,openPanel);
   }, [player,canvas,panel]);
 
   useEffect(() => {
     let heading=NaN,x=NaN,z=NaN,metres=NaN;
     function update(p: Pose) {
+      if (posing!==player.posing) setPosing(player.posing);
+      labels.current.forEach((element,id)=>{
+        const marker=player.marker(id);
+        const hidden = !marker || (marker.y < .16 && element.dataset.speech === "true");
+        element.dataset.view=hidden ? "away" : "here";
+        if (hidden) return;
+        element.style.left=percent(marker.x);
+        element.style.setProperty("--screen-x", marker.x * 100 + "vw");
+        element.style.top=percent(marker.y);
+        element.dataset.duo=String(marker.duo);
+      });
       const arrow = pointer.current!;
       if(heading!==p.yaw) {
         heading=p.yaw;
@@ -191,6 +249,8 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
       if (door!==entrance) setDoor(entrance);
       const person=player.neighbour;
       if (neighbour!==person) setNeighbour(person);
+      const target=player.treasure;
+      if (treasure!==target) setTreasure(target);
       if (p.swimming && depth.current) {
         const value=Math.max(0,Math.round((-p.y-4)/4));
         if(metres!==value) depth.current.textContent=value+" m";
@@ -200,20 +260,43 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
     player.onFrame = update;
     update(player.pose);
     return () => { player.onFrame = undefined; };
-  },[player,region,flying,atSea,edge,swimming,canDive,blockedAbove,inside,door,neighbour]);
+  },[player,region,flying,atSea,edge,swimming,canDive,blockedAbove,inside,door,neighbour,treasure,labels,posing]);
 
   const location = inside?.lift ? "Zaun" : atSea ? "Haute mer" : name(region);
   const heading = panel === "travel" ? "Voyage rapide" : "Commandes";
   const reply=()=>answered ? setPanel(undefined) : setAnswered(true);
-  return <div className="voyage" data-flying={flying || swimming} data-speaking={panel==="talk"}>
-    <button className="voyage-map" aria-label="Voyage rapide" aria-keyshortcuts="M" title="Voyage rapide (M)" onClick={()=>setPanel("travel")}>
-      <span className="voyage-chart" data-zaun={!!inside?.lift}>
-        {inside?.lift ? <StreetPlan/> : lands.map(l=><span key={l.id} className="voyage-dot" style={markerStyle(l.x,l.y)}/>)}
-        <span ref={pointer} className="voyage-pointer" aria-hidden="true"/>
-      </span>
-      <span className="voyage-place">{swimming ? <><Waves/>Profondeur <span ref={depth}/></> :
-        <><Icon name="compass" size={16}/>{location}</>}</span>
-    </button>
+  const target=!neighbour && treasure;
+  return <div className="voyage" data-flying={flying || swimming} data-speaking={panel==="talk"} data-posing={posing}>
+    <PartyMarkers party={party} open={()=>setPanel("players")}/>
+    <div className="voyage-corner">
+      <button className="voyage-map" aria-label="Voyage rapide" aria-keyshortcuts="M" title="Voyage rapide (M)" onClick={()=>setPanel("travel")}>
+        <span className="voyage-chart" data-zaun={!!inside?.lift}>
+          {inside?.lift ? <StreetPlan/> : lands.map(l=><span key={l.id} className="voyage-dot" style={markerStyle(l.x,l.y)}/>)}
+          {party.members.map(({ puuid, pose, profile }) => {
+            if (inside?.lift && pose.space !== "zaun") return null;
+            const entrance = player.entrance(pose);
+            const point = inside?.lift ? streetStyle(pose.x, pose.z) : markerStyle(entrance?.x ?? pose.x, entrance?.z ?? pose.z);
+            return <span key={puuid} className="party-pin" style={point} title={profile.name} aria-hidden="true"/>;
+          })}
+          <span ref={pointer} className="voyage-pointer" aria-hidden="true"/>
+        </span>
+        <span className="voyage-place">{swimming ? <><Waves/>Profondeur <span ref={depth}/></> :
+          <><Icon name="compass" size={16}/>{location}</>}</span>
+      </button>
+      <button className="voyage-book" onClick={()=>setPanel("journal")} aria-keyshortcuts="B" title="Carnet d’exploration (B)"
+        aria-label={`Carnet d’exploration, ${book.found.length} trésors sur ${TREASURE_IDS.length}`}>
+        <Icon name="scroll" size={17}/><span>Carnet</span><b>{book.found.length}/{TREASURE_IDS.length}</b>
+      </button>
+      <button className="voyage-players" title="Joueurs et avatar (P)" aria-keyshortcuts="P"
+        data-online={!!party.me && !party.solo && party.status==="online"}
+        onClick={()=>openPanel("players")}>
+        <Icon name="users" size={18}/><span>Joueurs</span>
+        <b>{party.me && !party.solo && party.status==="online" ? 1 + party.members.length : "›"}</b>
+      </button>
+    </div>
+    {posing && <button className="party-return" onClick={()=>player.portrait()} aria-keyshortcuts="V">
+      <Icon name="eye" size={16}/>Vue de dos
+    </button>}
     <svg className="voyage-compass" viewBox="-162 0 324 46" aria-hidden="true">
       <path d="M-162 25H162" stroke="currentColor" opacity=".65"/>
       <g ref={tape}>
@@ -235,11 +318,14 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
         <path d="M4 4h16v13H10l-5 4v-4H4zM7 10h2m2 0h2m2 0h2"/>
       </svg>
     </button>}
-    {(inside || (door && !neighbour)) && <button className="voyage-interact" data-inside={!!inside} aria-keyshortcuts={neighbour?undefined:"E"} onClick={()=>{
+    {target && <button className="voyage-interact voyage-treasure" aria-keyshortcuts="E" onClick={()=>openPanel("treasure")}>
+      <kbd>E</kbd><span>{notes[target].action}</span><Icon name={notes[target].icon}/>
+    </button>}
+    {(inside || (door && !neighbour && !target)) && <button className="voyage-interact" data-inside={!!inside} aria-keyshortcuts={neighbour||target?undefined:"E"} onClick={()=>{
       player.interact();
       canvas.focus({preventScroll:true});
     }}>
-      {!neighbour && <kbd>E</kbd>}
+      {!neighbour && !target && <kbd>E</kbd>}
       <span>{inside?.lift ? "Remonter" : door?.lift ? "Descendre" : inside ? "Sortir" : "Entrer"}<small>{inside?.lift ? "Piltover" : (inside??door)?.title}</small></span>
       <svg viewBox="0 0 24 24" width="23" height="23" stroke="currentColor" fill="none" strokeWidth="1.7" aria-hidden="true">
         <path d="M5 8V3h14v18H5v-5M2 12h12m-5-5 5 5-5 5"/>
@@ -288,23 +374,12 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
       </button>
     </div>
     {panel && <dialog ref={dialog} onCancel={()=>setPanel(undefined)} aria-labelledby="voyage-heading"
-      onKeyDown={e=>{
-        if (e.repeat || e.altKey || e.ctrlKey || e.metaKey) return;
-        if (panel==="talk") {
-          if (e.key.toLowerCase()==="e") {
-            e.stopPropagation();
-            e.preventDefault();
-            reply();
-          }
-          return;
-        }
-        if (e.key.toLowerCase() === (panel==="travel" ? "m" : "?")) {
-          e.stopPropagation();
-          setPanel(undefined);
-        }
-      }}
       className="voyage-dialog" data-panel={panel} onClick={e=>{ if (e.target===e.currentTarget) setPanel(undefined); }}>
-      {panel==="talk" && neighbour ? <section className="voyage-conversation">
+      {panel==="players" ? <PlayersPanel party={party}/> :
+        panel==="journal" ? <TreasureJournal hunt={book} player={player} close={close}/> :
+        panel==="treasure" && inspecting ? <InspectTreasure id={inspecting} hunt={book} player={player} night={night}
+          changeLight={changeLight} close={close} journal={()=>setPanel("journal")} preview={id=>setTrial(prev=>[...prev,id])}/> :
+        panel==="talk" && neighbour ? <section className="voyage-conversation">
         <div className="voyage-dialog-title">
           <div>
             <h2 id="voyage-heading" style={{color:neighbour.tint}}>{neighbour.name}</h2>
@@ -327,7 +402,10 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
             <p><kbd>Maj</kbd> <span>Courir ou accélérer en vol et à la nage</span></p>
             <p><kbd>Espace</kbd> <span>Sauter, maintenir pour voler ou remonter</span></p>
             <p><kbd>C</kbd> <span>Descendre ou plonger au ras de l’eau</span></p>
-            <p><kbd>E</kbd> <span>Parler, franchir une porte ou prendre l’ascenseur</span></p>
+            <p><kbd>E</kbd> <span>Examiner un trésor, parler, entrer ou sortir</span></p>
+            <p><kbd>B</kbd> <span>Carnet d’exploration et indices</span></p>
+            <p><kbd>P</kbd> <span>Joueurs, gestes et messages</span></p>
+            <p><kbd>V</kbd> <span>Regarder ton avatar de face ou de dos</span></p>
             <p>Glisser ou <kbd>I J K L</kbd> <span>Tourner la caméra</span></p>
             <p>Molette ou <kbd>+ −</kbd> <span>Zoomer</span></p>
             <p><kbd>R</kbd> <span>Recentrer derrière soi</span></p>
@@ -337,6 +415,8 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
           <p className="voyage-touch-help">Pousse le joystick à fond pour courir. Maintiens les ailes pour monter, relâche pour planer ou appuie sur la double flèche pour descendre. Glisse sur le paysage pour tourner et pince pour zoomer.</p>
           <p>Au ras de l’eau, appuie à nouveau sur C ou sur la double flèche pour plonger. Relâche pour garder ta profondeur. La mini-carte donne accès au récif englouti.</p>
           <p>Approche-toi d’une porte au losange turquoise et choisis « Entrer ». Le voyage rapide te conduit aussi aux portes principales.</p>
+          <p>Ouvre le Carnet sous la mini-carte. Les éclats dorés signalent des trésors. Approche-toi, puis touche le bouton d’interaction ou appuie sur E. Chaque trésor rapporte de l’Elo une fois par joueur.</p>
+          <p>Les points turquoise sur la mini-carte indiquent tes amis. Touche leur nom dans le décor ou ouvre Joueurs pour les rejoindre ou les inviter. Les messages sont visibles quelques secondes à proximité.</p>
           <p>Sur l’aqueduc de Piltover, cherche l’enseigne verte de l’ascenseur. À Zaun, traverse le marché puis le canal pour atteindre la fonderie. La mini-carte permet de rejoindre les six champions.</p>
           <p>Avec le ray tracing, ton ombre suit le soleil, la lune et les lanternes proches. Il ajoute aussi la lumière indirecte et les reflets sur l’eau. Désactive-le si le jeu ralentit.</p>
           <button className="voyage-motion" onClick={changeMotion}>{motion ? "Suspendre les animations du décor" : "Animer le décor"}</button>

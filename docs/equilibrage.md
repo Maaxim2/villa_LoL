@@ -52,6 +52,10 @@ Riot de la villa.
 - L’atlas montre le trajet et le prochain objectif sans exiger WebGL. Les onglets de la vue 3D séparent
   régions, rangs et étapes pour limiter les superpositions. Le même identifiant de secret ne peut donner
   sa récompense qu’une fois par joueur, quelle que soit la vue.
+- L’exploration à la troisième personne ajoute huit trésors à 30 XP (+6 Elo) chacun. La série complète
+  vaut 48 Elo, un plan de stuff au quatrième et un choix de mode au huitième, en plus des gains de
+  palier habituels. Elle ne modifie pas les seuils des dix secrets de l’atlas. Le trophée Explorateur
+  additionne les deux séries. Les essais ratés et les visites répétées ne changent aucun score.
 - La chasse permet de cibler les champions du Freljord, de Shurima, d’Ixtal, des Îles Obscures ou du Néant
   avant de lancer la partie. Le bonus remplace celui de la région du pion pour une seule partie comptée.
   Une chasse choisie après le début du match attend un autre match.

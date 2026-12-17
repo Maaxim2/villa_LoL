@@ -4,7 +4,7 @@ import { getChampions } from "@/lib/ddragon";
 import { getBuilds } from "@/lib/builds";
 import { cardOf, champKey, collectionOf, isPoolPlayer, receiveCard, themeLoans } from "@/lib/collection";
 import { drawStarters, fillCards, resolveSpots } from "@/lib/collection-server";
-import { findEgg } from "@/lib/eggs";
+import { findEgg, findTreasure, type TreasureResult } from "@/lib/eggs";
 import { REGION_NAMES, roadRange, type RegionId } from "@/lib/regions";
 import { getAccount, RiotError } from "@/lib/riot";
 import { loadState, playerView, riotKey, saveState } from "@/lib/state";
@@ -33,20 +33,21 @@ export async function POST(req: NextRequest) {
   // Every mutation replaces the same state, including a gift sent during a sync.
   const lock = "villa:sync-lock";
   if (!(await kvLock(lock, 120))) return fail("Enregistrement en cours. Réessaie dans un instant.", 409);
-  let result: { state: State; giftResult?: "new" | "plan" } | NextResponse;
+  let result: { state: State; giftResult?: "new" | "plan"; treasureResult?: TreasureResult } | NextResponse;
   try {
     result = type === "sync" ? { state: await syncAll(true) } : await applyAction(body);
   } finally {
     await kvUnlock(lock);
   }
   if (result instanceof NextResponse) return result;
-  return NextResponse.json({ ...await playerView(result.state, me), giftResult: result.giftResult });
+  return NextResponse.json({ ...await playerView(result.state, me), giftResult: result.giftResult, treasureResult: result.treasureResult });
 }
 
 async function applyAction(body: Record<string, any>) {
   const { type, me } = body;
   const state = await loadState();
   let giftResult: "new" | "plan" | undefined;
+  let treasureResult: TreasureResult | undefined;
   const player = state.players.find((p) => p.puuid === me);
   const known = (puuid: string) => state.players.some((p) => p.puuid === puuid || p.alts?.some((a) => a.puuid === puuid));
   const champion = async (raw: unknown) => {
@@ -292,6 +293,12 @@ async function applyAction(body: Record<string, any>) {
         collectionOf(p).hunt = region ? { region, at: Date.now() } : undefined;
         break;
       }
+      case "findTreasure": {
+        treasureResult = findTreasure(needMe(), body.treasure, body.visit, body.answer);
+        if (treasureResult.status !== "found") return { state, treasureResult };
+        await resolveSpots(state);
+        break;
+      }
       case "findEgg": {
         findEgg(needMe(), String(body.egg ?? ""));
         // A secret's XP can reach a map place.
@@ -306,6 +313,6 @@ async function applyAction(body: Record<string, any>) {
   }
 
   await saveState(state);
-  return { state, giftResult };
+  return { state, giftResult, treasureResult };
 }
 

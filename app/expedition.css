@@ -284,6 +284,7 @@ body:has(.atlas-modal[open]) { overflow: hidden; }
 .atlas-modal .row:first-child { margin-bottom: 14px; }
 .atlas-modal .spot-hint { color: var(--cyan); margin: 0 0 12px; padding-left: 40px; }
 .atlas-modal .chips { gap: 8px; }
+.atlas-modal .chips + h3 { margin-top: 20px; }
 
 @media (max-width: 1080px) {
   .atlas-grid { gap: 14px; grid-template-columns: minmax(0, 1fr) 280px; }

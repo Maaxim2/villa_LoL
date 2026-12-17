@@ -20,7 +20,7 @@ le classement jusqu'au sommet à 2 800 Elo. Au-delà, le classement continue. Le
 | MVP | +8 |
 | Point de défi | +5 |
 | Stuff de rencontre | +20 |
-| Secret inédit | +6 |
+| Secret de la carte ou trésor 3D inédit | +6 |
 
 Le détail des gains est disponible dans **Historique** pour les nouvelles parties. La fatigue ne touche
 que la participation, si le même champion a été joué une ou deux fois sur les deux dernières parties comptées.
@@ -42,7 +42,48 @@ Dans **Relief 3D**, sélectionne une région et choisis **Invoquer un personnage
 à la troisième personne. Tu peux marcher sur les quais et les ponts, survoler les reliefs et te poser sur
 les îles. Le planeur s’ouvre automatiquement au-dessus de l’eau. La mini-carte permet de rejoindre
 une région, le **récif englouti**, **Zaun**, un champion ou la porte d’un bâtiment principal.
-L’exploration ne change ni ton Elo, ni ton pion, ni tes rencontres.
+Les déplacements sont libres. Ton pion avance quand tu gagnes de l’Elo.
+
+### Les huit trésors de l’exploration
+
+Dans **Secrets de la carte**, choisis **Rejoindre Bilgewater en 3D**, puis **Invoquer**.
+Sur le ponton, approche-toi de l’éclat doré à gauche. Appuie sur **E** ou touche le bouton
+qui apparaît pour examiner la bouteille. Garde son message, il te servira sous l’eau.
+Ouvre le **Carnet** sous la mini-carte (touche **B**) pour relire tes découvertes, demander un
+indice ou rejoindre une zone. Pour les bâtiments, tu arrives devant la porte. Certains habitants
+te donnent aussi des indices. Tu peux reprendre les énigmes sans pénalité.
+
+Choisis ton profil en haut de la page ou directement dans le carnet. Chaque trésor rapporte
+**+6 Elo** une seule fois par joueur, soit **+48 Elo** au total. Le quatrième donne aussi **un plan
+de stuff** et le huitième **un choix du mode**. Les paliers d’Elo et les étapes de la route
+fonctionnent comme pour les autres gains. Ces huit trésors et les dix secrets de l’atlas ont
+des compteurs distincts et comptent tous pour le trophée **Explorateur**.
+Sans joueur inscrit, tu peux essayer la chasse sans gain ni sauvegarde jusqu’à la fin de l’exploration.
+
+### Explorer à plusieurs
+
+Ouvrez la même villa sur deux appareils, choisissez chacun un profil différent et invoquez vos
+personnages dans **Relief 3D**. Le bouton **Joueurs** (touche **P**) permet aussi de choisir son
+profil. Dans une villa vide, quatre personnages d’essai sont disponibles sans inscription.
+
+- **V** ou **Voir de face** permet de voir ton icône d’invocateur en relief sur le casque.
+  Elle orne aussi la cape et donne ses couleurs à la tenue. Si l’image manque, tu gardes un
+  casque et des couleurs propres au profil. Avance pour retrouver ta caméra de départ.
+- Les **points turquoise** de la mini-carte indiquent tes amis. Touche leur nom dans le décor
+  ou ouvre **Joueurs** pour les inviter ou les rejoindre, y compris à l’intérieur et sous l’eau.
+- Tu peux saluer, applaudir et envoyer un message de 72 caractères aux joueurs à proximité.
+  Le message reste visible huit secondes. Pour faire apparaître les cercles d’étoiles, placez-vous
+  côte à côte au sol. L’un choisit **Danser** et l’autre **Danser ensemble**.
+- **Jouer en solo** masque ta présence. Le navigateur conserve ce choix pour les profils inscrits.
+  Quitter l’exploration ou masquer l’onglet libère ton personnage. Si la connexion se coupe,
+  ta position expire au bout de douze secondes. Chacun garde ses gains et son propre carnet.
+
+Un seul serveur Next local suffit pour jouer sur le même réseau. Pour partager les positions entre
+plusieurs instances, utilise la configuration Neon ou Upstash de la villa. Les échanges passent
+par `/api/voyage`, séparément du classement. Comme ailleurs dans la villa, le choix du profil repose
+sur la confiance entre les participants.
+
+### Se déplacer et rencontrer les habitants
 
 Pour descendre dans les **bas-fonds de Zaun**, suis l’aqueduc de Piltover jusqu’à l’enseigne verte
 de l’ascenseur. Appuie sur **E** ou **Descendre**. Tu peux aussi choisir **Descendre à Zaun** dans
@@ -66,8 +107,9 @@ dans WebGL. Un objet hors champ peut donc disparaître des reflets. L’option e
   Maintiens pour descendre, relâche pour nager à profondeur constante et maintiens **Espace** ou
   **Remonter** pour sortir de l’eau. Sous un quai ou une voûte, nage d’abord à découvert.
 - **Bâtiments** — Approche-toi d’une porte au losange turquoise puis appuie sur **E** ou **Entrer**.
-  Tu peux marcher et sauter dans la salle. **E** ou **Sortir** te ramène devant la même porte.
-- **M** ouvre le voyage rapide et **?** affiche les commandes. **Quitter** ou **Échap** ramène à la vue
+  Tu peux marcher et sauter dans la salle. **Sortir** te ramène devant la même porte.
+  La touche **E** permet aussi de sortir si aucun trésor ni habitant n’est à portée.
+- **M** ouvre le voyage rapide, **B** le carnet et **?** les commandes. **Quitter** ou **Échap** ramène à la vue
   précédente avec son cadrage et ses repères.
 
 Dans **Réglages → Apparence**, choisis Piltover, Zaun ou Circuit. Le lien `/?style=zaun` permet

@@ -1,0 +1,143 @@
+.voyage .voyage-book {
+  height: 38px; gap: 5px; padding: 0 7px; color: #ffe2a5;
+  background: linear-gradient(110deg,#352518f5,#0b2031fa 80%);
+}
+.voyage-book b { margin-left: auto; font-size: 13px; font-variant-numeric: tabular-nums; color: #fff5dc; }
+.voyage .voyage-interact.voyage-treasure {
+  border-color: #ffce75; color: #fff1cd; background: #261b14f5;
+  box-shadow: inset 0 0 0 3px #201913, inset 0 0 0 4px #f8c56d40, 0 3px 14px #0006;
+  min-height: 46px; width: max-content; max-width: calc(100% - 24px); white-space: normal;
+}
+.voyage-treasure .ico { flex: none; color: #ffce75; }
+.voyage .voyage-book:hover, .voyage .voyage-treasure:hover { filter: brightness(1.3); }
+.voyage-dialog:is([data-panel=journal],[data-panel=treasure]) {
+  color: #ffe2aa; border-color: #ddb46d;
+  background: radial-gradient(ellipse at 50% 0%, #164157 0, transparent 70%), #061725;
+  box-shadow: 0 16px 70px #0009, inset 0 0 0 4px #071521, inset 0 0 0 5px #f7ce801e;
+}
+.voyage-dialog[data-panel=journal] { width: min(94vw, 630px); }
+.voyage-dialog[data-panel=treasure] { width: min(94vw, 452px); }
+.voyage-dialog :is(.treasure-book,.treasure-inspect) { padding: 16px clamp(15px,3vw,24px) 24px; }
+.voyage-dialog :is(.treasure-book,.treasure-inspect) h2 { color: #ffe2a5; }
+.voyage-dialog .treasure-notice { color: #ffde9e; border-left: 2px solid #ca924b; padding: 5px 12px; text-align: left; }
+.treasure-profiles { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; }
+.treasure-profiles p { width: 100%; }
+.treasure-profiles button { padding: 6px 12px; }
+.treasure-book :is(.treasure-profiles,.treasure-notice) { margin: 0 0 12px; }
+.treasure-progress {
+  padding: 12px 15px; border-radius: 6px; background: #00131fa1; border: 1px solid #7bbbcc42;
+}
+.treasure-progress > div, .treasure-actions, .treasure-options, .treasure-slots, .treasure-receipt {
+  display: flex; align-items: center; gap: 8px;
+}
+.treasure-progress b { font-size: 23px; margin-right: 4px; color: #fff3d4; }
+.treasure-progress span { font-size: 14px; font-weight: 550; color: #cfdee5; }
+.treasure-track { position: relative; justify-content: space-between; margin-block: 11px; }
+.treasure-track::before { content: ""; height: 1px; background: #59828b; position: absolute; inset: 50% 2% auto; }
+.treasure-track span {
+  position: relative; display: grid; place-items: center; width: clamp(24px,6.6vw,34px); aspect-ratio: 1;
+  border-radius: 50%; border: 1px solid #49717e; color: #789da7; background: #0a2334;
+}
+.treasure-track span[data-prize=true] { border-color: #efbd74; color: #ffd18b; }
+.treasure-track span[data-reached=true] { border-color: #6affed; color: #b7fff2; background: #17515b; box-shadow: 0 0 12px #42ffe527; }
+.treasure-prizes { justify-content: space-between; flex-wrap: wrap; }
+.treasure-prizes span { font-size: 13px; color: #f7d097; }
+.treasure-prizes span[data-reached=true], .treasure-list [data-done=true] summary > svg { color: #84ffe7; }
+.treasure-list {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px;
+  align-items: start; margin-top: 15px;
+}
+.treasure-list details { border: 1px solid #86aeb435; border-radius: 5px; background: #0d273bad; }
+.treasure-list details[open] { background: #103049; border-color: #dbb26e9e; }
+.treasure-list summary {
+  display: flex; align-items: center; gap: 11px; list-style: none; cursor: pointer;
+  color: #fff0cd; font-size: 14px; font-weight: 650; padding: 11px;
+}
+.treasure-list summary::-webkit-details-marker { display: none; }
+.treasure-list summary::after { content: "›"; margin-left: auto; color: #e6c58e; font: 22px/1 Georgia,serif; }
+.treasure-list [open] summary::after { transform: rotate(90deg); }
+.treasure-list summary:hover, .treasure-letter summary:hover { background: #37819129; }
+.treasure-list summary > svg { flex: none; color: #ffcf82; }
+.treasure-list small { display: block; font-size: 12px; color: #a7cddc; margin-top: 2px; font-weight: 500; }
+.treasure-list [data-done=true] small { color: #97ecda; }
+.treasure-list details p { margin: 0; padding: 2px 12px 12px; font-size: 13px; }
+.treasure-list details button { margin: 0 11px 12px; padding-inline: 12px; height: 38px; font-size: 13px; }
+.treasure-inspect { text-align: center; }
+.treasure-inspect .voyage-dialog-title { color: #eac489; font-weight: 650; font-size: 14px; }
+.treasure-emblem {
+  position: relative; display: grid; place-items: center; width: 74px; aspect-ratio: 1; margin: 0 auto 17px;
+  border-radius: 50%; background: radial-gradient(ellipse,#264963,#001525);
+  color: #ffda8d; border: 1px solid #fee1ad; box-shadow: 0 0 35px #ffb32529, inset 0 0 0 5px #061828, inset 0 0 0 6px #fdcf793b;
+}
+.treasure-emblem::before, .treasure-emblem::after {
+  content: ""; position: absolute; top: 50%; width: 64%; height: 1px;
+  background: linear-gradient(90deg,transparent,#c39757);
+}
+.treasure-emblem::before { right: 100%; }
+.treasure-emblem::after { left: 100%; transform: rotate(180deg); }
+.treasure-inspect[data-done=true] .treasure-emblem {
+  background: radial-gradient(ellipse,#18575a,#062936); color: #92fff1;
+  box-shadow: 0 0 36px #60ffe24d, inset 0 0 0 5px #061828, inset 0 0 0 6px #66f9da59;
+}
+.treasure-inspect h2 { justify-content: center; }
+.treasure-inspect p { color: #d7e8ee; margin: 11px auto 16px; max-width: 42ch; text-wrap: pretty; }
+.treasure-inspect fieldset { border: none; padding: 0; margin: 0; min-width: 0; }
+.treasure-inspect .treasure-count { margin: 11px auto 0; font-size: 13px; color: #acd0da; }
+.treasure-inspect .treasure-error { color: #ffbe98; }
+.treasure-inspect .treasure-primary {
+  font-size: 15px; padding: 9px 18px; height: auto; min-height: 44px; white-space: normal;
+  background: linear-gradient(#ffe49e,#d69a4a); color: #241509; font-weight: 750; border-color: #fff0bf;
+}
+.treasure-inspect button:disabled { opacity: .43; cursor: default; }
+.treasure-inspect .treasure-primary:enabled:hover { filter: brightness(1.12); }
+.treasure-actions { justify-content: center; margin-top: 16px; }
+.treasure-actions button { padding: 8px 16px; height: 44px; }
+.treasure-receipt {
+  justify-content: center; flex-wrap: wrap; margin-top: 14px; padding: 12px; color: #ffdc97;
+  background: linear-gradient(90deg, transparent, #21898c30, transparent);
+  border-block: 1px solid #79eada38;
+}
+.treasure-receipt b { width: 100%; color: #89ffea; font-size: 27px; }
+.treasure-receipt span { display: inline-flex; gap: 5px; align-items: center; font-size: 14px; }
+.treasure-letter { margin-bottom: 12px; font-size: 14px; }
+.treasure-letter summary { cursor: pointer; color: #ffde9d; padding: 7px; }
+.treasure-letter p { margin: 3px auto 0; font-style: italic; }
+.treasure-slots { margin-bottom: 10px; }
+.treasure-slots span {
+  flex: 1; display: flex; align-items: center; justify-content: center; gap: 5px;
+  height: 39px; color: #9fb6bf; font-size: 13px; border: 1px dashed #85acb964; background: #06121f; border-radius: 4px;
+}
+.treasure-slots span[data-filled=true] { color: #87ffee; background: #062a34; border: 1px solid #59e3db80; }
+.treasure-options { margin-bottom: 20px; }
+.treasure-options button { flex: 1; height: 60px; flex-direction: column; font-size: 13px; gap: 4px; padding: 4px; }
+.treasure-options button:last-child { flex: 0 0 41px; font-size: 23px; }
+.treasure-options [data-note=low] svg { transform: rotate(180deg); }
+.treasure-options [data-note=mid] svg { transform: rotate(90deg); }
+.treasure-dial { display: flex; gap: 16px; align-items: center; justify-content: center; margin: 0 0 18px; }
+.treasure-dial button { font-size: 22px; width: 46px; height: 46px; }
+.treasure-dial output { display: block; color: #8dffed; font-size: 18px; font-weight: 650; }
+.treasure-egg { margin-bottom: 14px; filter: drop-shadow(0 1px 14px #ffa80045); }
+@media (prefers-reduced-motion:no-preference) {
+  .vmap-stage[data-motion=true] .treasure-inspect[data-done=true] .treasure-emblem { animation: treasure-seal .48s ease-out; }
+  @keyframes treasure-seal { from { transform: scale(.78) rotate(-12deg); opacity: .45; } }
+}
+@media (max-width: 580px) {
+  .treasure-list { grid-template-columns: minmax(0,1fr); gap: 6px; }
+  .treasure-list summary { padding-block: 9px; }
+  .treasure-progress { padding: 9px; }
+  .treasure-progress .treasure-track { gap: 4px; }
+  .treasure-track span svg { width: 16px; }
+  .treasure-prizes span { font-size: 12px; }
+  .treasure-slots span svg { display: none; }
+  .treasure-options { gap: 5px; }
+  .treasure-options button { font-size: 12px; }
+  .voyage .voyage-book { font-size: 12px; }
+}
+@media (max-height: 540px) {
+  .voyage .voyage-book { font-size: 12px; height: 34px; }
+  .treasure-inspect .treasure-emblem { display: none; }
+  .treasure-inspect .voyage-dialog-title { padding: 0; }
+  .treasure-inspect p { margin-block: 8px; line-height: 1.35; }
+  .treasure-inspect .treasure-dial svg { width: 72px; height: 72px; }
+  .treasure-inspect .treasure-dial { margin-bottom: 6px; }
+}

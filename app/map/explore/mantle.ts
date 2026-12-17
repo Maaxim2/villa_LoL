@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { model } from "../model";
 import { mulberry32 } from "../terrain";
-import { embroideredSilk } from "./tailoring";
+import { embroideredSilk, type dyes } from "./tailoring";
 import type { Textures } from "./textures";
 
 // Embroidered star chart. The cloth UVs stay fixed as the folds move.
@@ -78,10 +78,10 @@ function embroidery() {
   return texture;
 }
 
-export function mantle(parent: THREE.Object3D,textures:Textures) {
+export function mantle(parent: THREE.Object3D,textures:Textures,dye:ReturnType<typeof dyes>) {
   const g = new THREE.PlaneGeometry(1, 1, 36, 24);
   const map = embroidery();
-  const cloth = new THREE.Mesh(g, embroideredSilk(map,textures));
+  const cloth = new THREE.Mesh(g, embroideredSilk(map,textures,dye));
   const cancel=textures.whenReady("mantle",()=>{
     cloth.material.map=textures.get("mantle");
   });

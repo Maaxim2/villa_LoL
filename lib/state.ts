@@ -1,6 +1,6 @@
 import { totals, contractDef, THEMES, POINTS, ROLES, ACTIVITIES, REROLL_MAX } from "./challenges";
 import { allowedChamps, CAPTURE, FATIGUE, fatigueList, fatigueOf, ENCOUNTER_XP, REGION_BONUS, resolvedMapModes, STREAKS, CHAMP_LEVELS, champLevel, goalsFor, MODE_EVERY, ROLE_GOALS, TEAM_MILESTONES, teamDex, TIERS, XP, XP_PER_POINT } from "./collection";
-import { EGG_REWARDS } from "./eggs";
+import { EGG_REWARDS, TREASURE_REWARDS, type TreasureResult } from "./eggs";
 import { mapSpotsView } from "./spots";
 import { championsOf, REGION_NAMES, regionAtElo, roadRange, type RegionId } from "./regions";
 import { BUILD_EVERY, ELO_BASE, ELO_SUMMIT, eloOf, IMPOSE_EVERY_ELO, RANKS, rankOf, XP_PER_ELO } from "./elo";
@@ -82,6 +82,7 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
         pity: p.collection.pity,
         gifts: p.collection.gifts ?? [],
         eggs: p.collection.eggs ?? [],
+        treasures: p.collection.treasures ?? [],
         spots: p.collection.eventsSeen ?? [],
         region: regionAtElo(eloOf(p.collection.xp)),
         hunt: p.collection.hunt?.region,
@@ -107,6 +108,7 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
     teamDex: teamDex(s),
     teamMilestones: TEAM_MILESTONES.map((m) => ({ ...m, done: (s.teamMilestones ?? []).includes(m.n) })),
     eggRewards: EGG_REWARDS,
+    treasureRewards: TREASURE_REWARDS,
     mapSpots: mapSpotsView(s),
     mapModes: resolvedMapModes(s),
     regions: Object.fromEntries((Object.keys(REGION_NAMES) as RegionId[]).map((id) => [id, { name: REGION_NAMES[id], bonus: REGION_BONUS, ...roadRange(id), champs: championsOf(id) }])),
@@ -144,3 +146,4 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
 }
 
 export type PublicState = ReturnType<typeof publicView>;
+export type ActionState = PublicState & { treasureResult?: TreasureResult };

@@ -1,11 +1,13 @@
 import * as THREE from "three";
+import type { Explorer, Gesture } from "@/lib/voyage";
 import { model } from "../model";
 import { WORLD } from "../trail";
 import { glider, mantle } from "./mantle";
 import { HEIGHT, RUN, WALK, type Pose } from "./movement";
 import { wingTrail } from "./trail";
 import type { Surfaces } from "./surfaces";
-import { travelClothes } from "./tailoring";
+import { dyes, travelClothes } from "./tailoring";
+import { summoner } from "./summoner";
 import type { Textures } from "./textures";
 
 const ink = 0x12162c, navy = 0x243766, blue = 0x225891, teal = 0x06878c;
@@ -179,7 +181,7 @@ function stride(leg: Leg, pace:number, run:number, hipHeight:number, slope:numbe
   hip.rotation.z = side*(.039+.12*air);
   upper.rotation.x = lerp(-.18 + z*1.41 - .31*run, -.43, air);
   upper.rotation.z = side*(.15 + pace*.07 + .5*air + .62*fly);
-  forearm.rotation.x = lerp(.35 + .84*pace + run*.13, .27, air);
+  forearm.rotation.set(lerp(.35 + .84*pace + run*.13, .27, air), 0, 0);
 }
 
 // Sweep the hands outwards, pull them back under the shoulders and
@@ -199,18 +201,22 @@ function stroke(leg:Leg, phase:number, effort:number, swim:number) {
   ankle.rotation.x = lerp(ankle.rotation.x,-.79+.15*Math.sin(kick-1),swim);
 }
 
-export function traveller(surface: Surfaces, textures:Textures) {
-  const fabric = travelClothes(textures);
+export function traveller(surface: Surfaces, textures:Textures, refresh: () => void = () => {}) {
+  const dye = dyes(), fabric = travelClothes(textures, dye);
   const glow = new THREE.MeshBasicMaterial({vertexColors:true, side:THREE.DoubleSide});
   // Isolate the animated silhouette for the light cameras. The additive
   // trails and summoning effects stay out of the depth pass.
   const root = new THREE.Scene(), hips = new THREE.Group(), chest = coat(fabric);
-  const head = hood(fabric,glow), back = compass(fabric,glow);
+  const head = new THREE.Group(), cowl = hood(fabric,glow), back = compass(fabric,glow);
+  head.position.copy(cowl.position);
+  cowl.position.set(0,0,0);
+  head.add(cowl);
   root.scale.setScalar(unit);
   root.add(hips);
   hips.add(chest);
   chest.add(head,back);
-  const cape = mantle(chest,textures);
+  const cape = mantle(chest,textures,dye);
+  const identity = summoner(head,chest,back,dye,refresh);
   const legs = [-1,1].map(s=>limbs(hips,chest,s,fabric));
   const { wing:right, end } = glider(), left = right.clone();
   const wings = [left,right];
@@ -220,7 +226,7 @@ export function traveller(surface: Surfaces, textures:Textures) {
   const group = new THREE.Group();
   group.add(root,...trails.map(t=>t.mesh));
   let flight = 0, air = 0, swim = 0;
-  function animate(p: Pose, dt: number, time: number, camera: THREE.Camera, motion: boolean) {
+  function animate(p: Pose, dt: number, time: number, camera: THREE.Camera, motion: boolean, gesture?: Gesture) {
     if (p.age === 0) {
       flight = 0;
       air = swim = Number(p.swimming);
@@ -242,15 +248,41 @@ export function traveller(surface: Surfaces, textures:Textures) {
     hips.position.y = hipHeight + flight*.037*Math.sin(time*3.6) + swim*(.07+.048*Math.sin(phase));
     hips.rotation.x = swim*(-.64-.68*effort+.44*clamp(p.vy/25,-1,1)+.07*Math.sin(phase));
     hips.rotation.z = -.25*p.bank - wave*.026 + .082*swim*Math.sin(phase);
-    chest.rotation.x = (-.019 - pace*(.101+.14*run) - flight*.107 + idle*.016)*(1-swim);
-    chest.rotation.y = wave*.117*(1-air);
+    chest.rotation.set((-.019 - pace*(.101+.14*run) - flight*.107 + idle*.016)*(1-swim), wave*.117*(1-air), 0);
     head.rotation.set(-chest.rotation.x*.74 + idle*.036 + swim*.56, .13*Math.sin(time*1.2)*(1-pace), .034*wave);
     back.rotation.z = time*.156;
     for (const leg of legs) {
       stride(leg,pace,run,hipHeight,slope,air,flight);
       if (swim>.001) stroke(leg,phase,effort,swim);
     }
+    // Poses start from the current gait on each frame. The hands stay on
+    // the glider while airborne, and swimming keeps priority over a dance.
+    if (gesture && air < .05) {
+      const t = motion ? time : .45;
+      if (gesture === "wave") {
+        const { upper, forearm } = legs[1];
+        upper.rotation.set(.15, 0, 2.37);
+        forearm.rotation.set(.13, 0, .66 + .53 * Math.sin(t * 9));
+        head.rotation.z -= .11;
+      } else if (gesture === "cheer") {
+        for (const { upper, forearm, side } of legs) {
+          upper.rotation.set(1.09, 0, side * .14);
+          forearm.rotation.set(.36, 0, -side * (.72 + .26 * Math.cos(t * 14)));
+        }
+      } else {
+        const beat = Math.sin(t * 5.2);
+        hips.position.y += .055 * (1 - Math.cos(10.4 * t));
+        chest.rotation.y += beat * .43;
+        chest.rotation.z = .19 * beat;
+        head.rotation.z -= .22 * beat;
+        for (const { upper, forearm, side } of legs) {
+          upper.rotation.set(.35, 0, side * 1.48 + beat * .7);
+          forearm.rotation.set(.7, 0, side * .79);
+        }
+      }
+    }
     cape.flutter(time,pace,flight,p.bank,swim);
+    identity.fit(pace,flight,swim);
     for (let i=0; i<2; i++) {
       const wing = wings[i], side = i*2-1;
       wing.visible = flight > .01;
@@ -261,5 +293,21 @@ export function traveller(surface: Surfaces, textures:Textures) {
     }
     return Math.abs(flight-Number(p.flying))>.002 || Math.abs(air-Number(!p.grounded))>.002 || Math.abs(swim-Number(p.swimming))>.002;
   }
-  return { group, body:root, animate, dispose: cape.dispose };
+  return {
+    group, body:root, animate,
+    customise(profile: Explorer | undefined, version: string) {
+      cowl.visible = !profile;
+      identity.set(profile, version);
+    },
+    dispose() {
+      group.removeFromParent();
+      identity.dispose();
+      cape.dispose();
+      const owned = new Set<THREE.BufferGeometry | THREE.Material>();
+      group.traverse(o => {
+        if (o instanceof THREE.Mesh) { owned.add(o.geometry); owned.add(o.material); }
+      });
+      owned.forEach(resource => resource.dispose());
+    },
+  };
 }

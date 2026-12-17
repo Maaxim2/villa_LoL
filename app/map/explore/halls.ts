@@ -110,7 +110,9 @@ function temple({town,w,d,door,decor}:Hall) {
 function throne({town,w,d,door}:Hall) {
   const {put,drum}=town;
   const z=-d+12;
-  for(let j=0;j<5;j++) put("wall","limestone",0,1.16*j,z-3+j,29-j*2,1.17,27-j*2);
+  // Concentric steps leave a tread at the front of each level. Shifting
+  // every slab forward as it narrows makes a single impassable riser.
+  for(let j=0;j<5;j++) put("wall","limestone",0,1.16*j,z-1,29-j*2,1.17,27-j*2);
   put("wall","gold",0,5.77,z,11,.59,9);
   put("wall","navy",0,6.33,z,8,2.56,6);
   put("wall","gold",0,6.47,z-3,9,13,2);

@@ -1,0 +1,130 @@
+.voyage .voyage-players {
+  height: 38px; gap: 5px; padding: 0 7px; color: #b8eeff;
+  background: linear-gradient(110deg,#133a4df7,#091d33fa); border-color: #7ddde5aa;
+}
+.voyage-players b { margin-left: auto; font-size: 14px; color: #cdf6ff; }
+.party-pin {
+  position: absolute; transform: translate(-50%,-50%); width: 9px; height: 9px; border-radius: 50%;
+  background: #64ffdb; border: 1px solid #fff; box-shadow: 0 0 0 2px #063941,0 0 7px 2px #63fffbbd;
+}
+.voyage-players[data-online=true] b, .party-self small[data-online=true] { color: #8dffe1; }
+.voyage-players[data-online=true] b::before, .party-tag i, .party-self small[data-online=true]::before {
+  content: ""; display: inline-block; vertical-align: 2px; margin-right: 5px; width: 6px; height: 6px;
+  border-radius: 50%; background: #75ffda; box-shadow: 0 0 8px #48fede9c;
+}
+.party-markers {
+  display: flex; flex-direction: column; align-items: flex-end; gap: 5px;
+  padding: calc(var(--top) + 105px) var(--right) 0 0;
+}
+.voyage .party-label {
+  position: absolute; transform: translate(-50%,-100%); display: none; flex-direction: column; width: max-content;
+  height: auto; padding: 3px 4px; background: none; box-shadow: none; border: 0; gap: 5px;
+}
+.voyage .party-label[data-view=here] { display: flex; }
+.party-label[data-view=here] span {
+  translate: clamp(calc(50% - var(--screen-x) + 7px), 0px, calc(100vw - var(--screen-x) - 50% - 7px)) 0;
+}
+/* Keep a nearby message readable when the speaker is behind the camera. */
+.voyage .party-label[data-view=away][data-speech=true] {
+  display: flex; position: static; transform: none; align-items: end; flex-direction: column-reverse; gap: 1px;
+}
+.party-tag {
+  max-width: min(174px,42vw); border-radius: 5px; padding: 5px 10px; font-size: 13px;
+  background: #041628eb; color: #c6ffff; border: 1px solid #6be7f3b0; overflow: hidden;
+  text-overflow: ellipsis; box-shadow: 0 2px 6px #0006;
+}
+.party-label[data-view=here]::after {
+  content: ""; width: 7px; height: 7px; transform: rotate(45deg); background: #79ffe6;
+  box-shadow: 0 0 0 1px #073a44, 0 0 7px #48ffc7;
+}
+.voyage .party-label:hover { background: none; }
+.party-label:hover .party-tag, .party-label[data-duo=true] .party-tag { color: #ffeaab; border-color: #ffe299; }
+.party-bubble {
+  max-width: min(210px,42vw); white-space: normal; overflow-wrap: anywhere;
+  padding: 7px 11px; border-radius: 12px; color: #082438; background: #fff3d4; box-shadow: 0 3px 12px #0007;
+}
+.party-feedback, .voyage .party-return {
+  position: absolute; left: 50%; transform: translateX(-50%); top: calc(var(--top) + 60px);
+}
+.party-feedback { text-align: center; max-width: min(90vw,430px); width: max-content; }
+.party-feedback > span, .party-invite {
+  display: inline-flex; align-items: center; padding: 8px 13px;
+  background: #021827f5; color: #fff1cd; font-size: 14px; font-weight: 600;
+  overflow-wrap: anywhere; border: 1px solid #efcd87a6; box-shadow: 0 2px 12px #0005; border-radius: 6px;
+}
+.party-invite { text-align: left; gap: 7px; padding: 5px 6px 5px 12px; max-width: 100%; }
+.party-invite > span { min-width: 0; }
+.party-invite small, .party small { display: block; color: #add2dd; margin-top: 3px; font-size: 12px; font-weight: 500; }
+.party-invite button:first-of-type, .party-say button, .party-member-actions button:last-child {
+  color: #a4ffef; border-color: #66e6d6a6; background: #0c3b4a;
+}
+.party-invite button:first-of-type { padding-inline: 9px; }
+.voyage[data-posing=true] .voyage-interact { visibility: hidden; }
+.voyage .party-return { top: auto; bottom: calc(var(--bottom) + 52px); padding: 0 14px; }
+.voyage-dialog[data-panel=players] {
+  width: min(94vw,540px); color: #ffdfa3; background: radial-gradient(ellipse at 30% 0%, #163b53, transparent 70%),#051624;
+  border-color: #89dce0a6; box-shadow: 0 16px 70px #0008, inset 0 0 0 4px #071521, inset 0 0 0 5px #99ffff1c;
+}
+.voyage-dialog .party { padding: 14px clamp(15px,3vw,23px) 20px; }
+.party-self, .party-member { display: flex; align-items: center; gap: 11px; color: #fff0cf; }
+.party-self {
+  padding: 12px; border: 1px solid #deb46757; border-radius: 6px;
+  background: linear-gradient(105deg,#132f44,#051320); box-shadow: inset 0 0 24px #39699036;
+}
+.party-self > div, .party-member > div:first-of-type { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.party-self b { font-size: 17px; }
+.party-icon {
+  display: grid; place-items: center; flex: none; overflow: hidden; width: 42px; aspect-ratio: 1;
+  border-radius: 50%; border: 2px solid #f3c572; box-shadow: 0 0 0 2px #172631,0 0 0 3px #dda85054;
+  color: #ffebbf; background: linear-gradient(150deg,#145d6f,#071d35); font-size: 21px; font-weight: 750;
+}
+.party-icon img { display: block; width: 100%; }
+.party-self .party-icon { width: 51px; }
+.party button { font-size: 13px; padding: 6px 11px; }
+.party-pick, .party-actions { display: grid; gap: 7px; margin-top: 14px; grid-template-columns: repeat(2,minmax(0,1fr)); }
+.party-pick button { justify-content: start; text-align: left; gap: 11px; white-space: normal; overflow-wrap: anywhere; height: auto; min-height: 60px; }
+.party-pick .party-icon { width: 35px; }
+.party-actions { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.party-actions button { padding: 5px; height: 48px; color: #fff2ca; }
+.party button svg { color: #8ffbef; }
+.party-list { display: grid; gap: 6px; }
+.party-member { padding: 11px; border-radius: 5px; border: 1px solid #89c9e33b; background: #0d293e; font-size: 14px; }
+.party-member[data-focus=true] { border-color: #f0bf74; }
+.party-member-actions { display: flex; gap: 6px; }
+.party-member div > span { display: block; font-size: 13px; color: #91fff4; margin-top: 4px; }
+.party-say { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 7px; margin-top: 16px; }
+.party-say label { grid-column: 1/-1; color: #c4deee; font-size: 13px; }
+.party-say input {
+  min-width: 0; width: 100%; border: 1px solid #76bdce70; border-radius: 5px; background: #02111e; color: #fff;
+  padding: 9px; height: 42px; font: 500 16px var(--f-ui); user-select: text; touch-action: auto;
+}
+.party-say input:focus-visible { outline: 2px solid #87fff5; }
+.party-say button:disabled { opacity: .5; cursor: default; }
+.party-settings { display: flex; flex-wrap: wrap; margin-top: 14px; gap: 4px 10px; }
+.party-settings button { font-size: 13px; background: none; box-shadow: none; border: none; text-decoration: underline; padding-inline: 0; color: #a4f6fd; }
+.party .party-info { color: #a0bbcb; font-size: 12px; margin: 3px 0 0; }
+.party :is(button,input):enabled:hover, .voyage .voyage-players:hover { filter: brightness(1.3); }
+@container (max-width: 680px) {
+  .voyage .voyage-players { font-size: 12px; }
+  .party-feedback { top: calc(var(--top) + 209px); max-width: 95vw; }
+  .voyage .party-return { bottom: calc(var(--bottom) + 134px); }
+  .party-tag { font-size: 12px; padding-inline: 7px; }
+}
+@media (max-width: 490px) {
+  .party-member { flex-wrap: wrap; gap: 9px; }
+  .party-member-actions { flex: 0 0 100%; }
+  .party-member-actions button { flex: 1; }
+  .party-self button { white-space: normal; padding: 5px 8px; max-width: 99px; height: auto; min-height: 41px; }
+  .party-self .party-icon { width: 39px; }
+  .party-actions button { flex-direction: column; font-size: 12px; gap: 2px; height: 57px; }
+  .party-pick button { padding-inline: 9px; }
+}
+@media (max-height: 540px) and (min-aspect-ratio: 4/3) {
+  .voyage .voyage-players { height: 34px; font-size: 12px; }
+  .voyage .party-return { bottom: var(--bottom); }
+  .party-feedback { top: calc(var(--top) + 48px); max-width: 51vw; }
+}
+@media (max-height: 380px) and (min-aspect-ratio: 4/3) {
+  .voyage .voyage-place { display: none; }
+  .voyage .voyage-chart { max-height: 62px; }
+}

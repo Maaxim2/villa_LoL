@@ -4,7 +4,7 @@ import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "rea
 import dynamic from "next/dynamic";
 import { createPortal } from "react-dom";
 import { Ceremony } from "./fx-scenes";
-import type { PublicState } from "@/lib/state";
+import type { ActionState, PublicState } from "@/lib/state";
 import { HexDateTime, HexSelect } from "./controls";
 import { CircuitBackground, useTheme } from "./theme";
 import { CityEmblem, ChemCore } from "./city-emblem";
@@ -18,7 +18,7 @@ import { Dial, Halo, HexCore, HexLoader, Icon, MiniCore, RankEmblem, reduceMotio
 import { parseNote, type NoteIcon } from "@/lib/notes";
 
 type Tab = "lb" | "monde" | "defis" | "cartes" | "games" | "admin";
-type Send = (type: string, extra?: Record<string, unknown>) => Promise<PublicState | undefined>;
+type Send = (type: string, extra?: Record<string, unknown>) => Promise<ActionState | undefined>;
 type Match = PublicState["matches"][number];
 
 // Cinematics (three.js), loaded only when needed. No sound in the app for now.
@@ -241,7 +241,7 @@ export default function Home() {
         setMsg({ ok: true, text: fresh ? `${fresh} nouvelle${fresh > 1 ? "s" : ""} partie${fresh > 1 ? "s" : ""}`
           : pending ? "En attente de validation. Relance la synchro après la publication de la partie par Riot." : "Aucune nouvelle partie" });
       }
-      return j as PublicState;
+      return j as ActionState;
     } catch {
       setMsg({ ok: false, text: "Pas de réseau. Réessaie dans un instant." });
       return undefined;
@@ -304,7 +304,7 @@ export default function Home() {
               </Holo>
             )}
             {tab === "lb" && <Leaderboard {...ctx} />}
-            {tab === "monde" && <WorldTab {...ctx} go={go} />}
+            {tab === "monde" && <WorldTab {...ctx} go={go} chooseProfile={setMe} />}
             {tab === "defis" && <Defis {...ctx} />}
             {tab === "cartes" && <CollectionTab {...ctx} />}
             {tab === "games" && <Games {...ctx} />}
@@ -484,7 +484,7 @@ function EloLadder({ state }: { state: PublicState }) {
     ["compass", "Stuff de rencontre", `+${g(R.encounterXp)}`],
     ["star", "MVP", `+${g(R.xp.mvp)}`],
     ["scroll", "Défis (contrat, thème, draft…)", `+${g(E.pointXp)} par point`],
-    ["map", "Secret trouvé sur la carte", `+${g(state.eggRewards.xp)}`],
+    ["map", "Secret ou trésor 3D inédit", `+${g(state.eggRewards.xp)}`],
   ];
   const F = R.fatigue;
   const pool = state.players.filter((p) => p.pool.length).map((p) => p.gameName);
@@ -1339,7 +1339,7 @@ function ModeChoice({ state, send, busy }: Ctx) {
   );
 }
 
-function WorldTab({ state, me, send, busy, go }: Ctx & { go: (tab: Tab) => void }) {
+function WorldTab({ state, me, send, busy, go, chooseProfile }: Ctx & { go: (tab: Tab) => void; chooseProfile: (id: string) => void }) {
   const [theme] = useTheme();
   const players = useMemo(() => state.players.map((p) => {
     const col = p.collection;
@@ -1347,6 +1347,8 @@ function WorldTab({ state, me, send, busy, go }: Ctx & { go: (tab: Tab) => void 
     return {
       puuid: p.puuid,
       name: p.gameName,
+      profileIcon: p.profileIcon,
+      tagLine: p.tagLine,
       avatar: avatar(state, { profileIcon: p.profileIcon, lastChampion: state.leaderboard.find((r) => r.puuid === p.puuid)?.lastChampion }),
       elo: col?.elo ?? state.elo.base,
       cards: (col?.cards.length ?? 0) + (col?.gifts.length ?? 0),
@@ -1358,7 +1360,7 @@ function WorldTab({ state, me, send, busy, go }: Ctx & { go: (tab: Tab) => void 
       seen: col?.spots,
     };
   }), [state, me]);
-  return <Atlas state={state} me={me} busy={busy} go={go} send={send} players={players} night={theme !== "bright"} />;
+  return <Atlas state={state} me={me} busy={busy} go={go} send={send} chooseProfile={chooseProfile} players={players} night={theme !== "bright"} />;
 }
 
 function CardPreview({ state, compare, onCompare }: {
