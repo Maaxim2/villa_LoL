@@ -50,6 +50,19 @@ autour des îles et de s’approcher d’une capitale en sélectionnant son nom.
 parcours et les pions sont projetés ensemble à chaque mouvement. Les tests de
 `tests/archipelago.test.ts` et `tests/balance.test.ts` vérifient les positions, les étapes et les secrets.
 
+En exploration, un éclat doré distingue les [trésors](../app/map/explore/treasureModels.ts) des
+losanges turquoise des portes. Le carnet et la commande de proximité utilisent les mêmes couleurs.
+L’éclat reste visible même quand les animations sont suspendues. Il s’éteint une fois le trésor découvert.
+Les [positions](../lib/treasures.ts) sont exprimées dans le repère de l’atlas en extérieur et par
+rapport au centre de la salle en intérieur. Les tests de parcours utilisent les vrais sols et escaliers.
+
+Le [personnage](../app/map/explore/summoner.ts) reprend les deux teintes dominantes de son
+icône d’invocateur. Sa luminosité module le relief du masque, également porté au dos de la cape.
+La visière aux yeux clairs prend le relais si le portrait est absent. Les [autres joueurs](../app/map/explore/companions.ts)
+portent leur nom au-dessus du casque et un point turquoise sur la mini-carte. Un message
+hors champ se range sous les commandes à droite. Les gestes restent lisibles sous forme de
+poses fixes quand les animations sont réduites.
+
 Le rayon de l’orbite reste constant, même après un zoom excentré. La brume de mer se dissipe
 entre les facteurs de zoom 1 et 1,9. Les [médaillons de rencontre](../app/map/Encounter.tsx)
 sont partagés par les deux cartes. Leur diamètre augmente avec le zoom. Sur la carte en relief,

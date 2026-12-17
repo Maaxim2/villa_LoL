@@ -21,7 +21,10 @@ export const TROPHIES: { key: string; label: string; hint: string; unit: [string
   { key: "penta", label: "Chasseur de pentas", hint: "Le plus de pentakills", unit: ["pentakill", "pentakills"], fact: sum((t) => t.pentas ?? 0) },
   { key: "collector", label: "Grand collectionneur", hint: "Le plus de cartes de champion", unit: ["carte", "cartes"], fact: (s, id) => { const c = s.players.find((p) => p.puuid === id)?.collection; return (c?.cards.length ?? 0) + (c?.gifts?.length ?? 0); } },
   { key: "chameleon", label: "Caméléon", hint: "Le plus de champions différents joués", unit: ["champion", "champions"], fact: (s, id) => new Set(games(s, id).map((t) => t.champion.toLowerCase())).size },
-  { key: "explorer", label: "Explorateur", hint: "Le plus de secrets trouvés sur la carte", unit: ["secret", "secrets"], fact: (s, id) => s.players.find((p) => p.puuid === id)?.collection?.eggs?.length ?? 0 },
+  { key: "explorer", label: "Explorateur", hint: "Le plus de secrets et de trésors 3D trouvés", unit: ["secret", "secrets"], fact: (s, id) => {
+    const c = s.players.find((p) => p.puuid === id)?.collection;
+    return (c?.eggs?.length ?? 0) + (c?.treasures?.length ?? 0);
+  } },
   { key: "feeder", label: "Roi du feed", hint: "Le plus de morts", unit: ["mort", "morts"], fact: sum((t) => t.d) },
   { key: "boulet", label: "Boulet d'or", hint: "Le plus souvent boulet de la game", unit: ["fois boulet", "fois boulet"], fact: (s, id) => s.matches.filter((m) => m.boulet === id && m.tracked.some((t) => t.puuid === id && t.counted !== false)).length },
 ];

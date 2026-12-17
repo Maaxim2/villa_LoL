@@ -122,6 +122,8 @@ export interface Collection {
   gifts?: string[];
   /** Secrets found on the villa map. */
   eggs?: string[];
+  /** Separate from the ten shared Atlas / Relief secrets. */
+  treasures?: import("./treasures").TreasureId[];
   /** Map places already reached (each triggers once). */
   eventsSeen?: string[];
   /** Map places reached whose effect is still to set up (at the next Synchro or action). */

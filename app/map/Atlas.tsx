@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { eloGain, eloToT, rankOf } from "@/lib/elo";
-import type { PublicState } from "@/lib/state";
+import type { ActionState, PublicState } from "@/lib/state";
 import { Icon, type IconName, RankEmblem } from "../hextech";
 import dynamic from "next/dynamic";
 import type { MapPlayer } from "./VillaMap";
@@ -18,7 +18,8 @@ type Props = {
   me?: string;
   busy: boolean;
   go: (tab: "admin" | "cartes" | "defis" | "lb") => void;
-  send: (action: string, extra?: Record<string, unknown>) => Promise<PublicState | undefined>;
+  send: (action: string, extra?: Record<string, unknown>) => Promise<ActionState | undefined>;
+  chooseProfile: (id: string) => void;
   players: MapPlayer[];
   night: boolean;
 };
@@ -78,7 +79,7 @@ function groupPins(players: MapPlayer[], followed: MapPlayer | undefined, zoom: 
   return groups;
 }
 
-export function Atlas({ state: s, me, busy, go, send, players, night }: Props) {
+export function Atlas({ state: s, me, busy, go, send, chooseProfile, players, night }: Props) {
   const [relief, setRelief] = useState(false);
   const [focus, setFocus] = useState<{ x: number; y: number; encounter?:boolean }>();
   const switchView = (use3d: boolean) => {
@@ -128,6 +129,8 @@ export function Atlas({ state: s, me, busy, go, send, players, night }: Props) {
   const info = s.regions[land.id];
   const col = mine?.collection;
   const found = col?.eggs ?? [];
+  const treasures = col?.treasures ?? [];
+  const T = s.treasureRewards;
   const R = s.eggRewards;
   const next = s.mapSpots.find((sp) => sp.elo > elo && !(sp.kind === "mode" && s.mapModes.includes(sp.id)));
   const focused = s.mapSpots.find((sp) => sp.id === stop) ?? next;
@@ -157,10 +160,10 @@ export function Atlas({ state: s, me, busy, go, send, players, night }: Props) {
 
   // Touch uses native scrolling. Dragging a zoomed chart also works with a mouse.
   const drag = useRef<{ x: number; y: number; left: number; top: number } | null>(null);
-  const chooseLand = (id: string) => {
+  const chooseLand = (id: string, focusRelief = relief) => {
     select(id);
     const destination = lands.find(l => l.id === id);
-    if (relief && destination) {
+    if (focusRelief && destination) {
       setFocus({ x: destination.x, y: destination.y });
       const url = new URL(location.href);
       url.searchParams.delete("rencontre");
@@ -245,6 +248,8 @@ export function Atlas({ state: s, me, busy, go, send, players, night }: Props) {
             {relief ? (
               <div className="chart relief-chart">
                 <VillaMap players={players} state={s} selected={land.id} night={night} followed={observed?.puuid}
+                  hunt={{ profile: mine?.gameName, players, chooseProfile, busy, found: treasures, rewards: T,
+                    claim: async (treasure, visit, answer) => (await send("findTreasure", { treasure, visit, answer }))?.treasureResult }}
                   focus={focus} onHome={clearFocus} onLand={visitLand} onSpot={showRoute} onEgg={id => { if (!busy) void find(id); }}
                   onFollow={follow} onAtlas={() => switchView(false)} />
               </div>
@@ -355,7 +360,7 @@ export function Atlas({ state: s, me, busy, go, send, players, night }: Props) {
         </div>
       <div className="atlas-actions">
         <button onClick={() => setPanel("collection")}><Icon name="card" /><span>Collection commune<small>{dex} / {milestone.n} champions</small></span><i>›</i></button>
-        <button onClick={() => setPanel("secrets")}><Icon name="eye" /><span>Secrets de la carte<small>{found.length} / {allSecrets.length} découverts</small></span><i>›</i></button>
+        <button onClick={() => setPanel("secrets")}><Icon name="eye" /><span>Secrets de la carte<small>{found.length}/{allSecrets.length} secrets · {treasures.length}/{T.modeAt} trésors 3D</small></span><i>›</i></button>
         <button onClick={() => setPanel("hunt")}><Icon name="compass" /><span>Chasse régionale<small>{col?.hunt ? s.regions[col.hunt].name : "Choisir une destination"}</small></span><i>›</i></button>
       </div>
 
@@ -365,6 +370,8 @@ export function Atlas({ state: s, me, busy, go, send, players, night }: Props) {
         <p>Choisis une région pour voir ses champions et son bonus. Affiche les étapes pour découvrir les défis et les rencontres. Sur l’atlas, cherche les petits reflets à quatre branches.</p>
         <p>En relief, sélectionne une région pour t’en approcher, puis touche à nouveau son nom pour voir ses champions. Fais glisser pour tourner et pince pour zoomer. Le menu Régions permet aussi d’afficher les rangs, les étapes ou le paysage seul. Utilise la cible pour revenir à la vue d’ensemble.</p>
         <p>Avec <b>Invoquer</b>, explore la région sélectionnée à la troisième personne. Déplace-toi avec le joystick, ZQSD, WASD ou les flèches. Maintiens les ailes ou la barre d’espace pour survoler une falaise. La mini-carte permet de changer de région sans déplacer ton pion.</p>
+        <p>Le <b>Carnet</b> (B) donne des indices sur {T.modeAt} trésors réservés à l’exploration. Approche-toi d’un éclat doré, puis touche le bouton qui apparaît ou appuie sur E. Chaque trésor inédit rapporte +{eloGain(T.xp)} Elo à ton profil.</p>
+        <p>Ouvre <b>Joueurs</b> (P) pour retrouver tes amis, les inviter, leur écrire à proximité ou danser ensemble. Choisis <b>Voir de face</b> (V) pour admirer ton icône sur ton casque. <b>Jouer en solo</b> masque ta présence.</p>
         <p>Au ras de l’eau, touche <b>Plonger</b> ou appuie sur C. Maintiens <b>Remonter</b> ou Espace pour refaire surface. La mini-carte propose un accès direct au récif englouti.</p>
         <p>Repère les portes au losange turquoise. Appuie sur E ou touche <b>Entrer</b> pour visiter le bâtiment, puis <b>Sortir</b> pour retrouver la rue.</p>
         <p>Le bouton <b>Ray tracing</b> (RT) active les reflets et l’éclairage indirect. Tu peux le désactiver pour gagner en fluidité.</p>
@@ -409,6 +416,17 @@ export function Atlas({ state: s, me, busy, go, send, players, night }: Props) {
       {panel === "secrets" && <Modal title="Secrets de la carte" close={close}>
         <p>Inspecte les reflets sur l’atlas ou explore le relief en 3D. Chaque secret vaut +{eloGain(R.xp)} Elo. À {R.buildAt}, tu reçois un plan de stuff. À {R.modeAt}, tu choisis un mode.</p>
         <div className="chips">{allSecrets.map(([id, e], i) => <span className="chip" key={id}>{found.includes(id) ? e.title : `Secret ${i+1} · ?`}</span>)}</div>
+        <h3>Trésors en exploration · {treasures.length}/{T.modeAt}</h3>
+        <p>Dans <b>Relief 3D</b>, invoque ton personnage puis ouvre le <b>Carnet</b> pour suivre les indices. Commence sur le ponton de Bilgewater.</p>
+        <p>Chaque trésor vaut +{eloGain(T.xp)} Elo. Le {T.buildAt}ᵉ donne un plan de stuff et le {T.modeAt}ᵉ un choix de mode. Les deux séries comptent pour le trophée Explorateur.</p>
+        <button className="btn gold" onClick={()=>{
+          close();
+          if (!relief) switchView(true);
+          chooseLand("bilgewater", true);
+          document.querySelector(".atlas-main")?.scrollIntoView({block:"center"});
+        }}>
+          <Icon name="anchor" size={18}/> Rejoindre Bilgewater en 3D
+        </button>
       </Modal>}
       {panel === "egg" && egg && <Modal title={secrets[egg.id].title} close={close}>
         <p>{secrets[egg.id].text}</p><strong role="status">{egg.text}</strong>

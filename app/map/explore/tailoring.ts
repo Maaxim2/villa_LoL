@@ -1,9 +1,14 @@
 import * as THREE from "three";
 import { packedRelief, type Textures } from "./textures";
 
+export function dyes() {
+  return { main: new THREE.Color(), trim: new THREE.Color(), enabled: { value: false } };
+}
+type Dyes = ReturnType<typeof dyes>;
+
 /** Each articulated part uses one draw call. Use the existing palette
  * to distinguish the brass bindings, leather boots and woven clothing. */
-export function travelClothes(textures:Textures) {
+export function travelClothes(textures:Textures, dye: Dyes) {
   const material=new THREE.MeshStandardMaterial({
     vertexColors:true,map:textures.get("linen"),normalMap:textures.get("linen-nr"),
     roughness:.74,metalness:.08,side:THREE.DoubleSide,
@@ -11,6 +16,9 @@ export function travelClothes(textures:Textures) {
   const hide=textures.get("leather"), hideNR=textures.get("leather-nr");
   const plate=textures.get("metal"), plateNR=textures.get("metal-nr");
   material.onBeforeCompile=shader=>{
+    shader.uniforms.personalised=dye.enabled;
+    shader.uniforms.mainDye={value:dye.main};
+    shader.uniforms.trimDye={value:dye.trim};
     shader.uniforms.hideColor={value:hide};
     shader.uniforms.hideRelief={value:hideNR};
     shader.uniforms.plateColor={value:plate};
@@ -22,7 +30,18 @@ export function travelClothes(textures:Textures) {
     `);
     shader.fragmentShader=`
       uniform sampler2D hideColor, hideRelief, plateColor, plateRelief;
+      uniform bool personalised;
+      uniform vec3 mainDye, trimDye;
     `+shader.fragmentShader
+      .replace("#include <color_fragment>",`
+        // Dye only the original cobalt and turquoise cloth. Keep the
+        // reflectance of the leather, brass bindings and jewels intact.
+        if (personalised && vColor.b > vColor.r+.021 && vColor.r < .04) {
+          diffuseColor.rgb *= vColor.g > .17 ? trimDye : mainDye*(.23+vColor.b*1.9);
+        } else {
+          #include <color_fragment>
+        }
+      `)
       .replace("#include <map_fragment>",`
         float brass=step(.7,vColor.r)*step(.32,vColor.g)*(1.-step(.4,vColor.b));
         float boot=step(.042,vColor.r)*(1.-step(.3,vColor.r))*step(vColor.g,vColor.r);
@@ -55,23 +74,29 @@ export function travelClothes(textures:Textures) {
 }
 
 /** Fixed UVs follow the moving fabric, including its jacquard weave. */
-export function embroideredSilk(map:THREE.Texture,textures:Textures) {
+export function embroideredSilk(map:THREE.Texture,textures:Textures,dye:Dyes) {
   const material=new THREE.MeshStandardMaterial({
     map,normalMap:textures.get("damask-nr"),normalScale:new THREE.Vector2(.77,.77),
     roughness:.76,side:THREE.DoubleSide,
   });
   const jacquard=textures.get("damask");
   material.onBeforeCompile=shader=>{
+    shader.uniforms.personalised=dye.enabled;
+    shader.uniforms.mainDye={value:dye.main};
     shader.uniforms.jacquard={value:jacquard};
     shader.vertexShader=shader.vertexShader.replace("#include <uv_vertex>",`
       #include <uv_vertex>
       vNormalMapUv=uv*vec2(1.38,2.1);
     `);
     packedRelief(shader);
-    shader.fragmentShader="uniform sampler2D jacquard;\n"+shader.fragmentShader
+    shader.fragmentShader="uniform sampler2D jacquard; uniform bool personalised; uniform vec3 mainDye;\n"+shader.fragmentShader
       .replace("#include <map_fragment>",`
         #include <map_fragment>
         float braid=smoothstep(.15,.83,diffuseColor.r);
+        if(personalised) {
+          float satin=clamp(dot(diffuseColor.rgb,vec3(.3,1.9,1.45)),.08,1.45);
+          diffuseColor.rgb=mix(mainDye*satin,diffuseColor.rgb,braid);
+        }
         float weave=texture2D(jacquard,vNormalMapUv).g;
         diffuseColor.rgb*=clamp(weave*3.2-.41,.42,1.45);
       `)

@@ -17,7 +17,10 @@ import { reef, seabed } from "../app/map/explore/seabed";
 import { createExploration } from "../app/map/explore/experience";
 import { lift } from "../app/map/explore/lift";
 import { locateResidents, nearby, occupied, residents } from "../app/map/explore/residents";
+import { treasureSolids } from "../app/map/explore/treasureModels";
 import { undercity } from "../app/map/explore/zaun";
+import { TREASURE_IDS, inReach, type TreasureId } from "../lib/treasures";
+import { parseVisit, separation, type Gesture } from "../lib/voyage";
 
 // Keep the real meshes, buildings and bridges. Only the painted textures
 // require a browser.
@@ -471,7 +474,7 @@ describe("diving and swimming", () => {
         const s=surface(x,z,h,r,wet), obstacle=sea.obstacles(x,z,h,r);
         return {...s, floor:Math.max(s.floor,obstacle.floor),ceiling:Math.min(s.ceiling,obstacle.ceiling)};
       };
-      const m=createMovement(sample),p=m.pose;
+      const m=createMovement(occupied(sample,treasureSolids("reef"))),p=m.pose;
       m.place(reef.x,reef.z,reef.yaw,reef.pitch,"sea",reef.y);
       m.input.forward=1;
       advance(m,1.58);
@@ -577,6 +580,231 @@ describe("accessible buildings", () => {
   });
 });
 
+describe("exploring together", () => {
+  const me = { puuid: "a", name: "Ambre" }, friend = { puuid: "b", name: "Jade" };
+
+  it("keeps the two characters separate, restores the view and resets every joint after a gesture", () => {
+    const tour = createExploration(terrain, scene, new THREE.Scene(), true, galleon);
+    try {
+      const p = tour.show("bilgewater");
+      tour.resize(390, 844);
+      let time = 0;
+      const tick = () => tour.update(time += 50, false, false, false);
+      tick();
+      const pose = p.location();
+      const peer = { puuid: friend.puuid, profile: friend, pose };
+      const react = (kind?: Gesture) => {
+        const signal = kind && { id: "1", kind, remaining: 3200 };
+        p.setParty(me, [{ ...peer, signal }], "15.6.1", kind);
+        tick();
+      };
+      react();
+      const actor = tour.effects.getObjectByName("companion-b")!;
+      expect(actor.visible).toBe(true);
+      expect(actor.getObjectByName("summoner-helm")).toBeTruthy();
+      const feet = actor.children[0].position;
+      expect(Math.hypot(feet.x + WORLD.w/2 - pose.x, feet.z + WORLD.h/2 - pose.z)).toBeGreaterThan(3.6);
+      expect(p.marker("b")).toMatchObject({ duo: false });
+      const rotations = () => {
+        const result: number[] = [];
+        actor.traverse(o => result.push(o.rotation.x, o.rotation.y, o.rotation.z));
+        return result;
+      };
+      const neutral = rotations();
+      for (const gesture of ["dance", "wave", "cheer"] as const) {
+        react(gesture);
+        const held = rotations();
+        expect(held).not.toEqual(neutral);
+        for (let i = 0; i < 30; i++) tick();
+        expect(rotations()).toEqual(held);
+        expect(p.marker("b")?.duo).toBe(gesture === "dance");
+        react();
+        expect(rotations()).toEqual(neutral);
+      }
+      const { yaw, pitch, distance } = p.pose;
+      p.portrait();
+      tick();
+      expect(p.posing).toBe(true);
+      expect(Math.cos(p.pose.yaw - p.pose.facing)).toBeCloseTo(-1);
+      expect(p.location()).toEqual(pose);
+      p.portrait();
+      tick();
+      expect(p.pose).toMatchObject({ yaw, pitch, distance });
+      p.portrait();
+      p.input.forward = 1;
+      tick();
+      expect(p.posing).toBe(false);
+      p.stop();
+      p.setParty(me, [{ ...peer, pose: { ...pose, z: pose.z - 14 } }], "15.6.1");
+      const z = feet.z;
+      tick();
+      const step = feet.z - z;
+      expect(step).toBeLessThan(-.5);
+      for (let i = 2; i <= 6; i++) {
+        tick();
+        expect(feet.z - z).toBeCloseTo(step * i);
+      }
+      tick();
+      expect(feet.z).toBeCloseTo(pose.z - 14 - WORLD.h/2);
+      p.setParty(me, [], "15.6.1");
+      tick();
+      expect(actor.parent).toBeNull();
+      expect(p.marker("b")).toBeUndefined();
+    } finally { tour.hide(); tour.dispose(); }
+  });
+
+  it("separates three friends on the same arrival tile even when the viewer walks away", () => {
+    const tour = createExploration(terrain, scene, new THREE.Scene(), true, galleon);
+    try {
+      const p = tour.show("ionia");
+      tour.resize(1280, 720);
+      p.visit(p.landmarks.find(d => d.region === "ionia")!);
+      p.interact();
+      tour.update(100, false, false, false);
+      const pose = p.location();
+      const guests = ["b", "c", "d"].map(puuid => ({ puuid, pose, profile: { puuid, name: puuid } }));
+      p.setParty(me, guests, "");
+      const check = () => {
+        const points = [new THREE.Vector3(p.pose.x - WORLD.w/2, p.pose.y, p.pose.z - WORLD.h/2)];
+        for (const { puuid } of guests) {
+          const feet = tour.effects.getObjectByName("companion-" + puuid)!.children[0].position;
+          for (const point of points) expect(feet.distanceTo(point)).toBeGreaterThanOrEqual(3.6);
+          points.push(feet);
+        }
+      };
+      tour.update(150, false, false, false);
+      check();
+      p.input.forward = 1;
+      for (let i = 0; i < 16; i++) tour.update(200 + i * 50, false, false, false);
+      p.stop();
+      for (let i = 0; i < 10; i++) tour.update(1000 + i * 50, false, false, false);
+      expect(separation(p.location(), pose)).toBeGreaterThan(10);
+      check();
+    } finally { tour.hide(); tour.dispose(); }
+  });
+
+  it("joins the right building, lift or reef, even when several interiors share coordinates", () => {
+    const tour = createExploration(terrain, scene, new THREE.Scene(), true, galleon);
+    try {
+      const p = tour.show("piltover");
+      tour.resize(1280, 720);
+      let time = 0;
+      const tick = () => tour.update(time += 50, false, true, false);
+      const spaces = new Set<string>();
+      for (const place of [...p.landmarks, "zaun", "reef"]) {
+        if (typeof place === "string") p.arrive(place);
+        else { p.visit(place); p.interact(); }
+        tick();
+        const target = p.location();
+        expect(parseVisit({ me: me.puuid, session: "test-session", seq: 1, pose: target })?.pose).toEqual(target);
+        expect(spaces.has(target.space)).toBe(false);
+        spaces.add(target.space);
+        p.arrive("bilgewater");
+        p.setParty(me, [{ puuid: friend.puuid, profile: friend, pose: target }], "");
+        tick();
+        expect(p.marker("b")).toBeUndefined();
+        expect(p.join(target)).toBe(true);
+        tick();
+        expect(p.location().space).toBe(target.space);
+        expect(separation(p.location(), target)).toBeLessThan(10);
+        expect(tour.effects.getObjectByName("companion-b")?.visible).toBe(true);
+        if (typeof place !== "string") expect(p.inside).toBe(place);
+      }
+      expect(spaces.size).toBe(8);
+      const before = p.location();
+      expect(p.join({ ...before, space: "door-0-0", stance: "ground" })).toBe(false);
+      expect(p.location()).toEqual(before);
+    } finally { tour.hide(); tour.dispose(); }
+  });
+});
+
+describe("hidden treasures", () => {
+  it("keeps the swimmer clear of the cargo and leaves a passage underneath", () => {
+    const [chest] = treasureSolids("reef");
+    const water = occupied(surface, [chest]);
+    const m = createMovement(water);
+    for (const y of [chest.y, chest.y - HEIGHT - 1]) {
+      m.place(chest.x, chest.z + 10, 0, 0, "sea", y);
+      m.input.forward = 1;
+      advance(m, .66);
+      if (y === chest.y) expect(m.pose.z).toBeGreaterThan(chest.z + chest.radius);
+      else expect(m.pose.z).toBeLessThan(chest.z);
+      expect(m.pose.y).toBeCloseTo(y);
+    }
+  });
+
+  it("can reach all eight props from the real arrivals using only walking or swimming", () => {
+    const tour = createExploration(terrain, scene, new THREE.Scene(), true, galleon);
+    try {
+      const p = tour.show("bilgewater");
+      tour.resize(390, 844);
+      let time = 0;
+      const frame = () => tour.update(time += 50, false, false, false);
+      const move = (frames: number, forward = 1, right = 0) => {
+        p.input.forward = forward;
+        p.input.right = right;
+        for (let i = 0; i < frames; i++) frame();
+        p.stop();
+      };
+      const found: TreasureId[] = [];
+      const inspect = (id: TreasureId) => {
+        const pos = p.visitPosition(true);
+        expect(p.neighbour).toBeUndefined();
+        expect(p.treasure, JSON.stringify({ id, pos })).toBe(id);
+        expect(inReach(id, pos)).toBe(true);
+        const prop = tour.effects.getObjectByName("treasure-" + id);
+        expect(prop?.visible).toBe(true);
+        expect(prop?.children.every(child => child.visible)).toBe(true);
+        found.push(id);
+        p.setTreasures([...found]);
+        frame();
+        expect(p.treasure).toBeUndefined();
+        expect(prop?.children.some(child => !child.visible)).toBe(true);
+      };
+      frame();
+      inspect("bottle");
+      p.arrive("reef");
+      frame();
+      expect(p.treasure).toBeUndefined();
+      expect(tour.effects.getObjectByName("treasure-bottle")).toBeUndefined();
+      move(20);
+      inspect("wreck");
+      for (const [region, id, frames] of [["ionia", "bell", 24], ["piltover", "clock", 24], ["noxus", "ember", 51], ["demacia", "duck", 51]] as const) {
+        const entrance = p.landmarks.find(d => d.region === region)!;
+        p.visit(entrance);
+        p.interact();
+        frame();
+        expect(p.inside).toBe(entrance);
+        expect(p.treasure).toBeUndefined();
+        move(frames);
+        if (id === "duck") {
+          move(10, 0, -1);
+          move(23);
+        }
+        inspect(id);
+        p.interact();
+        expect(p.door).toBe(entrance);
+      }
+      p.arrive("zaun");
+      frame();
+      move(47); // descend the market steps
+      move(36, 0, 1); // turn east towards the wooden stair
+      move(82);
+      move(18, 0, -1);
+      inspect("vial");
+      p.arrive("targon");
+      frame();
+      move(33);
+      inspect("star");
+      expect(found.sort()).toEqual([...TREASURE_IDS].sort());
+      p.arrive("bilgewater");
+      expect(p.treasure).toBeUndefined();
+      p.setTreasures([]);
+      expect(p.treasure).toBe("bottle");
+    } finally { tour.hide(); tour.dispose(); }
+  });
+});
+
 describe("Zaun and the six residents", () => {
   it("reaches the cage on foot, steps out at the same landing and leaves all the main doors usable", () => {
     const tour=createExploration(terrain,scene,new THREE.Scene(),false,galleon);
@@ -657,7 +885,7 @@ describe("Zaun and the six residents", () => {
     const city=undercity(false);
     try {
       const people=locateResidents(true,city.surface);
-      const m=createMovement(occupied(city.surface,people)), p=m.pose;
+      const m=createMovement(occupied(city.surface,[...people,...treasureSolids("zaun")])), p=m.pose;
       const march=(x:number,z:number,y:number,yaw:number,seconds:number)=>{
         m.place(WORLD.w/2+x,WORLD.h/2+z,yaw,.12,"room",y);
         m.input.forward=1;
@@ -671,6 +899,8 @@ describe("Zaun and the six residents", () => {
       expect(nearby(people,p,city.surface)?.id).toBe("Veigar");
       expect(march(31,27,6,0,4.07).y).toBe(24);
       expect(march(31,-45.5,24,-Math.PI/2,3.5).x).toBeLessThan(-30);
+      const [vial]=treasureSolids("zaun");
+      expect(march(24,vial.z-WORLD.h/2,24,-Math.PI/2,1).x).toBeGreaterThan(vial.x-WORLD.w/2+vial.radius);
       expect(march(-31,-45.5,24,0,2.13).y).toBe(6);
       expect(march(-31,-45.5,6,Math.PI,2).z).toBeGreaterThan(-12);
       expect(march(0,-45.5,24,0,1).y).toBe(24);

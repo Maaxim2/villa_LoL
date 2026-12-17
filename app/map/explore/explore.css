@@ -38,8 +38,11 @@
 .voyage-rays[aria-pressed=true] svg { color: #96ffff; filter: drop-shadow(0 0 3px #8fffff); }
 .voyage-menu .voyage-leave { padding: 0 14px; font-size: 14px; }
 .voyage-menu .voyage-leave svg, .voyage-place svg { color: var(--cyan); }
+.voyage-corner {
+  position: absolute; top: var(--top); left: var(--left); display: grid; gap: 6px;
+}
 .voyage .voyage-map {
-  position: absolute; top: var(--top); left: var(--left); display: block; padding: 4px;
+  display: block; padding: 4px;
   width: clamp(145px,15vw,214px); height: auto; border: 1px solid #efc783b3;
 }
 .voyage-chart, .voyage-atlas {

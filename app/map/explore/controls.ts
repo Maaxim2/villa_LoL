@@ -1,7 +1,7 @@
 import { directionDelta } from "./movement";
 import type { Exploration } from "./experience";
 
-export type Panel = "travel" | "help" | "talk";
+export type Panel = "travel" | "help" | "talk" | "journal" | "treasure" | "players";
 type Point = { x: number; y: number };
 
 /** Separate pointer ownership for the stick, lift button and camera so
@@ -39,7 +39,7 @@ export function bindControls(
     player.stop();
   }
   const commands = new Set(["z","q","s","d","w","a","arrowup","arrowdown","arrowleft","arrowright",
-    "shift"," ","c","e","i","j","k","l","r","m","?","+","-","="]);
+    "shift"," ","c","e","i","j","k","l","r","m","b","p","v","?","+","-","="]);
   function keyboard(e: KeyboardEvent) {
     const key = e.key.toLowerCase();
     if (!commands.has(key)) return;
@@ -51,11 +51,19 @@ export function bindControls(
     if (e.repeat) return;
     keys.add(key);
     if (key==="m" || key==="?") { reset(); open(key==="m" ? "travel" : "help"); return; }
+    if (key==="b") { reset(); open("journal"); return; }
+    if (key==="p") { reset(); open("players"); return; }
+    if (key==="v") { reset(); player.portrait(); return; }
+    if (key==="e" && player.posing) player.portrait();
     if (key==="e" && player.neighbour) { reset(); open("talk"); return; }
+    if (key==="e" && player.treasure) { reset(); open("treasure"); return; }
     if (key==="e" && (player.inside || player.door)) { reset(); player.interact(); return; }
     if (key===" ") input.jump = true;
     if (key==="c") input.dive = true;
-    if (key==="r") player.look(directionDelta(pose.yaw,pose.facing),.15-pose.pitch);
+    if (key==="r") {
+      if (player.posing) player.portrait();
+      player.look(directionDelta(pose.yaw,pose.facing),.15-pose.pitch);
+    }
     if (key==="+" || key==="=" || key==="-") player.zoom(key==="-" ? 1.15 : 1/1.15);
     sync();
   }

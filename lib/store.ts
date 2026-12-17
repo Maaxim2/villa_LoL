@@ -45,6 +45,13 @@ async function readFile(): Promise<Record<string, unknown>> {
 
 export const hasPersistentStore = !!sql || !!redis;
 
+/** The live map uses the same configured backend, with short-lived rows
+ * independent of the scoreboard and its synchronisation lock. */
+export async function presenceStore() {
+  await ensureTable();
+  return { sql, redis };
+}
+
 export async function kvGet<T>(key: string): Promise<T | undefined> {
   if (sql) {
     await ensureTable();

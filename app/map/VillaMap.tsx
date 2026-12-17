@@ -14,10 +14,10 @@ import { EncounterMarker } from "./Encounter";
 import { encounterSize } from "./framing";
 import { ExplorerHud, RayButton, SummonIcon } from "./explore/ExplorerHud";
 import type { Exploration } from "./explore/experience";
+import type { TreasureHunt } from "./explore/Treasures";
+import type { Explorer } from "@/lib/voyage";
 
-export interface MapPlayer {
-  puuid: string;
-  name: string;
+export interface MapPlayer extends Explorer {
   avatar?: string;
   elo: number;
   cards: number;
@@ -40,6 +40,7 @@ type Props = {
   onLand: (id: string) => void;
   onSpot: (id: string) => void;
   onEgg: (id: EggId) => void;
+  hunt: TreasureHunt;
   onFollow: (id: string) => void;
   onAtlas: () => void;
 };
@@ -49,7 +50,7 @@ const SEEN_KEY = "villa:mapSeen";
 const WALK_MS = 3200;
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
 
-export function VillaMap({ players, state, night: themeNight, selected, followed, focus, onHome, onLand, onSpot, onEgg, onFollow, onAtlas }: Props) {
+export function VillaMap({ players, state, night: themeNight, selected, followed, focus, onHome, onLand, onSpot, onEgg, hunt, onFollow, onAtlas }: Props) {
   const { teamMilestones: milestones, mapSpots: spots, regions } = state;
   const [light, setLight] = useState<"auto" | "day" | "night">("auto");
   useEffect(() => { try { const v = localStorage.getItem(LIGHT_KEY); if (v === "day" || v === "night") setLight(v); } catch { /* private mode */ } }, []);
@@ -439,7 +440,8 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
           <span role="status">Préparation de l’exploration…</span>
           <button className="btn ghost" onClick={leave}>Annuler</button>
         </div>}
-        {ready && explorer && !preparing && <ExplorerHud player={explorer} canvas={canvas.current!}
+        {ready && explorer && !preparing && <ExplorerHud player={explorer} canvas={canvas.current!} hunt={hunt}
+          roster={players} version={state.ddVersion}
           name={id=>regions[id].name.replace(" et ", " & ")} night={night} motion={motion}
           tracing={tracing} changeTracing={()=>setTracing(!tracing)}
           changeLight={toggleLight} changeMotion={()=>setMotion(!motion)} leave={leave}/>}
