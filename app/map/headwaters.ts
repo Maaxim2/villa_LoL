@@ -11,6 +11,12 @@ export const streams:readonly Stream[]=[
   {x:912, z:620, level:35, radius:15, breadth:1, lip:32, reach:40, width:21, bend:-7},
   {x:1303,z:613, level:48, radius:14, breadth:.79, lip:25, reach:36, width:20, bend:6},
   {x:1351,z:249, level:66, radius:16, breadth:.9, lip:20, reach:40, width:26, bend:3},
+  // Outer coves, from the sheltered southern beaches to the glacial shelf.
+  {x:-418,z:1262,level:45,radius:14,breadth:1.04,lip:29,reach:41,width:21,bend:5},
+  {x:-238,z:-90,level:91,radius:17,breadth:.92,lip:24,reach:49,width:26,bend:4},
+  {x:918,z:1298,level:65,radius:14,breadth:1.1,lip:26,reach:40,width:20,bend:-5},
+  {x:1798,z:922,level:53,radius:13,breadth:.87,lip:23,reach:45,width:17,bend:3},
+  {x:1898,z:-294,level:64,radius:16,breadth:.9,lip:24,reach:41,width:25,bend:-4},
 ];
 
 const smooth=(t:number)=>t<=0 ? 0 : t>=1 ? 1 : t*t*(3-2*t);

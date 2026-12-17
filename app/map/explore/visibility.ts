@@ -109,7 +109,9 @@ export function sceneryVisibility(scene:THREE.Object3D,small:boolean,range?:numb
   const focus=new THREE.Vector3(), casterRange=shadowSpan(small)*.75+68;
   const batches=scene.children.flatMap(mesh=>{
     if(!(mesh instanceof THREE.InstancedMesh) || (!mesh.instanceColor && !mesh.userData.portal)) return [];
-    const leaf=mesh.name==="leaves" || mesh.name==="palm";
+    // Broadleaf trees have opaque crowns at long range. Palm fronds
+    // must keep the same range as their trunks on the distant capes.
+    const leaf=mesh.name==="leaves";
     const roots:THREE.Vector4[]|undefined=mesh.userData.roots;
     const limit=range ?? (leaf ? (small?245:400) : (small?735:1180));
     const count=mesh.count, matrices=mesh.instanceMatrix.array.slice() as Float32Array;
@@ -144,7 +146,7 @@ export function sceneryVisibility(scene:THREE.Object3D,small:boolean,range?:numb
     focus.set(p.x-WORLD.w/2,p.bodyY+HEIGHT*.49,p.z-WORLD.h/2);
     sight.subVectors(focus,camera.position);
     const lengthSq=sight.lengthSq(), horizontalSq=sight.x*sight.x+sight.z*sight.z;
-    const diving=p.swimming && p.y< -6;
+    const diving=p.swimming && camera.position.y< -4.5;
     for(const {near,far,trees,original,roots,limit,colors,matrices,radii,cells} of batches) {
       const mesh=near.mesh;
       // Before the foliage atlas has decoded we still use its opaque fallback.

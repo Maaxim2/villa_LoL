@@ -1,14 +1,14 @@
 /* Projected markers stay legible at any camera angle. */
-.vmap, .vmap-stage, .vmap-stage canvas, .vmap-wait, .vmap-layer { position: absolute; inset: 0; width: 100%; height: 100%; }
+.vmap, .vmap-stage, .vmap-stage > canvas, .vmap-wait, .vmap-layer { position: absolute; inset: 0; width: 100%; height: 100%; }
 .vmap { isolation: isolate; container-type: inline-size; background: #0c344f; }
 .vmap-stage { overflow: hidden; user-select: none; }
 .vmap-stage .vmap-layer button { touch-action:none; }
 .vmap-stage[data-motion=false] .vmap-layer :is(.encounter-dial,.encounter-light) { animation-play-state:paused; }
-.vmap-stage canvas { opacity: 0; touch-action: none; cursor: grab; }
-.vmap-stage canvas:active { cursor: grabbing; }
+.vmap-stage > canvas { opacity: 0; touch-action: none; cursor: grab; }
+.vmap-stage > canvas:active { cursor: grabbing; }
 .vmap-wait { display: grid; place-content: center; gap: 14px; color: #fff3d4; font-size: 15px; }
 .vmap-layer { box-shadow: inset 0 0 56px #020e2180; pointer-events: none; opacity: 0; }
-.vmap-layer.on, .vmap-stage canvas.on { opacity: 1; }
+.vmap-layer.on, .vmap-stage > canvas.on { opacity: 1; }
 .vmap-mark { position: absolute; left: 0; top: 0; }
 .vmap-mark .tag, .vmap-tools button, .vmap-tools select, .vmap-expand {
   display: flex; align-items: center; justify-content: center; gap: 6px; cursor: pointer; color: #ffebc4;

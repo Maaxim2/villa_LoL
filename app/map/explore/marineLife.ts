@@ -91,20 +91,32 @@ function jelly(time:Clock) {
 function bubbles(time:Clock) {
   const rng=mulberry32(78);
   const geo=new THREE.BufferGeometry();
-  geo.setAttribute("position",new THREE.Float32BufferAttribute(Array.from({length:3*1280},()=>rng()),3));
+  const seeds=Array.from({length:3*1496},(_,i)=>rng()+(i>=3*1280 && i%3===0 ? 1 : 0));
+  geo.setAttribute("position",new THREE.Float32BufferAttribute(seeds,3));
   const hero={value:new THREE.Vector3()}, wake={value:new THREE.Vector3()};
+  const impact={value:new THREE.Vector4(0,0,-10,0)};
   const m=new THREE.ShaderMaterial({
-    uniforms:{seconds:time,hero,wake}, blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,
+    uniforms:{seconds:time,hero,wake,impact}, blending:THREE.AdditiveBlending,transparent:true,depthWrite:false,
     vertexShader:`
       uniform float seconds;
       uniform vec3 hero, wake;
+      uniform vec4 impact;
       varying float strength, bubble;
       void main(){
         float t=seconds+position.x*8.;
         float age=fract(position.z+t*.39);
         vec3 p;
         bubble=step(.94,position.x);
-        if(bubble>.5) {
+        if(position.x>=1.) {
+          // Air drawn down by the diver loses momentum and rises again.
+          float a=position.x*6.283185;
+          float life=seconds-impact.z;
+          float r=1.35+position.z*2.7+life*(1.+position.y);
+          float pull=impact.w*(3.+position.y*7.)*(1.-exp(-life*6.));
+          float rise=life*(2.5+position.z*2.);
+          p=vec3(impact.x+r*cos(a),rise-pull,impact.y+r*sin(a));
+          strength=.49*(1.-smoothstep(.42,1.66,life))*impact.w;
+        } else if(bubble>.5) {
           float a=position.y*53.+age*4.;
           p=hero+vec3(cos(a),age*22.+position.y*2.,sin(a))*(.51+age*.9)-wake*age*.42;
           strength=(1.-age)*.65;
@@ -128,7 +140,9 @@ function bubbles(time:Clock) {
   });
   const points=new THREE.Points(geo,m);
   points.frustumCulled=false;
-  return {points,update(p:Pose){
+  return {points,splash(p:Pose,seconds:number,strength:number) {
+    impact.value.set(p.x-WORLD.w/2,p.z-WORLD.h/2,seconds,strength);
+  },update(p:Pose){
     hero.value.set(p.x-WORLD.w/2+Math.sin(p.facing)*1.8,p.bodyY+6,p.z-WORLD.h/2-Math.cos(p.facing)*1.8);
     wake.value.set(p.vx,p.vy,p.vz);
   }};
@@ -147,6 +161,10 @@ export function marineLife(t:Terrain,textures:Textures) {
   const batches=[fish(time,textures),manta(time),jelly(time)].map(({geometry,material},i)=>{
     const mesh=new THREE.InstancedMesh(geometry,material,i ? 28 : 360);
     mesh.frustumCulled=false;
+    // Include the instance colour variant when precompiling the reef,
+    // even if the first school is still outside the camera frustum.
+    mesh.setColorAt(0,new THREE.Color());
+    mesh.count=0;
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     effects.add(mesh);
     return mesh;
@@ -165,7 +183,7 @@ export function marineLife(t:Terrain,textures:Textures) {
   shoal(reef.x-1,reef.z-31,1,-17);
   shoal(reef.x-18,reef.z-11,2,-28);
   shoal(294,868,0,-21);
-  for(let i=0;i<1460;i++) shoal(rng()*SPAN.w-PAD,rng()*SPAN.h-PAD,i%14===0?1:i%6===0?2:0);
+  for(let i=0;i<4100;i++) shoal(rng()*SPAN.w-PAD,rng()*SPAN.h-PAD,i%14===0?1:i%6===0?2:0);
   const o=new THREE.Object3D(),color=new THREE.Color(),white=new THREE.Color(0xffffff);
   const view=new THREE.Frustum(),projection=new THREE.Matrix4(),bounds=new THREE.Sphere();
   function update(p:Pose,seconds:number,night:boolean,camera:THREE.Camera) {
@@ -205,5 +223,5 @@ export function marineLife(t:Terrain,textures:Textures) {
       if(mesh.instanceColor) mesh.instanceColor.needsUpdate=true;
     }
   }
-  return {effects,update};
+  return {effects,update,splash:air.splash};
 }

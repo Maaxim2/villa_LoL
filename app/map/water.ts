@@ -4,7 +4,9 @@ import { course, discharge, spring, streams } from "./headwaters";
 import { WORLD } from "./trail";
 import { localLighting, screenRays } from "./rayTracing";
 import type { LocalLightUniforms } from "./travellerShadow";
-import { horizonColor, lightPosition, skySample } from "./explore/sky";
+import { lightPosition, skySample } from "./explore/sky";
+import { oceanGrid, surfaceWaves, waveHeight } from "./swell";
+import { oceanLight, oceanVertex } from "./ocean";
 import type { Navigation } from "./explore/sailing";
 
 export { streams } from "./headwaters";
@@ -20,33 +22,6 @@ function currents() {
   texture.magFilter = THREE.LinearFilter;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.needsUpdate = true;
-  return texture;
-}
-
-/** Two overlapping wave spectra, stored as XY slopes. Integer wave
- * numbers make every edge periodic. Build once when walking onto the
- * map, then the GPU can advect the two bands at different speeds. */
-function waveSlopes() {
-  const n=256,rand=mulberry32(318),data=new Float32Array(n*n*4);
-  const wave=Float32Array.from({length:n},(_,i)=>Math.sin(i*2*Math.PI/n));
-  for(let i=0;i<96;i++) {
-    const band=i%2, frequency=(band?9:2)*6**rand();
-    const angle=(rand()-.5)*2.34+band*.77;
-    const x=Math.round(Math.sin(angle)*frequency), z=Math.round(Math.cos(angle)*frequency);
-    const phase=Math.floor(rand()*n), amplitude=(.015+.043*rand())/frequency;
-    for(let b=0;b<n;b++) for(let a=0;a<n;a++) {
-      const slope=wave[(phase+x*a+z*b)&255]*amplitude;
-      const j=4*(b*n+a)+2*band;
-      data[j]+=slope*x;
-      data[j+1]+=slope*z;
-    }
-  }
-  const texture=new THREE.DataTexture(Uint8Array.from(data,v=>THREE.MathUtils.clamp(128+v*127,0,255)),n,n);
-  texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
-  texture.generateMipmaps=true;
-  texture.magFilter=THREE.LinearFilter;
-  texture.minFilter=THREE.LinearMipmapLinearFilter;
-  texture.needsUpdate=true;
   return texture;
 }
 
@@ -67,15 +42,11 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
     uniforms: {
       ...uniforms, ...lights, viewport:{value:viewport}, depths: { value:depths }, coast: { value:coast },
       distances:{value:depth}, tracing:{value:false}, source:{value:lightPosition(false)},
-      cloudPhoto:{value:null}, waveField:{value:null},
+      cloudPhoto:{value:null}, waveField:{value:null}, caustics:{value:null},
+      impact:{value:new THREE.Vector4()},splash:{value:0},ship:{value:new THREE.Vector4()},
       span: { value:new THREE.Vector2(SPAN.w,SPAN.h) },
     },
-    vertexShader:`
-      varying vec2 at;
-      void main(){
-        at = position.xy * vec2(1., -1.);
-        gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.);
-      }`,
+    vertexShader:oceanVertex,
     fragmentShader:`
       ${field}
       ${skySample}
@@ -85,13 +56,18 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
       uniform vec3 source;
       uniform sampler2D depths;
       uniform sampler2D coast;
-      uniform sampler2D waveField;
       uniform vec2 span, viewport;
       varying vec2 at;
+      ${oceanLight}
       void main(){
         vec2 p = (at*(1.-1./vec2(textureSize(depths,0))))/span+.5;
         float outside = length(max(abs(at)-span*.5,0.));
         float shelf = texture2D(depths,p).r * (1.-smoothstep(0.,60.,outside));
+        if(!isOrthographic) {
+          gl_FragColor=vec4(oceanColor(shelf),1.);
+          #include <colorspace_fragment>
+          return;
+        }
         float t = elapsed;
         vec2 wind = vec2(t*.54,-t*.43);
         float swellA = swell(at*vec2(.012,.029)+wind*.19);
@@ -111,65 +87,31 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
         float foam = smoothstep(.775,.858,d)*(.38+foamNoise)
           + breaker*(.15+foamNoise*.72)*smoothstep(.16,.62,swellB)
           + (1.-smoothstep(.0,.022,abs(d-.74)))*(.14+foamNoise*.32);
-        sea += vec3(.54,.87,.96)*foam*mix(.92,.65,night)*(isOrthographic?1.:.34);
+        sea += vec3(.54,.87,.96)*foam*mix(.92,.65,night);
         vec2 slope = vec2(dFdx(ripple),dFdy(ripple));
         vec3 view = normalize(vec3(viewMatrix[0].z,viewMatrix[1].z,viewMatrix[2].z));
-        float distanceToEye = 1. / gl_FragCoord.w;
-        if (!isOrthographic) view = normalize(cameraPosition-vec3(at.x,0.,at.y));
         vec3 n = normalize(vec3(slope.x,1.,slope.y));
-        if(!isOrthographic) {
-          vec2 slow=texture2D(waveField,at/39.+wind*.068).rg-.5;
-          vec2 fast=texture2D(waveField,at/23.-wind.yx*.039+slow*.035).ba-.5;
-          vec2 gradient=slow*1.41+fast*.87+vec2(swellB-.5,ripple-.5)*.11;
-          n=normalize(vec3(gradient.x,1.,gradient.y));
-        }
-        vec3 light = normalize(isOrthographic ? vec3(mix(-.43,.44,night),.8,-.94) : source);
+        vec3 light = normalize(vec3(mix(-.43,.44,night),.8,-.94));
         float spec = pow(max(0.,dot(n,normalize(light+view))),54.);
         float farSide = smoothstep(-580.,360.,-dot(at,view.xz));
         vec3 sky = mix(vec3(.68,.87,1.),vec3(.25,.58,.91),night);
-        if(!isOrthographic) {
-          sea *= mix(.83,.41,night);
-          sky = mix(vec3(.39,.66,.92),vec3(.041,.125,.31),night);
-        }
         sea += sky*(.003+farSide*farSide*.035)*(.38+ripple)*(.55+.98*spec);
         sea += sky*(.037 + .57*spec)*smoothstep(.62,.85,ripple+slope.y*.43);
         // Distorted, distance-faded reflections below the visible shoreline.
         vec2 screen = gl_FragCoord.xy / viewport;
-        float scale = projectionMatrix[1][1]*.5/distanceToEye;
+        float scale = projectionMatrix[1][1]*.5;
         float travel = (6.+(ripple+.21*foamNoise)*78.)*scale;
         vec2 lookup = screen+vec2((swellB+ripple-1.)*.15,1.)*travel;
-        if(!isOrthographic) {
-          float bottom=eyeDistance(textureLod(distances,screen,0.).x);
-          float gap=max(0.,bottom-distanceToEye);
-          float froth=(1.-smoothstep(.0,1.43,gap))*smoothstep(.12,.81,foamNoise+ripple*.5);
-          vec3 reflected=reflect(-view,n);
-          float fresnel=.026+.92*pow(1.-clamp(dot(n,view),0.,1.),4.);
-          vec3 clouds=cloudsAt(reflected,source,2.4);
-          sea=mix(sea,clouds,fresnel*(1.-min(1.,foam*.67)));
-          sea+=vec3(.48,.73,.81)*froth*mix(.74,.37,night);
-          travel=(1.74+min(7.,gap*.42))*scale;
-          lookup=screen+vec2(n.x*1.1,1.+n.z*1.35)*travel;
-        }
         if (tracing) {
           vec3 eye=(viewMatrix*vec4(at.x,.28,at.y,1.)).xyz;
-          vec3 wave=isOrthographic?normalize(vec3(swellB-.5,6.8,ripple-.5)):n;
-          if(!isOrthographic && distanceToEye<175.) {
-            sea*=1.-.61*travellerShade(eye,0);
-            sea+=lanternLight(eye,mat3(viewMatrix)*wave,.55)*(.055+.1*ripple)
-              *(1.-smoothstep(115.,175.,distanceToEye));
-          }
-          // Beyond the harbour, fade the short-range reflection into the
-          // reflected sky instead of marching rays all the way to the horizon.
-          float nearWater=isOrthographic ? 1. : 1.-smoothstep(185.,415.,distanceToEye);
-          if(nearWater>0.) {
-            vec3 ray=mat3(viewMatrix)*reflect(-view,wave);
-            vec3 hit=traceRay(eye,ray,clamp(115.+distanceToEye*.31,115.,465.),3.);
-            if(hit.z>0.) {
-              vec3 mirror=textureLod(coast,hit.xy,1.2).rgb;
-              float fresnel=.27+.59*pow(1.-clamp(dot(wave,view),0.,1.),3.);
-              sea=mix(sea,mirror,nearWater*hit.z*fresnel*(1.-smoothstep(.41,1.,foam)));
-              sea+=mirror*nearWater*hit.z*max(0.,ripple-.38)*.5;
-            }
+          vec3 normalSea=normalize(vec3(swellB-.5,6.8,ripple-.5));
+          vec3 ray=mat3(viewMatrix)*reflect(-view,normalSea);
+          vec3 hit=traceRay(eye,ray,115.31,3.);
+          if(hit.z>0.) {
+            vec3 mirror=textureLod(coast,hit.xy,1.2).rgb;
+            float fresnel=.27+.59*pow(1.-clamp(dot(normalSea,view),0.,1.),3.);
+            sea=mix(sea,mirror,hit.z*fresnel*(1.-smoothstep(.41,1.,foam)));
+            sea+=mirror*hit.z*max(0.,ripple-.38)*.5;
           }
         } else {
           vec4 reflection=textureLod(coast,clamp(lookup,.0,1.),1.8);
@@ -177,25 +119,13 @@ function ocean(t:Terrain, uniforms:ReturnType<typeof waterUniforms>, coast:THREE
           sea = mix(sea,reflection.rgb*.58,weight*.47);
           sea += reflection.rgb*weight*max(0.,ripple-.39)*1.5;
         }
-        if (!isOrthographic) {
-          vec3 horizon = ${horizonColor};
-          // Short cross-waves only resolve near eye level. Their normals
-          // break up reflections and the edge of the surf along the quays.
-          vec2 crossUV = at*vec2(.57,1.43) + 1.6*ripple + swellA;
-          float chop = swell(crossUV-wind*1.72)*.67 + swell(crossUV*2.85+wind*2.43)*.33;
-          float local = 1.-smoothstep(42.,215.,distanceToEye);
-          sea *= 1.+(chop-.5)*local*.76;
-          sea += local*smoothstep(.71,.91,chop)*sky*(.16+.42*foam);
-          vec3 reflected = reflect(-view,n);
-          float shine = pow(max(0.,dot(light,reflected)),188.);
-          sea += mix(vec3(1.,.72,.38),vec3(.23,.52,.86),night)*shine*1.84;
-          sea = mix(sea,horizon,clamp(.12*pow(1.-view.y,4.)+smoothstep(370.,1830.,distanceToEye),0.,1.));
-        }
         gl_FragColor = vec4(sea,1.);
         #include <colorspace_fragment>
       }`,
   });
   const sea = new THREE.Mesh(new THREE.PlaneGeometry(12000,12000),material);
+  sea.name="ocean";
+  sea.frustumCulled=false;
   // The water is drawn on the canvas, which can be sharper than the
   // cached coast. Keep foam, depth tests and reflections in screen space.
   sea.onBeforeRender=renderer=>{renderer.getDrawingBufferSize(viewport);};
@@ -210,15 +140,19 @@ function waterUniforms() {
 /** Both sides of the bow wave and the aerated wash behind the rudder
  * share the sea's noise and light. The outside wake fans out in a turn. */
 function shipWake(scene:THREE.Scene,uniforms:ReturnType<typeof waterUniforms>) {
-  const surface=new THREE.PlaneGeometry(208,170).rotateX(-Math.PI/2).translate(-54,.34,0);
+  const surface=new THREE.PlaneGeometry(208,170,86,70).rotateX(-Math.PI/2).translate(-54,.12,0);
   const strength={value:0},turn={value:0};
   const foam=new THREE.Mesh(surface,new THREE.ShaderMaterial({
     uniforms:{...uniforms,strength,turn},transparent:true,depthWrite:false,
     vertexShader:`
       varying vec2 at;
+      uniform float elapsed;
+      ${surfaceWaves}
       void main(){
         at=vec2(46.-position.x,position.z);
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        vec3 p=(modelMatrix*vec4(position,1.)).xyz;
+        p.y+=seaState(p.xz,elapsed).x*(1.-smoothstep(100.,390.,distance(p.xz,cameraPosition.xz)));
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
       }`,
     fragmentShader:`
       ${field}
@@ -263,7 +197,8 @@ function shipWake(scene:THREE.Scene,uniforms:ReturnType<typeof waterUniforms>) {
 export function runningWater(scene:THREE.Scene,t:Terrain, coast:THREE.Texture, depth:THREE.DepthTexture, lights:LocalLightUniforms) {
   const uniforms = waterUniforms();
   const { sea, depths } = ocean(t,uniforms,coast,depth,lights);
-  let slopes:THREE.DataTexture|undefined;
+  const overview=sea.geometry;
+  let grid:THREE.PlaneGeometry|undefined;
   scene.add(sea);
   const fall = new THREE.ShaderMaterial({
     uniforms, side:THREE.DoubleSide, transparent:true, depthWrite:false,
@@ -435,18 +370,77 @@ export function runningWater(scene:THREE.Scene,t:Terrain, coast:THREE.Texture, d
       }`,
   });
   scene.add(new THREE.Points(mist,drops));
+  // A short crown of spray. Use the same impact centre, clock and
+  // strength as the expanding wave front, including on resurfacing.
+  const {impact,splash}=sea.material.uniforms;
+  const beads=new THREE.BufferGeometry();
+  beads.setAttribute("position",new THREE.Float32BufferAttribute(Array.from({length:3*224},()=>rand()),3));
+  const plume=new THREE.Points(beads,new THREE.ShaderMaterial({
+    uniforms:{...uniforms,impact,splash},transparent:true,depthWrite:false,
+    vertexShader:`
+      uniform vec4 impact;
+      uniform float elapsed,splash;
+      varying float opacity;
+      void main(){
+        float age=elapsed-impact.w-.12*position.z;
+        float angle=position.x*6.283185;
+        float speed=(6.+12.*position.y)*splash;
+        float radius=1.5+position.z+age*(2.+6.*position.z);
+        float h=age*(speed-19.62*age);
+        vec3 p=impact.xyz+vec3(radius*cos(angle),h,radius*sin(angle));
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+        gl_PointSize=clamp((72.+155.*position.z)*splash/gl_Position.w,1.,11.);
+        opacity=smoothstep(.0,.08,age)*(1.-smoothstep(.17,.88,age))*(.32+.51*position.y);
+      }`,
+    fragmentShader:`
+      uniform float night;
+      varying float opacity;
+      void main(){
+        vec2 point=(gl_PointCoord-.5)*vec2(1.48,1.);
+        gl_FragColor=vec4(mix(vec3(.82,.98,1.),vec3(.29,.57,.84),night),
+          opacity*(1.-smoothstep(.0,.5,length(point))));
+        #include <colorspace_fragment>
+      }`,
+  }));
+  plume.name="embruns";
+  plume.frustumCulled=plume.visible=false;
+  scene.add(plume);
+  const wake=shipWake(scene,uniforms);
   return {
-    wake:shipWake(scene,uniforms),
-    setSky(photo:THREE.Texture) {
+    wake(boat?:Navigation) {
+      const hull=sea.material.uniforms.ship.value;
+      if(boat) hull.set(boat.x-WORLD.w/2,boat.z-WORLD.h/2,Math.sin(boat.heading),-Math.cos(boat.heading));
+      else hull.set(0,0,0,0);
+      wake(boat);
+    },
+    setSky(photo?:THREE.Texture, light?:{caustics:THREE.Texture;slopes:THREE.Texture}) {
+      sea.geometry=photo ? (grid??=oceanGrid()) : overview;
+      splash.value=0;
+      plume.visible=false;
+      if(!photo || !light) return;
       sea.material.uniforms.cloudPhoto.value=photo;
-      sea.material.uniforms.waveField.value=slopes??=waveSlopes();
+      sea.material.uniforms.caustics.value=light.caustics;
+      sea.material.uniforms.waveField.value=light.slopes;
+    },
+    splash(x:number,z:number,seconds:number,strength:number) {
+      const u=x-WORLD.w/2,v=z-WORLD.h/2;
+      impact.value.set(u,waveHeight(u,v,seconds),v,seconds);
+      splash.value=strength;
     },
     setTracing(on:boolean) { sea.material.uniforms.tracing.value=on; },
     setNight(night:boolean) {
       uniforms.night.value = Number(night);
       sea.material.uniforms.source.value=lightPosition(night);
     },
-    animate(seconds:number) { uniforms.elapsed.value = seconds; },
-    dispose() { slopes?.dispose(); depths.dispose(); uniforms.randomField.value.dispose(); },
+    animate(seconds:number) {
+      uniforms.elapsed.value=seconds;
+      plume.visible=splash.value>0 && seconds-impact.value.w<1;
+    },
+    dispose() {
+      if(sea.geometry!==overview) overview.dispose();
+      if(sea.geometry!==grid) grid?.dispose();
+      depths.dispose();
+      uniforms.randomField.value.dispose();
+    },
   };
 }

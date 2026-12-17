@@ -79,6 +79,37 @@ describe("exploration rendering budget",()=>{
     } finally { cache.dispose(); }
   });
 
+  it("renders the islands once during a split view and warms both sides of the lens before diving",()=>{
+    const world=new THREE.Scene(),dry=new THREE.Scene(),reef=new THREE.Scene();
+    const camera=new THREE.PerspectiveCamera();
+    const render=vi.fn(),compile=vi.fn();
+    const renderer={
+      getContext:()=>({getExtension:()=>null}),info:{programs:[]},
+      getRenderTarget:()=>null,setRenderTarget:vi.fn(),render,compile,
+    } as unknown as THREE.WebGLRenderer;
+    const cache=backdrop(renderer,true);
+    const reefPass=(draw:(s:THREE.Scene)=>void)=>draw(reef);
+    const frame={changed:true,night:false,sun:lightPosition(false),seconds:10,poseChanged:false,reefPass};
+    try {
+      cache.setSize(900,600,false);
+      cache.seaLight(new THREE.Texture());
+      expect(cache.prepare(world,dry,camera,reefPass)!()).toBe(true);
+      expect(compile).toHaveBeenCalledWith(reef,camera);
+      cache.draw(world,dry,camera,frame);
+      expect(render).not.toHaveBeenCalledWith(reef,camera);
+      compile.mockClear();
+      render.mockClear();
+      cache.draw(world,dry,camera,{...frame,immersion:.46});
+      const layers=render.mock.calls.map(([layer])=>layer).filter(layer=>layer instanceof THREE.Scene);
+      expect(layers).toEqual([world,reef,dry]);
+      expect(render.mock.calls.at(-1)![0].material.uniforms.immersion.value).toBe(.46);
+      render.mockClear();
+      cache.draw(world,reef,camera,{...frame,undersea:true,immersion:1});
+      expect(render).not.toHaveBeenCalledWith(dry,camera);
+      expect(compile).not.toHaveBeenCalled();
+    } finally { cache.dispose(); }
+  });
+
   it("releases decoded bitmaps, including an upload overtaken by disposal",async()=>{
     const images:{onload:()=>Promise<void>}[]=[];
     vi.stubGlobal("Image",class {

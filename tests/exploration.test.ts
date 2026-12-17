@@ -7,6 +7,9 @@ import { lightPosition } from "../app/map/explore/sky";
 import { addLandmarks } from "../app/map/landmarks";
 import { bridges, buildTerrain, CELL, GRID, PAD } from "../app/map/terrain";
 import { lands, WORLD } from "../app/map/trail";
+import { approachCape, capes } from "../app/map/capes";
+import { chartPosition } from "../app/map/explore/chart";
+import { immersionAt } from "../app/map/swell";
 import { buildSurfaces, terrainHeight } from "../app/map/explore/surfaces";
 import { createMovement, HEIGHT, limits, type Movement } from "../app/map/explore/movement";
 import { followCamera } from "../app/map/explore/camera";
@@ -78,6 +81,56 @@ describe("third-person exploration", () => {
     advance(m, 1);
     expect(Math.hypot(p.x-x, p.z-z)).toBeGreaterThan(10);
     expect(p.y).toBeGreaterThanOrEqual(terrainHeight(terrain, p.x, p.z));
+  });
+
+  it("maps the complete sailing area and shares the relief across visible tiles",()=>{
+    expect(chartPosition(limits.west,limits.north)).toEqual({x:0,z:0});
+    expect(chartPosition(limits.east,limits.south)).toEqual({x:1,z:1});
+    expect(chartPosition(WORLD.w/2,WORLD.h/2)).toEqual({x:.5,z:.5});
+    const tiles=scene.children.filter((m):m is THREE.Mesh=>m instanceof THREE.Mesh && m.userData.terrain);
+    expect(tiles.length).toBeGreaterThan(1);
+    const {attributes,index}=tiles[0].geometry;
+    let offset=0;
+    for(const {geometry:g} of tiles) {
+      expect(g.index).toBe(index);
+      expect(g.attributes.normal).toBe(attributes.normal);
+      expect(g.drawRange.start).toBe(offset);
+      offset+=g.drawRange.count;
+      const sample=new THREE.Vector3();
+      for(let j=g.drawRange.start;j<offset;j+=137) {
+        sample.fromBufferAttribute(attributes.position,index!.getX(j));
+        if(!g.boundingBox!.containsPoint(sample)) throw Error("incomplete tile bounds");
+      }
+    }
+    expect(offset).toBe(index!.count);
+    expect(attributes.position.count).toBeLessThan(terrain.height.length*.6);
+  });
+
+  it.each(capes)("extends $region from the old city to the walking approach at $name",site=>{
+    const city=lands.find(l=>l.id===site.region)!;
+    const {x,z}=approachCape(site);
+    const cell=(x:number,z:number)=>Math.round((z+PAD)/CELL)*GRID.w+Math.round((x+PAD)/CELL);
+    // Measure the connected island, so distant decorative islets alone
+    // cannot satisfy the land-area check.
+    const reached=new Set([cell(city.x,city.y)]);
+    for(const i of reached) for(const offset of [-1,1,-GRID.w,GRID.w]) {
+      if(terrain.height[i+offset]>0) reached.add(i+offset);
+    }
+    expect(reached.size*CELL**2).toBeGreaterThan(350000);
+    expect(reached.has(cell(x,z))).toBe(true);
+    expect(lands[terrain.zone[cell(x,z)]]).toBe(city);
+    const m=createMovement(surface);
+    m.summon(site.id);
+    expect(m.pose).toMatchObject({x,z,grounded:true,water:false});
+    const rig=followCamera(surface);
+    rig.resize(1280,720);
+    rig.update(m.pose,0,false,true);
+    const feet=new THREE.Vector3(x-WORLD.w/2,m.pose.y,z-WORLD.h/2);
+    expect(rig.camera.position.distanceTo(feet)).toBeGreaterThan(18);
+    m.input.forward=1;
+    advance(m,2);
+    expect(Math.hypot(m.pose.x-site.x,m.pose.z-site.z)).toBeLessThan(30);
+    expect(m.pose.grounded).toBe(true);
   });
 
   it("supports the harbour stairs, piers, bridge decks and open arches", () => {
@@ -208,11 +261,11 @@ describe("third-person exploration", () => {
     expect(m.pose.y).toBeGreaterThan(surface(1315, 22, Infinity).floor);
     m.input.forward = 1;
     m.input.sprint = true;
-    advance(m, 13);
+    advance(m, (m.pose.z-limits.north)/94+1);
     expect(m.pose.z).toBe(limits.north);
     m.input.forward = 0;
     m.input.right = 1;
-    advance(m, 16);
+    advance(m, (limits.east-m.pose.x)/94+1);
     expect(m.pose.x).toBe(limits.east);
     m.stop();
     advance(m, 16);
@@ -405,6 +458,43 @@ describe("exploration lighting", () => {
 });
 
 describe("diving and swimming", () => {
+  it.each([[-.46,60],[-.045,60],[.32,30],[1.22,60]])("crosses the surface in both directions at pitch %s and %s fps",(pitch,fps)=>{
+    const m=createMovement(surface), rig=followCamera(surface);
+    const dt=1/fps;
+    m.summon("bilgewater");
+    m.input.forward=-1;
+    advance(m,.83);
+    m.stop();
+    advance(m,1);
+    m.pose.pitch=pitch;
+    rig.resize(1280,720);
+    rig.update(m.pose,0,true,true);
+    const eye=rig.camera.position.clone(), rotation=rig.camera.quaternion.clone();
+    let time=0;
+    function cross(down:boolean) {
+      let wet=Number(!down),frames=0;
+      m.input.dive=down;
+      m.input.held=!down;
+      for(let i=0;i<fps*1.6 && wet!==Number(down);i++) {
+        time+=dt;
+        m.advance(dt);
+        rig.update(m.pose,dt,true,false);
+        const next=immersionAt(rig.camera.position,time);
+        expect(Math.abs(next-wet)).toBeLessThan(dt*12);
+        expect(rotation.angleTo(rig.camera.quaternion)).toBeLessThan(dt*3.1);
+        expect(eye.distanceTo(rig.camera.position)).toBeLessThan(dt*100);
+        if(next>0 && next<1) frames++;
+        rotation.copy(rig.camera.quaternion);
+        eye.copy(rig.camera.position);
+        wet=next;
+      }
+      expect(wet).toBe(Number(down));
+      expect(frames).toBeGreaterThanOrEqual(fps*.1);
+    }
+    cross(true);
+    cross(false);
+  });
+
   it("dives from the real quay, holds depth, reaches the bottom and takes off again", () => {
     const m=createMovement(surface),p=m.pose;
     m.summon("bilgewater");

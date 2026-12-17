@@ -4,7 +4,7 @@ import { buildArchipelago, toScene } from "./render";
 import { addLandmarks } from "./landmarks";
 import { addSpots, type Spot3D, type Spots } from "./spots3d";
 import { boxUV, mat, skyEnv, tileOf, type MatKind } from "./materials";
-import { BEACONS, buildTerrain, routeElevation } from "./terrain";
+import { BEACONS, SPAN, buildTerrain, routeElevation } from "./terrain";
 import { lands, WORLD } from "./trail";
 import { frameAtlas, ORBIT_RADIUS, stabiliseOrbit, trailProjection } from "./framing";
 import { backdrop } from "./backdrop";
@@ -165,7 +165,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
   controls.maxPolarAngle = 1.28;
   controls.screenSpacePanning = false;
   controls.zoomToCursor = true;
-  controls.minZoom = .7;
+  controls.minZoom = .48;
   controls.maxZoom = 8;
   controls.rotateSpeed = .52;
   controls.addEventListener("change", () => { dirty = true; });
@@ -215,8 +215,8 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
     night = n;
     dirty = true;
     centreShadow();
-    sc.right=exploring?span:1100;
-    sc.top=exploring?span:900;
+    sc.right=exploring?span:SPAN.w/2+48;
+    sc.top=exploring?span:SPAN.h/2;
     sc.bottom=-sc.top;
     sc.left=-sc.right;
     sc.near=exploring?915:10;
@@ -224,7 +224,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
     sc.updateProjectionMatrix();
     sun.shadow.bias=exploring?-.00008:-.0004;
     sun.shadow.normalBias=exploring?.127:.6;
-    sun.shadow.radius=exploring?1.7:3;
+    sun.shadow.radius=exploring?1.7:2.2;
     water.setNight(n);
     scene.environment = envFor(n);
     water.effects.environment=exploring?scene.environment:null;
@@ -372,10 +372,10 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
       flight = undefined;
       tour.resize(width,height);
       water.setZoom(3);
-      water.setSky(tour.skyPhoto);
+      water.setSky(tour.skyPhoto,cached.seaLight(tour.skyPhoto));
       const player=tour.show(region);
       applyNight(night);
-      const poll=cached.prepare(tour.world,tour.effects,tour.camera);
+      const poll=cached.prepare(tour.world,tour.effects,tour.camera,tour.reefPass);
       if(poll) preparing={poll,ready};
       else ready();
       return player;
@@ -383,6 +383,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
     leaveExploration() {
       preparing=undefined;
       tour?.hide();
+      water.setSky();
       exploring = false;
       resizeBuffer();
       controls.enabled = true;
@@ -405,6 +406,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
           return false;
         }
         const step = active.update(time,moving,night,tracing);
+        if(step.splash) water.splash(active.player.pose.x,active.player.pose.z,active.seconds,step.splash);
         const navigating=step.changed && !active.player.suspended && !active.player.speaker;
         const plan=budget();
         if(plan.frame(time,navigating,timer?.read(time))) resizeBuffer();
@@ -444,10 +446,11 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
       if (moving) {
         if (previous) elapsed += Math.min(time-previous,130)/1000;
         previous = time;
-        if(outside) water.animate(elapsed);
       }
+      const seconds=active?.seconds ?? elapsed;
+      if(outside && (moving || changed)) water.animate(seconds);
       if(outside && (moving || changed || poseChanged)) {
-        traffic.animate(elapsed,active?.flock);
+        traffic.animate(seconds,active?.flock);
         water.wake(active?.player.ship.boat);
       }
       if(effects!==lastEffects) {
@@ -461,7 +464,8 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
       const timing=measure && timer?.begin(time);
       try {
         cached.draw(world,effects,active?.camera ?? camera,{
-          changed,night,sun:active?.sun ?? lightPosition(night),undersea:active?.submerged,seconds:elapsed,
+          changed,night,sun:active?.sun ?? lightPosition(night),undersea:active?.submerged,seconds,
+          immersion:active?.immersion,reefPass:active?.reefPass,
           hero:active?.lighting,poseChanged,conversation:!!active?.player.speaker,
           underground:active?.player.inside?.lift,
         });

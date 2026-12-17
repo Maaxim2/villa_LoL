@@ -1,4 +1,5 @@
 import { deckAt, HELM, SHIP_SCALE, withinDeck } from "./deck";
+import { limits } from "./geography";
 
 /** Simultaneous explorers. A location in a room always carries the actual
  * door, since several buildings use the same local floor plan. */
@@ -64,6 +65,10 @@ function between(n: number, min: number, max: number) {
   return Number.isFinite(n) && n >= min && n <= max;
 }
 
+function onChart(x:number, z:number) {
+  return between(x,limits.west,limits.east) && between(z,limits.north,limits.south);
+}
+
 /** Rebuild the packet from an allow-list. A client cannot attach a name,
  * image URL, game rewards, or an arbitrary lifetime to their character. */
 export function parseVisit(raw: unknown): Visit | undefined {
@@ -75,7 +80,7 @@ export function parseVisit(raw: unknown): Visit | undefined {
   if (v.leave === true) return visit;
   if (!v.pose) return;
   const { x, y, z, facing, region, space, stance } = v.pose;
-  if (!between(x, -108, 1644) || !between(z, -108, 1132) || !between(y, -200, 400) ||
+  if (!onChart(x,z) || !between(y, -200, 400) ||
       !between(facing, -Math.PI - .001, Math.PI + .001) || !regions.includes(region) ||
       typeof space !== "string" || !/^(?:land|sea|zaun|door-\d{1,5}-\d{1,5})$/.test(space) ||
       !["ground", "flight", "air", "swim"].includes(stance) ||
@@ -93,7 +98,7 @@ export function parseVisit(raw: unknown): Visit | undefined {
   }
   if(v.pose.ship!==undefined) {
     const s=v.pose.ship;
-    if(!s || !between(s.x,-108,1644) || !between(s.z,-108,1132) ||
+    if(!s || !onChart(s.x,s.z) ||
       !between(s.heading,-Math.PI,Math.PI)) return;
     const fix:ShipFix={x:s.x,z:s.z,heading:s.heading};
     if(s.knots!==undefined) {

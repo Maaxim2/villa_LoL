@@ -3,6 +3,7 @@ import { model } from "./model";
 import { trimSails } from "./galleon";
 import { secrets } from "./secrets";
 import { WORLD } from "./trail";
+import { surfaceWaves, waveHeight } from "./swell";
 import type { seabirds } from "./explore/wildlife";
 
 const tau=2*Math.PI;
@@ -71,14 +72,21 @@ function zeppelin(){
 
 function wake(){
   // The foam disperses as it travels aft. The skiff's hull masks the root.
-  const g=new THREE.PlaneGeometry(1,1,1,1);
+  const g=new THREE.PlaneGeometry(1,1,16,20);
   const p=g.attributes.position;
-  for(let i=0;i<p.count;i++) p.setXYZ(i,-9-(p.getY(i)+.5)*39,.38,34*p.getX(i));
+  for(let i=0;i<p.count;i++) p.setXYZ(i,-9-(p.getY(i)+.5)*39,.18,34*p.getX(i));
   const m=new THREE.ShaderMaterial({
     uniforms:{elapsed:{value:0}},transparent:true,depthWrite:false,side:THREE.DoubleSide,
     vertexShader:`
       varying vec2 at;
-      void main(){ at=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+      uniform float elapsed;
+      ${surfaceWaves}
+      void main(){
+        at=uv;
+        vec3 p=(modelMatrix*vec4(position,1.)).xyz;
+        if(!isOrthographic) p.y+=seaState(p.xz,elapsed).x*(1.-smoothstep(100.,390.,distance(p.xz,cameraPosition.xz)));
+        gl_Position=projectionMatrix*viewMatrix*vec4(p,1.);
+      }`,
     fragmentShader:`
       varying vec2 at;
       uniform float elapsed;
@@ -180,9 +188,16 @@ export function harbourTraffic(effects:THREE.Scene, galleon:THREE.Group){
       const u=(time*(10+2*i)/path.getLength()+.15+i*.26)%1;
       path.getPointAt(u,at); path.getTangentAt(u,tangent);
       ship.position.copy(at);
-      ship.position.y=.44*Math.sin(time*2.7+i);
       const bearing=-Math.atan2(tangent.z,tangent.x);
-      ship.rotation.set(.07*Math.sin(time*2.9+i),bearing,.06*Math.sin(time*2.3+i),"YXZ");
+      if(flock) {
+        const bow=waveHeight(at.x+8*tangent.x,at.z+8*tangent.z,time);
+        const stern=waveHeight(at.x-8*tangent.x,at.z-8*tangent.z,time);
+        ship.position.y=(bow+stern)*.5;
+        ship.rotation.set(.05*Math.sin(time*2.9+i),bearing,(bow-stern)/16,"YXZ");
+      } else {
+        ship.position.y=.44*Math.sin(time*2.7+i);
+        ship.rotation.set(.07*Math.sin(time*2.9+i),bearing,.06*Math.sin(time*2.3+i),"YXZ");
+      }
       foam.position.copy(at);
       foam.rotation.y=bearing;
       foam.material.uniforms.elapsed.value=time;

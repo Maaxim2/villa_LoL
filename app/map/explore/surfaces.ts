@@ -60,7 +60,7 @@ export function buildSurfaces(terrain: Terrain | number, world: THREE.Object3D, 
   world.updateMatrixWorld(true);
   world.traverseVisible(o => {
     if (!(o instanceof THREE.Mesh) || o.parent === galleon || !o.material.visible || decoration.has(o.name) || o.userData.decorative) return;
-    if ((o.geometry instanceof THREE.PlaneGeometry && o.name !== "eaves") || o.geometry instanceof THREE.TorusGeometry) return;
+    if (o.userData.terrain || (o.geometry instanceof THREE.PlaneGeometry && o.name !== "eaves") || o.geometry instanceof THREE.TorusGeometry) return;
     if (o instanceof THREE.InstancedMesh) {
       for (let i = 0; i < o.count; i++) {
         o.getMatrixAt(i, transform);

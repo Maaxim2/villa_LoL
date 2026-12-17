@@ -9,7 +9,7 @@ export function terrainOcclusion({height}:Terrain, world:THREE.Object3D) {
   const fixed:{mesh:THREE.Mesh; bounds:THREE.Box3}[]=[];
   world.updateMatrixWorld(true);
   world.traverseVisible(mesh=>{
-    if(!(mesh instanceof THREE.Mesh) || mesh.children.length || mesh.userData.terrain ||
+    if(!(mesh instanceof THREE.Mesh) || mesh.children.length ||
       mesh.userData.scenery || mesh.name==="awning" || !mesh.material.visible) return;
     const shape=mesh instanceof THREE.InstancedMesh ? mesh : mesh.geometry;
     if(!shape.boundingBox) shape.computeBoundingBox();
@@ -56,14 +56,18 @@ export function terrainOcclusion({height}:Terrain, world:THREE.Object3D) {
   function restore() {
     for(const {mesh} of fixed) mesh.visible=true;
   }
-  function update(camera:THREE.PerspectiveCamera,shadowPass:boolean) {
+  function update(camera:THREE.PerspectiveCamera,shadowPass:boolean,submerged=false) {
     // The light and the player see different sides of a ridge.
     if(shadowPass) return restore();
     ({x,y,z}=camera.position);
     const above=clearLens(camera);
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     for(const {mesh,bounds} of fixed) {
-      mesh.visible=frustum.intersectsBox(bounds) && !(above && blocked(bounds));
+      // Beyond 210 units the submerged pass transmits no daylight.
+      // Keep every tile involved in the two-sided surface view.
+      mesh.visible=frustum.intersectsBox(bounds) &&
+        (!submerged || bounds.distanceToPoint(camera.position)<220) &&
+        !(above && !mesh.userData.terrain && blocked(bounds));
     }
   }
   return {update,restore};

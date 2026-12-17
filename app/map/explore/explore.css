@@ -28,6 +28,10 @@
 .voyage :is(button, dialog, .voyage-stick) { pointer-events: auto; }
 .voyage-menu { display: flex; position: absolute; top: var(--top); right: var(--right); gap: 7px; }
 .voyage-menu button { font-size: 19px; }
+.voyage-sound[aria-pressed=true] { color: #9af4ff; }
+.voyage-volume { display: flex; align-items: center; gap: 12px; padding: 8px 0 12px; font-size: 14px; }
+.voyage-volume input { flex: 1; min-width: 40px; margin: 0; accent-color: #7eeff2; }
+.voyage-volume output { color: #95effa; min-width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
 .vmap .voyage-rays { display: inline-flex; align-items: center; gap: 6px; justify-content: center; font-size: 14px; padding-inline: 10px; }
 .voyage-rays svg { color: #ffda92; }
 .voyage-rays strong { display: none; }
@@ -46,10 +50,14 @@
   width: clamp(145px,15vw,214px); height: auto; border: 1px solid #efc783b3;
 }
 .voyage-chart, .voyage-atlas {
-  display: block; position: relative; width: 100%; aspect-ratio: 1.5; border-radius: 2px;
-  background: linear-gradient(#031d3033,#07162255),url(/atlas.webp) center / cover;
+  display: block; position: relative; width: 100%; border-radius: 2px;
+  background: #052038;
   box-shadow: inset 0 0 16px 3px #051221c9; isolation: isolate;
 }
+.voyage-chart canvas, .voyage-atlas canvas {
+  display: block; width: 100%; height: auto; position: relative; z-index: -2; border-radius: inherit;
+}
+.voyage-chart .voyage-outpost { border-radius: 50%; width: 4px; height: 4px; background: #fff5d5; }
 .voyage-dot { position: absolute; width: 6px; height: 6px; transform: translate(-50%,-50%) rotate(45deg); background: #ffdb8d; box-shadow: 0 0 0 1px #633d19, 0 0 4px #0c1525; }
 .voyage-anchor {
   position: absolute; transform: translate(-50%,-50%); pointer-events: none;
@@ -96,12 +104,33 @@
 .voyage-dialog-title { display: flex; justify-content: space-between; align-items: center; padding-bottom: 12px; }
 .voyage-dialog .voyage-dialog-title button { font-size: 24px; }
 .voyage-dialog p { margin: 14px 0 0; line-height: 1.55; font-size: 14px; color: #c3d9e3; }
-.voyage-atlas { max-width: min(100%,75dvh); margin: 0 auto; }
+.voyage-atlas { max-width: min(100%,max(380px,58dvh)); margin: 0 auto; container: atlas / inline-size; }
 .voyage-atlas button {
-  position: absolute; transform: translate(-50%,-50%); height: 36px; padding: 0 10px; font-size: 13px;
+  position: absolute; transform: translate(-50%,-50%); height: 32px; padding: 0 6px; font-size: 12px;
   color: white; box-shadow: 0 1px 6px #000a;
 }
 .voyage-atlas button svg { color: #ffda92; }
+/* The old ports sit close together in the central straits. Extend their
+   labels towards the coast, leaving room for the ship and the traveller. */
+.voyage-atlas :is([data-region=bilgewater],[data-region=ionia]) {
+  transform: translate(calc(-100% + 13px),-50%); flex-direction: row-reverse;
+}
+.voyage-atlas :is([data-region=piltover],[data-region=targon]) { transform: translate(-13px,-50%); }
+@container atlas (max-width: 430px) {
+  .voyage-atlas button[data-region] { font-size: 11px; height: 30px; }
+  .voyage-atlas button[data-region] svg { display: none; }
+}
+@container atlas (max-width: 355px) {
+  .voyage-atlas [data-region=ionia] { transform: translate(-100%,-56%); }
+}
+.voyage-atlas .voyage-cape, .voyage-outposts b {
+  display: grid; place-items: center; border: 1px solid #fff0c8; color: #192e39; font-weight: 800;
+  background: #ffcf84; width: 28px; min-width: 28px; height: 28px; padding: 0; border-radius: 50%;
+}
+.voyage-atlas .voyage-cape:hover { color: white; }
+.voyage-outposts { display: grid; grid-template-columns: repeat(3,1fr); gap: 5px; margin-top: 8px; }
+.voyage-outposts button { white-space: normal; font-size: 12px; height: auto; min-height: 38px; padding: 4px 6px; text-align: left; justify-content: flex-start; }
+.voyage-outposts b { width: 19px; min-width: 19px; height: 19px; font-size: 11px; }
 .voyage-atlas .voyage-pointer { z-index: -1; }
 .voyage-key-list p { display: flex; align-items: center; flex-wrap: wrap; gap: 5px; margin: 0; padding: 7px 0; border-bottom: 1px solid #b2d8d526; }
 .voyage-key-list span { margin-left: auto; color: #fff7da; }
@@ -131,7 +160,7 @@
   background: linear-gradient(90deg,#051f16d9,#1537199e),url(/zaun.webp) center 60% / cover;
   text-shadow: 0 1px 5px #010f0b;
 }
-.voyage-residents { grid-row: 1 / span 3; grid-column: 2; display: grid; grid-template-rows: auto repeat(6,1fr); gap: 7px; }
+.voyage-residents { grid-row: 1 / span 4; grid-column: 2; display: grid; grid-template-rows: auto repeat(6,1fr); gap: 7px; }
 .voyage-dialog .voyage-residents h3 { margin: 0 0 4px; }
 .voyage-residents button {
   justify-content: flex-start; text-align: left; height: auto; padding: 6px 10px; gap: 12px;
@@ -227,7 +256,7 @@
 @media (pointer: coarse) {
   .voyage-key-list { display: none; }
 }
-@container (max-width: 960px) {
+@container (max-width: 1120px) {
   .voyage-menu .voyage-rays { padding-inline: 6px; }
   .voyage-menu .voyage-rays span { display: none; }
   .voyage-menu .voyage-rays strong { display: inline; font-size: 13px; }
@@ -245,15 +274,21 @@
   .voyage-routes button { font-size: 12px; gap: 4px; }
   .voyage-atlas { max-width: min(100%, 420px); }
 }
-@container (max-width: 680px) {
+@container (max-width: 880px) {
   .voyage-compass { display: none; }
+}
+@container (max-width: 780px) {
   .voyage .voyage-map { width: 118px; }
   .voyage-place { font-size: 11px; }
   .voyage-place svg { width: 13px; }
   .voyage-menu { gap: 5px; }
   .voyage-menu .voyage-leave { padding-inline: 8px; }
-  .voyage-atlas button { padding: 0 6px; font-size: 11px; }
-  .voyage-atlas button svg { display: none; }
+  .voyage-outposts { grid-template-columns: repeat(2,1fr); }
+}
+@container (max-width: 435px) {
+  .voyage-menu { display: grid; grid-template-columns: repeat(3,40px) auto; }
+  .voyage-menu .voyage-sound { grid-area: 2 / 4; justify-self: end; }
+  .voyage .voyage-interact[data-inside=true] { top: calc(var(--top) + 99px); }
 }
 @container (max-width: 580px) {
   .voyage-addresses { grid-template-columns: repeat(2,1fr); }
@@ -269,9 +304,10 @@
   .voyage-dialog p { font-size: 13px; }
   .voyage-key-list span { width: 100%; margin-left: 0; }
 }
-@media (max-width: 355px) {
+@container (max-width: 380px) {
   .voyage { --edge: 8px; }
   .voyage .voyage-map { width: 106px; }
+  .voyage-menu { grid-template-columns: repeat(3,36px) auto; }
   .voyage-menu button { min-width: 36px; }
   .voyage-menu .voyage-leave svg { display: none; }
   .voyage-cameo { width: 27px; }

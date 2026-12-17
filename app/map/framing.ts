@@ -1,5 +1,6 @@
 import type { Matrix4, Vector3 } from "three";
 import { position, trail, WORLD } from "./trail";
+import { OFFSHORE } from "../../lib/geography";
 
 export const ORBIT_RADIUS = 2210;
 
@@ -49,8 +50,8 @@ export function stabiliseOrbit(eye:Vector3,target:Vector3,zoom:number,frame:Retu
   const reach = Math.min(1,Math.max(0,(zoom-1)/.55));
   const bound = (value:number, centre:number, extent:number) =>
     Math.min(centre+(extent-centre)*reach,Math.max(centre-(extent+centre)*reach,value));
-  target.x=bound(target.x,0,WORLD.w/2);
-  target.z=bound(target.z,frame.centreZ,WORLD.h/2);
+  target.x=bound(target.x,0,WORLD.w/2+OFFSHORE);
+  target.z=bound(target.z,frame.centreZ,WORLD.h/2+OFFSHORE);
   target.y=Math.min(325,Math.max(0,target.y));
   eye.add(target);
 }

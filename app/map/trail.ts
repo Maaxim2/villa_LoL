@@ -2,7 +2,8 @@ import { ELO_BASE, ELO_SUMMIT } from "../../lib/elo";
 import type { RegionId } from "@/lib/regions";
 import type { IconName } from "../hextech";
 
-export const WORLD = { w: 1536, h: 1024 };
+import { WORLD } from "../../lib/geography";
+export { WORLD };
 
 // Anchors in the original illustration's coordinate system (1536 × 1024).
 export const lands: { id: RegionId; icon: IconName; x: number; y: number }[] = [

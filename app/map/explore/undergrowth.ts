@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { CELL, GRID, PAD, mulberry32, noise, type Terrain } from "../terrain";
 import { inStream } from "../headwaters";
+import { capes, clearing } from "../capes";
 import { WORLD } from "../trail";
 import { groundMaterial } from "./ground";
 import { terrainHeight } from "./surfaces";
@@ -90,10 +91,12 @@ export function undergrowth(terrain:Terrain,textures:Textures,small:boolean) {
     col=Math.round(x);
     row=Math.round(z);
     grass.count=stones.count=0;
+    const site=capes.find(c=>Math.hypot(c.x-col*CELL+PAD,c.z-row*CELL+PAD)<range+100);
     for(let j=Math.max(1,row-radius);j<=Math.min(GRID.h-2,row+radius);j++) {
       for(let i=Math.max(1,col-radius);i<=Math.min(GRID.w-2,col+radius);i++) {
         const cell=j*GRID.w+i,h=terrain.height,zone=terrain.zone[cell];
         if(h[cell]<.7 || (i-col)**2+(j-row)**2>=radius*radius) continue;
+        if(site && clearing(site,i*CELL-PAD+CELL/2,j*CELL-PAD+CELL/2)<-4) continue;
         const rand=mulberry32(cell*607+7862);
         const slope=Math.hypot(h[cell-1]-h[cell+1],h[cell-GRID.w]-h[cell+GRID.w])/(2*CELL);
         const density=noise(i*.3,j*.3)+noise(i*.094,j*.094)*.51+(zone===0?.28:0);

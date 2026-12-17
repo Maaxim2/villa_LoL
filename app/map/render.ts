@@ -4,6 +4,9 @@ import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js
 import { CELL, GRID, PAD, SPAN, bridges, bridgeDeck, groundY, mulberry32, noise, peaks, type Terrain } from "./terrain";
 import { lands, WORLD } from "./trail";
 import { runningWater } from "./water";
+import { capes, clearing } from "./capes";
+import { addLookouts } from "./lookouts";
+import { OFFSHORE } from "../../lib/geography";
 import { course, inStream, streams } from "./headwaters";
 import { atmosphere } from "./atmosphere";
 import { leafyCrown, palmFronds, pineBoughs, rockSpur, springPlants } from "./groves";
@@ -47,49 +50,74 @@ function rockTexture() {
 }
 
 function islands(t: Terrain, rock: THREE.Texture, shade: Float32Array) {
-  const geometry = new THREE.PlaneGeometry(SPAN.w, SPAN.h, GRID.w-1, GRID.h-1);
-  geometry.rotateX(-Math.PI/2);
-  const pos = geometry.attributes.position;
-  const colors = new THREE.BufferAttribute(new Float32Array(pos.count*3), 3);
-  const groundCover = new THREE.BufferAttribute(new Uint8Array(pos.count*3),3,true);
-  const color = new THREE.Color();
-  const sand = new THREE.Color(0xe4c89e), kelp = new THREE.Color(0x295449);
-  const faces: number[] = [];
-  for (let i=0; i<pos.count; i++) {
-    const h = t.height[i], z = t.zone[i];
-    pos.setY(i, h);
-    const x = (i%GRID.w)*CELL-PAD, y = Math.floor(i/GRID.w)*CELL-PAD;
-    // Cull the underwater triangles, keeping one row below the waterline.
-    if (x !== -PAD && y !== -PAD && Math.max(h,t.height[i-1],t.height[i-GRID.w],t.height[i-GRID.w-1]) > 0) {
-      faces.push(i-GRID.w-1,i-1,i-GRID.w, i-1,i,i-GRID.w);
+  // Contiguous draw ranges let both the camera and the shadow frustum
+  // reject whole uplands. Adjacent tiles share vertices and their normals.
+  const tileSize=80;
+  const tiles:{start:number;count:number;bounds:THREE.Box3}[]=[];
+  const faces:number[]=[];
+  const vertices=new Int32Array(t.height.length).fill(-1);
+  let count=0;
+  function vertex(i:number) {
+    if(vertices[i]<0) vertices[i]=count++;
+    return vertices[i];
+  }
+  const corner=new THREE.Vector3();
+  for(let row=1;row<GRID.h;row+=tileSize) for(let col=1;col<GRID.w;col+=tileSize) {
+    const start=faces.length, bounds=new THREE.Box3();
+    const right=Math.min(GRID.w,col+tileSize), bottom=Math.min(GRID.h,row+tileSize);
+    for(let j=row;j<bottom;j++) for(let i=col;i<right;i++) {
+      const c=j*GRID.w+i,b=c-1,d=c-GRID.w,a=d-1;
+      const high=Math.max(t.height[a],t.height[b],t.height[c],t.height[d]);
+      if(high<=0) continue;
+      const low=Math.min(t.height[a],t.height[b],t.height[c],t.height[d]);
+      const x=i*CELL-SPAN.w/2,z=j*CELL-SPAN.h/2;
+      bounds.expandByPoint(corner.set(x-CELL,low,z-CELL));
+      bounds.expandByPoint(corner.set(x,high,z));
+      faces.push(vertex(a),vertex(b),vertex(d),vertex(b),vertex(c),vertex(d));
     }
+    if(faces.length>start) tiles.push({start,count:faces.length-start,bounds});
+  }
+  const geometry=new THREE.BufferGeometry();
+  const pos=new THREE.BufferAttribute(new Float32Array(count*3),3);
+  const uv=new THREE.BufferAttribute(new Float32Array(count*2),2);
+  const colors = new THREE.BufferAttribute(new Float32Array(count*3), 3);
+  const groundCover = new THREE.BufferAttribute(new Uint8Array(count*3),3,true);
+  const color = new THREE.Color();
+  const turfColors=greens.map(v=>new THREE.Color(v)), snowColor=new THREE.Color(0xf4f3ff);
+  const sand = new THREE.Color(0xe4c89e), kelp = new THREE.Color(0x295449);
+  for (let i=0; i<vertices.length; i++) {
+    const k=vertices[i];
+    if(k<0) continue;
+    const h = t.height[i], z = t.zone[i];
+    const x = (i%GRID.w)*CELL-PAD, y = Math.floor(i/GRID.w)*CELL-PAD;
+    pos.setXYZ(k,x-WORLD.w/2,h,y-WORLD.h/2);
+    uv.setXY(k,(x+h*.43)/136,(y+h*.59)/136);
     if (h < -12) continue;
     const slope = Math.hypot(t.height[i+1]-t.height[i-1], t.height[i+GRID.w]-t.height[i-GRID.w])/(2*CELL);
     const v = noise(x/32,y/32), grain = noise(x/11,y/11);
-    geometry.attributes.uv.setXY(i, (x + h*.43)/136, (y + h*.59)/136);
     color.set(cliffs[z]);
     if (z !== 5) {
       const turf = 1 - THREE.MathUtils.smoothstep(slope - v*.34,.28,1);
-      if (z!==3) groundCover.setX(i,turf);
-      color.lerp(new THREE.Color(greens[z]),turf);
+      if (z!==3) groundCover.setX(k,turf);
+      color.lerp(turfColors[z],turf);
       if (z !== 3 && h < 12) {
         // A broken tide line. Sand collects on shelving beaches, kelp on rock.
         const low=1-THREE.MathUtils.smoothstep(h-v*4,1,10);
         const rock=THREE.MathUtils.smoothstep(slope+grain*.78,.55,2.1);
-        groundCover.setXY(i,turf*(1-low),low*(1-rock));
+        groundCover.setXY(k,turf*(1-low),low*(1-rock));
         color.lerp(sand,low*(1-rock)*.84).lerp(kelp,low*rock*.53);
       }
     } else {
       const snow = THREE.MathUtils.smoothstep(h,7,44) * (1-THREE.MathUtils.smoothstep(slope - v*.38,1.52,3.54));
-      groundCover.setZ(i,snow);
-      color.lerp(new THREE.Color(0xf4f3ff),snow).multiplyScalar(1.38);
+      groundCover.setZ(k,snow);
+      color.lerp(snowColor,snow).multiplyScalar(1.38);
     }
     if (z === 3 && h > 12) {
       const flow = Math.abs(noise(x/57, y/63) + .13*noise(x/13, y/12));
       color.set(flow < .065 ? 0xff7629 : flow < .16 ? 0x992d21 : slope < .96 ? 0x64313c : 0x382c3b);
     }
     if(inStream(x,y,1.5)) {
-      groundCover.setXYZ(i,0,0,0);
+      groundCover.setXYZ(k,0,0,0);
       color.set(0x45646b);
     }
     // Bake local occlusion from neighbouring ridges into the vertex colours.
@@ -102,9 +130,11 @@ function islands(t: Terrain, rock: THREE.Texture, shade: Float32Array) {
     color.multiplyScalar(1-.38*wet);
     color.multiplyScalar((1.32 + v*.35 + grain*.22 + strata)*(1-occlusion*.086));
     color.multiplyScalar(1 - shade[i]);
-    colors.setXYZ(i, color.r, color.g, color.b);
+    colors.setXYZ(k, color.r, color.g, color.b);
   }
   geometry.setIndex(faces);
+  geometry.setAttribute("position",pos);
+  geometry.setAttribute("uv",uv);
   geometry.setAttribute("color",colors);
   geometry.setAttribute("groundCover",groundCover);
   geometry.computeVertexNormals();
@@ -127,10 +157,18 @@ function islands(t: Terrain, rock: THREE.Texture, shade: Float32Array) {
       diffuseColor.rgb*=max(.41,1.+detail*1.04);
     `);
   };
-  const mesh = new THREE.Mesh(geometry,ground);
-  mesh.userData.terrain=true;
-  mesh.receiveShadow = mesh.castShadow = true;
-  return mesh;
+  return tiles.map(({start,count,bounds})=>{
+    const tile=new THREE.BufferGeometry();
+    tile.setIndex(geometry.index);
+    for(const [name,attribute] of Object.entries(geometry.attributes)) tile.setAttribute(name,attribute);
+    tile.setDrawRange(start,count);
+    tile.boundingBox=bounds;
+    tile.boundingSphere=bounds.getBoundingSphere(new THREE.Sphere());
+    const mesh=new THREE.Mesh(tile,ground);
+    mesh.userData.terrain=true;
+    mesh.receiveShadow=mesh.castShadow=true;
+    return mesh;
+  });
 }
 
 /** One draw call per shape, including the groves, rocky spurs and port. */
@@ -190,7 +228,16 @@ function scenery(scene: THREE.Scene, t: Terrain) {
     if (!batches.has(shape)) batches.set(shape, []);
     batches.get(shape)!.push([obj.matrix.clone(), color, root]);
   }
-  for (let y=6; y<WORLD.h; y+=8) for (let x=6; x<WORLD.w; x+=8) {
+  // Seed the original groves first, then plant wider-spaced clusters in
+  // the outer regions without changing a tree on the existing itinerary.
+  for(const border of [0,OFFSHORE]) {
+    const stride=border ? 13 : 8;
+    for(let y=6-border; y<WORLD.h+border; y+=stride) for(let x=6-border; x<WORLD.w+border; x+=stride) {
+      if(border && x>=0 && y>=0 && x<WORLD.w && y<WORLD.h) continue;
+      plant(x,y);
+    }
+  }
+  function plant(x:number,y:number) {
     const X = x+rng()*10, Y = y+rng()*10;
     root = undefined;
     // Keep an alley of cherry trees rather than planting in the middle
@@ -200,10 +247,11 @@ function scenery(scene: THREE.Scene, t: Terrain) {
     clearRoad = alley || crossings.some(isNear => isNear(X,Y)) || Math.hypot(X-421,Y-369)<29 ||
       (X>297 && X<366 && Y>393 && Y<436);
     const h = groundY(t,X,Y);
-    if (inStream(X,Y,9)) continue;
-    if (h < 1 || lands.some(l=>l.id !== "targon" && Math.hypot(l.x-X,l.y-Y)<(l.id === "ionia" ? 54 : 73))) continue;
+    if (h < 1 || inStream(X,Y,9)) return;
+    if (capes.some(c=>Math.abs(X-c.x)<110 && Math.abs(Y-c.z)<110 && clearing(c,X,Y)<3)) return;
+    if (lands.some(l=>l.id !== "targon" && Math.hypot(l.x-X,l.y-Y)<(l.id === "ionia" ? 54 : 73))) return;
     const z = t.zone[Math.round((Y+PAD)/CELL)*GRID.w+Math.round((X+PAD)/CELL)];
-    if (z===0 && X>230 && X<351 && Y>772 && Y<846) continue;
+    if (z===0 && X>230 && X<351 && Y>772 && Y<846) return;
     const r = 2+rng()*5;
     if (h < 16 || Math.abs(groundY(t,X+6,Y)-h)>6 || z===3 || h>92) {
       if(rng()<.45) {
@@ -211,15 +259,15 @@ function scenery(scene: THREE.Scene, t: Terrain) {
         const size=r*(spire?1.67:1);
         add(spire?"spur":"stone",X,Y,h-size*.56,size,size*(1.1+rng()*(spire?1.23:.86)),size*.88,z===5 && h>54?0xb8cfe1:cliffs[z],rng()*6);
       }
-      continue;
+      return;
     }
-    if (rng() > (z===4 ? .39 : .76) || noise(X/44,Y/40)<-.44) continue;
+    if (rng() > (z===4 ? .39 : .76) || noise(X/44,Y/40)<-.44) return;
     if(z===0 && rng()<.35) {
       const height=r*3.9+7;
       root = new THREE.Vector4(X-WORLD.w/2,h,Y-WORLD.h/2,height+r);
       add("trunk",X,Y,h+height*.43,r*.2,height*1.15,r*.2,0x68472d);
       add("palm",X,Y,h+height,2*r+4,2*r+5,2*r+4,rng()>.57?0x8db235:0x669539,rng()*6);
-      continue;
+      return;
     }
     const H = r*(1.7+rng()*.98);
     root = new THREE.Vector4(X-WORLD.w/2,h,Y-WORLD.h/2,H*2);
@@ -232,7 +280,7 @@ function scenery(scene: THREE.Scene, t: Terrain) {
         add("pine",X,Y,h+H*(.86+.39*j),w,H*1.14,w,leaf[j],rng()*3);
       }
     } else {
-      const cherry = z===1 && Y>205 && rng()<.88;
+      const cherry = z===1 && (Y>205 || X<0 || Y<0) && rng()<.88;
       const palette = cherry ? [0x78234a,0xc34570,0xec7e9e,0xffc7cf] : [0x083b36,0x1e623b,0x578929,0xb7af38];
       const tint = Math.floor(rng()*2);
       for (let j=0; j<3; j++) {
@@ -419,9 +467,10 @@ function viaduct(scene: THREE.Scene, t: Terrain, rock: THREE.Texture, x: number,
   return lanterns;
 }
 
-export function buildIslands(scene: THREE.Scene, t: Terrain, rock: THREE.Texture) {
+export function buildIslands(scene: THREE.Scene, t: Terrain, rock: THREE.Texture, lights:THREE.Mesh[] = []) {
   const shade = scenery(scene,t);
-  scene.add(islands(t,rock,shade));
+  scene.add(...islands(t,rock,shade));
+  addLookouts(scene,t,lights);
   return Object.values(bridges).map(([x,z,x2,z2,count])=>viaduct(scene,t,rock,x,z,x2,z2,count));
 }
 
@@ -429,7 +478,8 @@ export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Tex
   const effects = new THREE.Scene();
   const water = runningWater(effects,t,coast,depth,localLights);
   const rock = rockTexture();
-  const bridgeLights=buildIslands(scene,t,rock);
+  const lightsAtSea:THREE.Mesh[]=[];
+  const bridgeLights=buildIslands(scene,t,rock,lightsAtSea);
 
   // Tube UVs run downhill. Let darker patches of cooling crust travel
   // with the molten rock, slowing and breaking up near the base.
@@ -548,7 +598,7 @@ export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Tex
     glow(x,y,13,48,0xff9621);
   }
   return {
-    effects, bridgeLights,
+    effects, bridgeLights:[...bridgeLights,...lightsAtSea],
     fadeLights(eye?:THREE.Vector3,background?:THREE.Scene) {
       // Occlusion of a distant halo must be blurred with the branches
       // in front of it. Otherwise their silhouettes cut into the bokeh.
@@ -559,7 +609,7 @@ export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Tex
         material.opacity=eye ? THREE.MathUtils.smoothstep(lamp.position.distanceTo(eye),27,95) : 1;
       }
     },
-    setTracing:water.setTracing, setSky:water.setSky, wake:water.wake,
+    setTracing:water.setTracing, setSky:water.setSky, wake:water.wake, splash:water.splash,
     animate(seconds:number){
       current.uniforms.time.value=seconds;
       water.animate(seconds);

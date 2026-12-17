@@ -3,6 +3,8 @@ import { Icon } from "../../hextech";
 import { TREASURE_IDS, type TreasureId } from "@/lib/treasures";
 import type { Explorer } from "@/lib/voyage";
 import { lands, WORLD } from "../trail";
+import { capes } from "../capes";
+import { chartPosition, chartRatio } from "./chart";
 import { bindControls, type Panel } from "./controls";
 import { limits, type Pose } from "./movement";
 import type { Exploration } from "./experience";
@@ -33,8 +35,17 @@ const headings = ["N","NE","E","SE","S","SO","O","NO"];
 const shipLabels = {board:"Monter à bord",steer:"Prendre la barre",release:"Lâcher la barre",disembark:"Débarquer"};
 const screenPosition = (f:number) => Math.min(98,Math.max(2,f*100));
 const percent = (f:number) => screenPosition(f)+"%";
-const markerStyle = (x:number,z:number) => ({left: percent(x/WORLD.w), top: percent(z/WORLD.h)});
+const markerStyle = (x:number,z:number) => {
+  const point=chartPosition(x,z);
+  return {left:percent(point.x),top:percent(point.z)};
+};
 const streetStyle = (x:number,z:number) => ({left:percent((x-WORLD.w/2+70)/140), top:percent((z-WORLD.h/2+114)/226)});
+
+function CoastChart({player}:{player:Exploration}) {
+  const canvas=useRef<HTMLCanvasElement>(null);
+  useEffect(()=>{ player.drawChart(canvas.current!); },[player]);
+  return <canvas aria-hidden="true" ref={canvas} style={{aspectRatio:chartRatio}}/>;
+}
 
 function StreetPlan() {
   return <>
@@ -91,13 +102,23 @@ function Destinations({player,name,close}: Pick<Props,"player" | "name"> & {clos
   return <>
     <div className="voyage-destinations">
       <div className="voyage-atlas">
+        <CoastChart player={player}/>
         <span className="voyage-anchor" style={markerStyle(player.ship.boat.x,player.ship.boat.z)} aria-hidden="true"><Icon name="anchor" size={18}/></span>
-        {lands.map(l=><button key={l.id} style={markerStyle(l.x,l.y)} onClick={()=>{
+        {lands.map(l=><button key={l.id} title={name(l.id)} data-region={l.id} style={markerStyle(l.x,l.y)} onClick={()=>{
           player.arrive(l.id);
           close();
         }}><Icon name={l.icon} size={16}/>{name(l.id)}</button>)}
+        {capes.map((site,index)=><button key={site.id} className="voyage-cape" title={site.name}
+          aria-label={site.name} style={markerStyle(site.x,site.z)} onClick={()=>{ player.arrive(site.id); close(); }}>
+          {index+1}
+        </button>)}
         <span className="voyage-pointer" style={{...markerStyle(marker.x,marker.z),
           transform:`translate(-50%,-50%) rotate(${player.ship.piloting?player.ship.boat.heading:player.pose.yaw}rad)`}}/>
+      </div>
+      <div className="voyage-outposts">
+        {capes.map((site,index)=><button key={site.id} onClick={()=>{player.arrive(site.id); close();}}>
+          <b>{index+1}</b>{site.name}
+        </button>)}
       </div>
       <div className="voyage-routes">
         <button className="voyage-zaun" onClick={()=>{player.arrive("zaun"); close();}}>
@@ -139,6 +160,13 @@ function Destinations({player,name,close}: Pick<Props,"player" | "name"> & {clos
 
 export function ExplorerHud({player, canvas, name, night, motion, tracing, changeTracing, changeLight, changeMotion, leave, hunt, roster, version}: Props) {
   const [panel,setPanel] = useState<Panel>();
+  const [volume,setVolume]=useState(player.sound.volume);
+  const audible=useRef(volume || 55);
+  function changeVolume(value:number) {
+    if(value) audible.current=value;
+    setVolume(value);
+    player.sound.setVolume(value);
+  }
   const close=()=>setPanel(undefined);
   const party = useParty({player,roster,version,choose:hunt.chooseProfile,close});
   const labels = party.labels;
@@ -302,7 +330,11 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
     <div className="voyage-corner">
       <button className="voyage-map" aria-label="Voyage rapide" aria-keyshortcuts="M" title="Voyage rapide (M)" onClick={()=>setPanel("travel")}>
         <span className="voyage-chart" data-zaun={!!inside?.lift}>
-          {inside?.lift ? <StreetPlan/> : lands.map(l=><span key={l.id} className="voyage-dot" style={markerStyle(l.x,l.y)}/>)}
+          {inside?.lift ? <StreetPlan/> : <>
+            <CoastChart player={player}/>
+            {lands.map(l=><span key={l.id} className="voyage-dot" style={markerStyle(l.x,l.y)}/>)}
+            {capes.map(site=><span key={site.id} className="voyage-dot voyage-outpost" style={markerStyle(site.x,site.z)}/>)}
+          </>}
           {!inside?.lift && !aboard && <span className="voyage-anchor" ref={anchor} aria-hidden="true"><Icon name="anchor" size={13}/></span>}
           {party.members.map(({ puuid, pose, profile }) => {
             if (inside?.lift && pose.space !== "zaun") return null;
@@ -378,6 +410,15 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
     </button>}
     <div className="voyage-menu">
       <RayButton active={tracing} toggle={()=>{ changeTracing(); canvas.focus({preventScroll:true}); }}/>
+      {player.sound.supported && <button className="voyage-sound" aria-pressed={volume>0}
+        aria-label="Sons d’ambiance" title={volume ? "Couper les sons d’ambiance" : "Activer les sons d’ambiance"}
+        onClick={()=>{ changeVolume(volume ? 0 : audible.current); canvas.focus({preventScroll:true}); }}>
+        <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor"
+          strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+          <path d="M3 9h4l5-4v14l-5-4H3Z"/>
+          {volume ? <path d="M16 8.5a5 5 0 0 1 0 7M19 5a10 10 0 0 1 0 14"/> : <path d="m16 10 5 5m0-5-5 5"/>}
+        </svg>
+      </button>}
       <button onClick={()=>{ changeLight(); canvas.focus({preventScroll:true}); }}
         title={night ? "Passer au jour" : "Passer à la nuit"} aria-label={night ? "Passer au jour" : "Passer à la nuit"}>
         <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden="true">
@@ -450,6 +491,11 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
           <button autoFocus onClick={()=>setPanel(undefined)} aria-label="Fermer">×</button>
         </div>
         {panel==="travel" ? <Destinations player={player} name={name} close={()=>setPanel(undefined)}/> : <>
+          {player.sound.supported && <label className="voyage-volume">Sons d’ambiance
+            <input type="range" min="0" max="100" step="1" value={volume} aria-label="Volume des sons d’ambiance"
+              onChange={event=>changeVolume(event.currentTarget.valueAsNumber)}/>
+            <output>{volume} %</output>
+          </label>}
           <div className="voyage-key-list">
             <p><kbd>ZQSD</kbd> / <kbd>WASD</kbd> ou flèches <span>Se déplacer</span></p>
             <p><kbd>Maj</kbd> <span>Courir ou accélérer en vol et à la nage</span></p>
