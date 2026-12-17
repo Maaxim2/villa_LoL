@@ -1,7 +1,5 @@
 import * as THREE from "three";
-import { figure, gold, indigo, ink, leather, rim, sculpt, steel, type V } from "./sculpt";
-import { portrait } from "./wardrobe";
-import { torso } from "./anatomy";
+import { figure, gold, indigo, rim, sculpt, steel } from "./sculpt";
 
 export function sorcerer() {
   const f=figure(),{lower,body,face,trim,light}=f;
@@ -64,79 +62,4 @@ export function sorcerer() {
   const gem=orb.finish(f.upper,f.materials.glow);
   f.gestures.push(t=>{gem.rotation.y=t*1.14;gem.position.set(x,1.21+.034*Math.sin(t*2.7),z)});
   return f.complete(.987,.018);
-}
-
-export function machinist() {
-  const f=figure(),{lower,body,trim,face,light}=f;
-  const pale=0xa79975, acid=0xb3ff52, bronze=0x9c5e33, iron=0x3c4740, dark=0x1b2523;
-  // Six load-bearing, jointed legs around a low, circular chassis.
-  for(let i=0;i<6;i++) {
-    const a=(i+.5)*Math.PI/3, dx=Math.sin(a),dz=Math.cos(a);
-    const at=(d:number,y:number):V=>[dx*d,y,dz*d];
-    const hip=at(.347,.517), knee=at(.81,.784), ankle=at(1.002,.154);
-    lower.rod(dark,hip,knee,.174,.132,8);
-    lower.rod(steel,knee,ankle,.119,.078,8);
-    lower.rod(iron,at(.83,.69),at(.956,.32),.157,.126,7);
-    lower.rod(bronze,at(.845,.676),at(.87,.615),.164,.165,7);
-    lower.rod(bronze,at(.943,.383),at(.965,.304),.137,.139,7);
-    lower.oval(iron,...knee,.17,.154,.181);
-    lower.rod(ink,at(.923,.798),at(.987,.8),.117);
-    lower.rod(bronze,at(.987,.8),at(1.021,.8),.083,.076,8);
-    lower.rod(dark,at(.993,.205),at(1.064,.038),.114,.139,7);
-    lower.rod(iron,at(1.061,.077),at(1.063,.004),.147,.165,7);
-    lower.strand(leather,.052,.041,at(.371,.814),at(.639,.944),at(.858,.844));
-    light.rod(acid,at(.555,.794),at(.728,.891),.035);
-    light.rod(acid,at(1.019,.8),at(1.029,.8),.042);
-  }
-  lower.profile(iron,[[.307,.223,.223],[.328,.421,.421],[.53,.533,.532],[.808,.422,.422],[.822,.331,.331]]);
-  for(const y of [.406,.586,.795]) lower.ring(bronze,0,y,0,.456,.045,Math.PI/2);
-  lower.ring(dark,0,.351,0,.361,.071,Math.PI/2);
-  torso(body,pale,"heavy");
-  trim.profile(iron,[[.663,.429,.397],[.784,.457,.399],[.949,.345,.317]]);
-  trim.disk(dark,0,.932,.322,.269,.171);
-  for(const r of [.246,.189]) trim.ring(bronze,0,.932,.419,r,.034);
-  for(let i=0;i<12;i++){
-    const a=i*Math.PI/6;
-    trim.disk(steel,.24*Math.sin(a),.932+.24*Math.cos(a),.451,.013,.012);
-  }
-  light.disk(acid,0,.932,.425,.17,.025);
-  for(let i=-2;i<=2;i++) trim.beam(iron,.065*i,.932,.454,.022,.315,.03);
-  portrait(f,pale,0x443020,0xa7fa72,true);
-  for(const s of [-1,1]) {
-    trim.oval(iron,s*.503,1.312,0,.236,.241,.287);
-    trim.oval(bronze,s*.513,1.386,.021,.235,.198,.293);
-    trim.oval(dark,s*.508,1.443,.019,.212,.172,.279);
-    for(let j=0;j<3;j++) trim.gem(steel,s*(.42+.1*j),1.566,.093,.069,.154,.076,-s*.33);
-    for(let i=0;i<2;i++) {
-      const x=s*(.281+i*.143);
-      trim.rod(iron,[x,.997,-.25],[x,1.75-i*.17,-.364],.119);
-      light.rod(acid,[x,1.408,-.317],[x,1.696-i*.18,-.368],.124);
-      trim.rod(bronze,[x,1.673-i*.18,-.363],[x,1.759-i*.18,-.37],.143);
-    }
-    const a:V=[s*.105,1.426,.301],b:V=[s*.337,1.234,.384],c:V=[s*.502,1.046,.208];
-    trim.strand(dark,.061,.053,a,b,c);
-    light.strand(acid,.015,.013,[a[0],a[1],a[2]+.051],[b[0],b[1],b[2]+.051],[c[0],c[1],c[2]+.051]);
-    const elbow:V=[s*.598,1.065,.169], hand:V=[s*.557,.885,.52];
-    body.rod(s<0?pale:iron,[s*.52,1.296,.005],elbow,.148,.106);
-    trim.rod(dark,elbow,hand,.137,.159,8);
-    for(let i=0;i<3;i++) {
-      const y=1.023-i*.051,z=.244+i*.092;
-      trim.rod(bronze,[s*.586,y,z],[s*.579,y-.016,z+.041],.151+i*.009);
-    }
-    for(let i=-1;i<=1;i++) {
-      const x=s*.561+i*.089;
-      trim.strand(steel,.054,.014,[x,.929,.54],[x,.913,.68],[x,.803,.697],[x,.749,.627]);
-    }
-    face.gem(iron,s*.101,-.048,.082,.046,.085,.037);
-    face.strand(0x4c4334,.011,.002,[s*.017,.026,.129],[s*.07,.04,.109],[s*.112,.038,.071]);
-    face.strand(0x877b5d,.0019,.0006,[s*.014,.052,.125],[s*.043,.061,.116],[s*.085,.054,.096]);
-    face.disk(bronze,s*.107,-.028,.116,.016,.018);
-  }
-  face.strand(0x6a4830,.004,.0005,[.079,.115,.049],[.062,.083,.101],[.047,.063,.112],[.029,.026,.127]);
-  face.oval(dark,0,-.093,.106,.112,.083,.074);
-  for(let j=-2;j<=2;j++) face.beam(acid,j*.03,-.093,.177,.013,.087,.017);
-  face.ring(bronze,0,-.089,.154,.078,.012);
-  f.head.position.z=.169;
-  f.head.scale.setScalar(1.29);
-  return f.complete(1.565,.014);
 }

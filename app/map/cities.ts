@@ -2,6 +2,7 @@ import type * as THREE from "three";
 import { atelier, tau, type Atelier } from "./architecture";
 import { bridges, bridgeDeck, groundY, harbourFront, mulberry32, type Terrain } from "./terrain";
 import { lands } from "./trail";
+import { roofHeight, soffitHeight } from "./pagoda";
 
 function palace({put,drum,arcade,cupola,building}:Atelier, x:number,z:number,r:number,h:number,spire:boolean) {
   building("demacia",x,17.6,z,r,{principal:!spire});
@@ -96,7 +97,7 @@ function shrine(town:Atelier,x:number,y:number,z:number,size:number,count:number
   put("wall","stone",x,y-18,z,size*1.1,21,size*1.1);
   let base = y+3;
   for(let i=0;i<count;i++) {
-    const w=size*(1-i*.16), h=w*.49;
+    const w=size*(1-i*.16), h=w*.49, rise=h*.65, ridge=base+h;
     put("wall","timber",x,base,z,w*.65,h,w*.65);
     put("wall","red",x,base,z,w*.89,1.9,w*.89);
     for(let j=0;j<4;j++) {
@@ -105,6 +106,9 @@ function shrine(town:Atelier,x:number,y:number,z:number,size:number,count:number
         const X=x+Math.sin(a)*w*.345+Math.cos(a)*w*k*.15;
         const Z=z+Math.cos(a)*w*.345-Math.sin(a)*w*k*.15;
         drum("red",X,base,Z,w*.019,h);
+        // Stepped bracket sets tie the column heads into the wide overhang.
+        put("wall","red",X,ridge-h*.105,Z,w*.071,h*.105,w*.168,a);
+        put("wall","timber",X,ridge-h*.057,Z,w*.115,h*.063,w*.286,a);
         if(k===2) continue;
         put("wall","amber",X+Math.cos(a)*w*.075,base+h*.18,Z-Math.sin(a)*w*.075,w*.117,h*.55,1,a);
         put("wall","timber",X+Math.cos(a)*w*.075,base+h*.44,Z-Math.sin(a)*w*.075,w*.12,.88,1.15,a);
@@ -112,31 +116,75 @@ function shrine(town:Atelier,x:number,y:number,z:number,size:number,count:number
     }
     for(const dx of [-1,1]) for(const dz of [-1,1]) {
       const lx=x+dx*w*.44, lz=z+dz*w*.44, r=w*.037;
-      drum("gold",lx,base+h*.63,lz,.65,h*.61);
+      const chainTop=ridge+rise*soffitHeight(.44/.625,.44/.625);
+      drum("gold",lx,base+h*.81,lz,w*.009,chainTop-(base+h*.81)+.13);
       town.lantern("fire",lx,base+h*.6,lz,r,h*.23);
       for (const f of [.59,.81]) drum("timber",lx,base+h*f,lz,r*1.04,h*.032);
       for (const f of [.65,.76]) drum("gold",lx,base+h*f,lz,r*1.01,h*.01);
       drum("red",lx,base+h*.49,lz,r*.14,h*.12);
       put("jewel","gold",lx,base+h*.46,lz,r*.65,r,r*.65);
-      put("spire","gold",x+dx*w*.66,base+h*1.34,z+dz*w*.66,1.8,h*.39,1.8);
+      const tip=ridge+rise*roofHeight(1,1), px=x+dx*w*.625, pz=z+dz*w*.625;
+      drum("gold",px,tip-rise*.098,pz,w*.019,rise*.14);
+      put("spire","gold",px,tip,pz,w*.038,h*.27,w*.038);
     }
-    put("eaves","gold",x,base+h-.94,z,w*1.28,h*.94,w*1.28);
-    put("eaves",i%2?"red":"plum",x,base+h,z,w*1.25,h*.94,w*1.25);
-    base+=h*1.65;
+    put("wall","red",x,ridge-h*.044,z,w*.808,h*.048,w*.808);
+    put("eaves",i%2?"red":"plum",x,ridge,z,w*1.25,rise,w*1.25);
+    put("roofTrim","gold",x,ridge,z,w*1.25,rise,w*1.25);
+    base=ridge+rise;
+    // The veranda sits on beams over the crown, with no floating storey.
+    const cap=i===count-1 ? .55 : .77;
+    put("wall","timber",x,base-.46,z,w*cap,.72,w*cap);
+    put("wall","gold",x,base+.24,z,w*cap,.24,w*cap);
+    base+=.47;
   }
-  put("spire","gold",x,base,z,size*.074,size*.7,size*.074);
+  for(const [k,f] of [.29,.22,.15].entries()) {
+    put("wall","plum",x,base+k*size*.044,z,size*f,size*.046,size*f);
+  }
+  drum("gold",x,base+size*.13,z,size*.048,size*.13);
+  put("spire","gold",x,base+size*.24,z,size*.074,size*.46,size*.074);
 }
 export function ionia(lights:THREE.Mesh[]) {
   const town = atelier(lights);
   town.building("ionia",0,3,0,20.5,{halfDepth:20.5,principal:true});
-  town.building("ionia",88,-13,-6,11,{halfDepth:11});
+  // The old northern site buried the pavilion and its roof in the peak.
+  // Share the gallery's sill and extend the porch over the falling ground.
+  town.building("ionia",84,6.8,20,11,{halfDepth:11});
   shrine(town,0,0,0,59,3);
-  shrine(town,88,-16,-6,32,1);
-  for(let k=0;k<23;k++) town.put("wall","stone",0,1.8-k*1.12,35+k*1.64,14,2,2);
-  for(let j=0;j<5;j++) {
-    town.put("arch","timber",34+j*12,-23,-4,12,28,8);
-    town.put("wall","red",34+j*12,5,-4,12,1.8,9);
+  shrine(town,84,3.8,20,32,1);
+  town.put("wall","stone",84,-17,40,18,23.8,13);
+  town.put("wall","red",84,6.8,40,18,1.3,13);
+  // Turn inland at the porch. Straight ahead is the drop between the
+  // springs, so the steps descend west to the grassy bank instead.
+  for(let k=0;k<8;k++) town.put("wall","stone",74-k*1.95,-12,39,2,19-k*1.1,8.5);
+  for(const x of [75.4,79.7,84,88.3,92.6]) {
+    town.drum("red",x,8,46,.37,3.8);
+    town.drum("gold",x,11.5,46,.47,.47);
   }
+  for(const y of [9.4,11.1]) {
+    town.put("wall","timber",84,y,46,18,.48,.58);
+    town.put("wall","timber",92.6,y,41.5,.58,.48,9);
+  }
+  for(let k=0;k<7;k++) town.put("wall","stone",0,-1.7-k*.71,33+k*1.66,14,4,1.72);
+  // The gate straddles the path, clear of the pavilion's raised eaves.
+  for(const s of [-1,1]) {
+    town.drum("stone",s*9,-9,50,2.1,13);
+    town.drum("red",s*9,3,50,1.36,18);
+    for (const y of [4,17,20]) town.drum("gold",s*9,y,50,1.47,.5);
+    town.put("wall","timber",s*14.2,21.6,50,6,2.1,4,0,0,s*.24);
+    town.put("wall","gold",s*14.2,23.64,50,6,.35,4,0,0,s*.24);
+  }
+  town.put("wall","timber",0,21,50,23,2,4);
+  town.put("wall","gold",0,23,50,23,.35,4);
+  town.put("wall","red",0,16.3,50,27,1.5,2);
+  town.put("wall","red",0,17.8,50,1.4,3.2,1.5);
+  town.put("wall","gold",0,17.3,51.25,2.9,3.8,.4);
+  town.put("wall","plum",0,17.6,51.49,2.36,3.2,.4);
+  town.put("jewel","gold",0,18,51.86,1.6,2.4,.74);
+  for(let j=0;j<4;j++) {
+    town.put("arch","timber",34+j*12,-23,18,12,28,8);
+    town.put("wall","red",34+j*12,5,18,12,1.8,9);
+  }
+  for(let j=0;j<3;j++) town.put("wall","red",25+j*1.5,3+j*1.26,18,1.6,1.28,9);
   return town.finish();
 }
 

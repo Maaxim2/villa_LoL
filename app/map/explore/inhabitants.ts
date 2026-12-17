@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { WORLD } from "../trail";
-import { machinist, sorcerer } from "./chemists";
+import { sorcerer } from "./chemists";
 import { directionDelta, type Pose } from "./movement";
 import { solarGuardian, spiritWalker } from "./mountain";
 import type { Champion, Neighbour } from "./residents";
@@ -10,13 +10,14 @@ import { costume, type Costume } from "./costume";
 import { fitCaptain } from "./captain";
 import { fitWanderer } from "./wanderer";
 import { fitMachinist } from "./machinist";
+import { footAngles, footReach } from "./undercarriage";
 import { fitSorcerer } from "./sorcerer";
 import { fitGuardian } from "./guardian";
 import { fitWalker } from "./walker";
 import type { Textures } from "./textures";
 
-const build={
-  MissFortune:captain, Yone:wanderer, Urgot:machinist, Veigar:sorcerer,
+const fallback={
+  MissFortune:captain, Yone:wanderer, Urgot:undefined, Veigar:sorcerer,
   Leona:solarGuardian, Udyr:spiritWalker,
 };
 
@@ -31,7 +32,10 @@ function actor(n:Neighbour,surface:Surfaces,textures:Textures) {
   const fit=outfit[n.id], sheet=textures.get(`npc/${n.id}`);
   let detailed=false;
   function dress() {
-    if(!sheet.userData.ready) return build[n.id]();
+    // The foundry finishes already carry their own colours. Keep the
+    // same rig when the texture adds fine surface detail later on.
+    const placeholder=fallback[n.id];
+    if(!sheet.userData.ready && placeholder) return placeholder();
     const rig=costume(n.id,textures);
     fit(rig);
     detailed=true;
@@ -52,6 +56,8 @@ function actor(n:Neighbour,surface:Surfaces,textures:Textures) {
   group.position.set(n.x-WORLD.w/2,n.y,n.z-WORLD.h/2);
   // Project the contact patch onto the actual boards, steps or snow.
   const extent=n.radius*4.2;
+  const soles=n.id==="Urgot" ? footAngles.map(()=>new THREE.Vector2()) : [];
+  const reach=2*root.children[0].scale.x*footReach*.001/extent;
   const geometry=new THREE.PlaneGeometry(extent,extent,12,12).rotateX(-Math.PI/2);
   const p=geometry.attributes.position;
   for(let i=0;i<p.count;i++) {
@@ -60,6 +66,8 @@ function actor(n:Neighbour,surface:Surfaces,textures:Textures) {
   }
   const shade=new THREE.Mesh(geometry,new THREE.ShaderMaterial({
     transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1,
+    uniforms:{soles:{value:soles}},
+    defines:soles.length ? {FEET:soles.length} : {},
     vertexShader:`
       varying vec2 at;
       void main(){
@@ -68,8 +76,20 @@ function actor(n:Neighbour,surface:Surfaces,textures:Textures) {
       }`,
     fragmentShader:`
       varying vec2 at;
+      #ifdef FEET
+        uniform vec2 soles[FEET];
+      #endif
       void main(){
-        gl_FragColor=vec4(.002,.003,.009,.83*exp(-5.4*dot(at,at)));
+        float shade=.83*exp(-5.4*dot(at,at));
+        #ifdef FEET
+          float nearest=4.;
+          for(int i=0;i<FEET;i++){
+            vec2 d=at-soles[i];
+            nearest=min(nearest,dot(d,d));
+          }
+          shade=mix(shade,1.,.72*exp(-180.*nearest)+.26*exp(-26.*nearest));
+        #endif
+        gl_FragColor=vec4(.002,.003,.009,shade);
         #include <colorspace_fragment>
       }`,
   }));
@@ -98,6 +118,10 @@ function actor(n:Neighbour,surface:Surfaces,textures:Textures) {
     const torso=n.angle+look*.84;
     const snap=!group.visible || !dt || talking;
     root.rotation.y+=directionDelta(root.rotation.y,torso)*(snap?1:1-Math.exp(-7*dt));
+    for(let i=0;i<soles.length;i++) {
+      const a=root.rotation.y+footAngles[i];
+      soles[i].set(Math.sin(a)*reach,-Math.cos(a)*reach);
+    }
     animate(t,look*.16,talking);
     marker.visible=!talking && d<68 && d>n.radius+11;
     marker.position.y=n.height+1.93+.26*Math.sin(t*2.7);

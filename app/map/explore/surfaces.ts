@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { CELL, GRID, PAD, SPAN, type Terrain } from "../terrain";
 import { WORLD } from "../trail";
+import { roofHeight, soffitHeight } from "../pagoda";
 
 // Physics uses the atlas coordinates (x east, z south) and world heights.
 // Interpolate the actual two triangles of each cell, including the shoreline.
@@ -68,7 +69,7 @@ export function buildSurfaces(terrain: Terrain | number, world: THREE.Object3D, 
     } else add(o, o.matrixWorld);
   });
 
-  // The anchored ship rolls and pitches. Only sample its deck when close
+  // The moving ship rolls and pitches. Only sample its deck when close
   // enough to board, using the exact current hull instead of an oversized box.
   const deck = galleon?.children.filter(o=>o.name==="deck");
   const ray = new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,-1,0));
@@ -76,17 +77,17 @@ export function buildSurfaces(terrain: Terrain | number, world: THREE.Object3D, 
 
   // Query both sides of an opening. It is possible to land on a bridge,
   // walk across it, or glide through the arch below it.
-  function sample(x: number, z: number, head: number, radius = 0, submerged = false) {
+  function sample(x: number, z: number, head: number, radius = 0, submerged = false, ignoreShip=false) {
     const land = typeof terrain === "number" ? terrain : terrainHeight(terrain,x,z,submerged);
     let floor = land, ceiling = Infinity;
-    if (deck && galleon) {
+    if (!ignoreShip && deck && galleon) {
       const X = x-WORLD.w/2, Z = z-WORLD.h/2;
       if ((X-galleon.position.x)**2 + (Z-galleon.position.z)**2 < 54**2) {
         ray.ray.origin.set(X,120,Z);
         hits.length = 0;
         ray.intersectObjects(deck,false,hits);
         if (hits.length) {
-          const keel = galleon.position.y - 2*galleon.scale.y;
+          const keel = galleon.position.y - 3.5*galleon.scale.y;
           if (head < keel) ceiling = keel;
           else floor = Math.max(floor,hits[0].point.y);
         }
@@ -107,8 +108,10 @@ export function buildSurfaces(terrain: Terrain | number, world: THREE.Object3D, 
         if (s.shape === "spur") top -= height * Math.max(0, Math.sqrt(r2) - .45);
       } else if (s.shape === "roof" || s.shape === "eaves") {
         const a = Math.min(1,u/s.halfX), b = Math.min(1,v/s.halfZ);
-        const inside = 1 - Math.max(a,b);
-        top = bottom + height * (s.shape === "roof" ? Math.min(1, inside*1.2) : inside**2 + .34*(a*b)**4);
+        if(s.shape==="eaves") {
+          top=bottom+height*roofHeight(a,b);
+          bottom+=height*soffitHeight(a,b);
+        } else top=bottom+height*Math.min(1,(1-Math.max(a,b))*1.2);
       } else if (s.shape === "arch" && u + radius < .78 * s.halfX) {
         bottom += height * (.51 + .39 * Math.sqrt(1 - ((u + radius) / (.78 * s.halfX)) ** 2));
       } else if (s.spans) {

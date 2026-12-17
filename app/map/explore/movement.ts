@@ -24,7 +24,7 @@ function onBridge(id: keyof typeof bridges, t:number, pitch:number): Arrival {
 }
 const arrivals: Record<string, Arrival> = {
   bilgewater: [274, 862, 0, -.045],
-  ionia: [294, 419, 1.41, -.065],
+  ionia: [289, 417, .82, -.32],
   demacia: onBridge("demacia",.51,-.14),
   noxus: [735, 300 + 25*Math.cos(.88), 1.24, -.09],
   piltover: onBridge("piltover",.53,-.193),
@@ -73,6 +73,7 @@ export function createMovement(surface: Surfaces) {
   }
   function summon(region: string) {
     place(...(arrivals[region] ?? arrivals.bilgewater));
+    if(region==="ionia") p.distance=29;
   }
   function look(yaw: number, pitch: number) {
     p.yaw += yaw;

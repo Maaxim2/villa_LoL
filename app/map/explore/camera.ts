@@ -3,6 +3,7 @@ import { WORLD } from "../trail";
 import { HEIGHT, RUN, type Pose } from "./movement";
 import type { Neighbour } from "./residents";
 import type { Surfaces } from "./surfaces";
+import type { Navigation, Sailing } from "./sailing";
 
 const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
 // Almost vertical when pinned flush against a cliff. Leave a tiny horizontal
@@ -11,14 +12,15 @@ const overhead = Math.PI/2 - .0001;
 
 /** A spring arm with a swept clearance test. Pull in immediately in front
  * of a wall, then ease out once the traveller has rounded the corner. */
-export function followCamera(surface: Surfaces) {
+export function followCamera(surface: Surfaces, coast=surface) {
   const camera = new THREE.PerspectiveCamera(57, 1, .32, 2450);
   const target = new THREE.Vector3(), eye = new THREE.Vector3(), lastTarget = new THREE.Vector3();
   let arm = 0, distance = 0, targetY = 0, flying = 0, clearancePitch = 0;
-  let sidePanel=false, reframe=false;
+  let sidePanel=false, reframe=false, screenHeight=0;
   function resize(w: number, h: number) {
     camera.aspect = w / h;
     sidePanel=h<=540 && w/h>=4/3;
+    screenHeight=h;
     reframe=true;
     camera.updateProjectionMatrix();
   }
@@ -46,22 +48,29 @@ export function followCamera(surface: Surfaces) {
   function converse(p:Pose,n:Neighbour,dt:number,animate:boolean,reset:boolean,portrait:number) {
     conversationAge=reset ? 0 : conversationAge+dt;
     const intro=animate ? 1-smoothstep(conversationAge,0,.42) : 0;
-    const h=n.height, focus=n.id==="Veigar" ? .57-portrait*.223 : n.id==="Urgot" ? .681-portrait*.132
+    // See the full width of the six legs from slightly above. The
+    // dialogue sits beside this figure on wide screens, below otherwise.
+    const mech=n.id==="Urgot";
+    const offset=sidePanel ? .235 : mech && camera.aspect>=1.5 ? .167 : 0;
+    const below=mech && !offset ? clamp(113/screenHeight,.11,.21) : 0;
+    const h=n.height, focus=n.id==="Veigar" ? .57-portrait*.223 : mech ? .36
       : .715-portrait*(n.id==="Leona"?.254:.152);
-    const fov=39+portrait*16;
-    const framing=n.id==="Veigar" ? .57+portrait*.33 : n.id==="Urgot" ? .51+portrait*.42
+    const framing=n.id==="Veigar" ? .57+portrait*.33 : mech ? .727/(1-2*below)
       : .418+portrait*(n.id==="Leona"?.29:.237);
     // The staff and sun disc stick out towards the lens. Give those
     // silhouettes a horizontal margin on particularly narrow phones.
     const span=n.id==="Veigar"?.498:n.id==="Leona"?.477:0;
-    const fit=Math.max(framing,Math.min(1.23,span/camera.aspect));
+    const fit=Math.max(framing,mech ? .815/(camera.aspect*(1-2*offset)) : Math.min(1.23,span/camera.aspect));
+    // On a narrow display widen the field of view, keeping the camera
+    // on the foundry floor's side of the overhead walkways.
+    const fov=mech ? Math.atan(fit/2.06)*360/Math.PI : 39+portrait*16;
     const size=h/Math.tan(fov*Math.PI/360);
     target.set(n.x-WORLD.w/2,n.y+focus*h,n.z-WORLD.h/2);
-    const y=n.y+h*(n.id==="Veigar"?.68:.82);
+    const y=mech ? target.y+size*fit*.463 : n.y+h*(n.id==="Veigar"?.68:.82);
     if (reset || reframe || camera.fov!==fov) frameSpeaker(p,n,y,size*(fit+.085));
     const reach=Math.min(room,size*(fit+.085*intro));
     eye.set(target.x+reach*Math.sin(bearing),y,target.z+reach*Math.cos(bearing));
-    const changed=reset || reframe || camera.fov!==fov || !!camera.view?.enabled!==sidePanel ||
+    const changed=reset || reframe || camera.fov!==fov || !!camera.view?.enabled!==!!(offset || below) ||
       !camera.position.equals(eye) || !lastTarget.equals(target);
     if (changed) {
       reframe=false;
@@ -69,7 +78,7 @@ export function followCamera(surface: Surfaces) {
       camera.fov=fov;
       // Shift the lens for the side-by-side dialogue on a short screen.
       // Keep the face straight on and preserve its vertical field of view.
-      if (sidePanel) camera.setViewOffset(camera.aspect,1,camera.aspect*.235,0,camera.aspect,1);
+      if (offset || below) camera.setViewOffset(camera.aspect,1,camera.aspect*offset,below,camera.aspect,1);
       else camera.clearViewOffset();
       camera.position.copy(eye);
       camera.lookAt(target);
@@ -77,10 +86,81 @@ export function followCamera(surface: Surfaces) {
     }
     return changed;
   }
-  function update(p: Pose, dt: number, animate: boolean, reset: boolean, speaker?:Neighbour) {
+  /** Follow the ship's centre of mass, independent of the helmsman's
+   * rolling deck. Lift the boom over a headland or viaduct behind it. */
+  function chase(p:Pose,boat:Navigation,dt:number,reset:boolean,portrait:number) {
+    const fov=55+portrait*10+smoothstep(Math.abs(boat.knots),8,31)*5;
+    const lensChanged=reset || reframe || Math.abs(camera.fov-fov)>.02;
+    if(lensChanged) {
+      reframe=false;
+      camera.fov=fov;
+      camera.updateProjectionMatrix();
+    }
+    const sin=Math.sin(p.yaw),cos=Math.cos(p.yaw);
+    const cross=Math.abs(Math.sin(p.yaw-boat.heading));
+    const desired=p.distance*(1+portrait*(.09+.66*cross));
+    distance=reset?desired:damp(distance,desired,8,dt);
+    if(Math.abs(distance-desired)<.01) distance=desired;
+    target.set(boat.x-WORLD.w/2,26,boat.z-WORLD.h/2);
+    let pitch=p.pitch;
+    // Protect both quarters at the waterline, not just the middle mast.
+    // Solve the sightline from the near edge of the hull to the orbiting
+    // eye. Leave room for palms growing on the lip of an island.
+    const extent=14+33*Math.abs(Math.cos(p.yaw-boat.heading));
+    const reach=distance*Math.cos(p.pitch);
+    for(let d=12;d<=reach+3;d+=4) {
+      const span=d>extent ? 14*(reach-d)/Math.max(1,reach-extent) : 0;
+      const edge=Math.min(extent,d*.86);
+      for(let j=span>1?-1:0;j<=(span>1?1:0);j++) {
+        const x=boat.x-sin*d+cos*j*span,z=boat.z+cos*d+sin*j*span;
+        const {floor,land}=coast(x,z,Infinity,1,false,true);
+        if(floor<=0) continue;
+        const h=Math.max(floor+5,land+25);
+        const gap=d-edge;
+        const correction=(edge*h+target.y*gap)/(distance*Math.hypot(gap,h));
+        pitch=Math.max(pitch,Math.atan2(h,gap)-Math.asin(Math.min(1,correction)));
+      }
+    }
+    clearancePitch=reset?pitch:Math.max(pitch,damp(clearancePitch,pitch,6,dt));
+    if(Math.abs(clearancePitch-pitch)<.0001) clearancePitch=pitch;
+    eye.set(-sin*Math.cos(clearancePitch),Math.sin(clearancePitch),cos*Math.cos(clearancePitch));
+    eye.multiplyScalar(distance).add(target);
+    const changed=lensChanged || !camera.position.equals(eye) || !lastTarget.equals(target);
+    if(changed) {
+      camera.position.copy(eye);
+      camera.lookAt(target);
+      lastTarget.copy(target);
+      camera.updateMatrixWorld();
+    }
+    return changed;
+  }
+  function bow(p:Pose,ship:Sailing,reset:boolean,portrait:number) {
+    // Just ahead of the foremast, below the jib. Follow the deck's heave
+    // while keeping the horizon steady when the ship heels into a turn.
+    const at=ship.onDeck({x:10.45,z:-1.4,facing:0});
+    const fov=clamp(71+(p.distance-156)*.24+portrait*14,48,98);
+    const lensChanged=reset || reframe || camera.fov!==fov;
+    if(lensChanged) {
+      reframe=false;
+      camera.fov=fov;
+      camera.updateProjectionMatrix();
+    }
+    eye.set(at.x-WORLD.w/2,at.y+9.3,at.z-WORLD.h/2);
+    target.set(Math.sin(p.yaw)*Math.cos(p.pitch),-Math.sin(p.pitch),-Math.cos(p.yaw)*Math.cos(p.pitch)).add(eye);
+    const changed=lensChanged || !camera.position.equals(eye) || !lastTarget.equals(target);
+    if(changed) {
+      camera.position.copy(eye);
+      camera.lookAt(target);
+      lastTarget.copy(target);
+      camera.updateMatrixWorld();
+    }
+    return changed;
+  }
+  function update(p: Pose, dt: number, animate: boolean, reset: boolean, speaker?:Neighbour, ship?:Sailing) {
     const portrait = 1 - smoothstep(camera.aspect, .52, 1.15);
     if (speaker) return converse(p,speaker,dt,animate,reset,portrait);
     if (camera.view?.enabled) camera.clearViewOffset();
+    if(ship) return ship.bowView ? bow(p,ship,reset,portrait) : chase(p,ship.boat,dt,reset,portrait);
     const intro = animate && !p.indoors && !p.swimming ? 1 - smoothstep(p.age, 0, 1.12) : 0;
     flying = reset ? 0 : damp(flying, p.flying ? 1 : 0, 5, dt);
     // Let the background cache settle after landing instead of tracking

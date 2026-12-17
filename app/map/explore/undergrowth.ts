@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { CELL, GRID, PAD, mulberry32, noise, type Terrain } from "../terrain";
+import { inStream } from "../headwaters";
 import { WORLD } from "../trail";
 import { groundMaterial } from "./ground";
 import { terrainHeight } from "./surfaces";
@@ -113,7 +114,7 @@ export function undergrowth(terrain:Terrain,textures:Textures,small:boolean) {
             stones.setColorAt(stones.count++,tint);
           }
         }
-        if(barren || density<-.33) continue;
+        if(barren || density<-.33 || inStream(i*CELL-PAD+2,j*CELL-PAD+2,2)) continue;
         for(let k=0;k<3;k++) {
           if(rand()>.46+density*.51) continue;
           const X=i*CELL-PAD+rand()*CELL,Z=j*CELL-PAD+rand()*CELL;

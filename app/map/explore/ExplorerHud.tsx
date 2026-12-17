@@ -30,6 +30,7 @@ type Props = {
 };
 
 const headings = ["N","NE","E","SE","S","SO","O","NO"];
+const shipLabels = {board:"Monter à bord",steer:"Prendre la barre",release:"Lâcher la barre",disembark:"Débarquer"};
 const screenPosition = (f:number) => Math.min(98,Math.max(2,f*100));
 const percent = (f:number) => screenPosition(f)+"%";
 const markerStyle = (x:number,z:number) => ({left: percent(x/WORLD.w), top: percent(z/WORLD.h)});
@@ -90,12 +91,13 @@ function Destinations({player,name,close}: Pick<Props,"player" | "name"> & {clos
   return <>
     <div className="voyage-destinations">
       <div className="voyage-atlas">
+        <span className="voyage-anchor" style={markerStyle(player.ship.boat.x,player.ship.boat.z)} aria-hidden="true"><Icon name="anchor" size={18}/></span>
         {lands.map(l=><button key={l.id} style={markerStyle(l.x,l.y)} onClick={()=>{
           player.arrive(l.id);
           close();
         }}><Icon name={l.icon} size={16}/>{name(l.id)}</button>)}
         <span className="voyage-pointer" style={{...markerStyle(marker.x,marker.z),
-          transform:`translate(-50%,-50%) rotate(${player.pose.yaw}rad)`}}/>
+          transform:`translate(-50%,-50%) rotate(${player.ship.piloting?player.ship.boat.heading:player.pose.yaw}rad)`}}/>
       </div>
       <div className="voyage-routes">
         <button className="voyage-zaun" onClick={()=>{player.arrive("zaun"); close();}}>
@@ -105,6 +107,9 @@ function Destinations({player,name,close}: Pick<Props,"player" | "name"> & {clos
         </button>
         <button className="voyage-reef" onClick={()=>{player.arrive("reef"); close();}}>
           <Waves/>Plonger au récif englouti
+        </button>
+        <button className="voyage-galleon" onClick={()=>{player.arrive("galleon"); close();}}>
+          <Icon name="anchor" size={22}/>Monter sur le galion
         </button>
       </div>
       <div className="voyage-residents">
@@ -161,6 +166,12 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
   const lift = useRef<HTMLButtonElement>(null);
   const descend = useRef<HTMLButtonElement>(null);
   const pointer = useRef<HTMLSpanElement>(null);
+  const anchor = useRef<HTMLSpanElement>(null);
+  const speed = useRef<HTMLSpanElement>(null);
+  const [shipAction,setShipAction] = useState(player.ship.action);
+  const [bowView,setBowView] = useState(player.ship.bowView);
+  const [grounded,setGrounded] = useState(false);
+  const piloting = shipAction==="release";
   const tape = useRef<SVGGElement>(null);
   const [region,setRegion] = useState(player.region);
   const [atSea,setAtSea] = useState(player.pose.water);
@@ -210,9 +221,23 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
   }, [player,canvas,panel]);
 
   useEffect(() => {
-    let heading=NaN,x=NaN,z=NaN,metres=NaN;
+    let heading=NaN,bearing=NaN,x=NaN,z=NaN,metres=NaN,shipX=NaN,shipZ=NaN,knots=NaN;
     function update(p: Pose) {
       if (posing!==player.posing) setPosing(player.posing);
+      const {boat,action}=player.ship;
+      const next=action();
+      if(next!==shipAction) setShipAction(next);
+      if(player.ship.bowView!==bowView) setBowView(player.ship.bowView);
+      if(boat.blocked!==grounded) setGrounded(boat.blocked);
+      if(anchor.current && (boat.x!==shipX || boat.z!==shipZ)) {
+        shipX=boat.x;
+        shipZ=boat.z;
+        Object.assign(anchor.current.style,markerStyle(shipX,shipZ));
+      }
+      if(speed.current && knots!==Math.round(boat.knots*10)) {
+        knots=Math.round(boat.knots*10);
+        speed.current.textContent=(knots/10).toFixed(1).replace(".",",")+" nd";
+      }
       labels.current.forEach((element,id)=>{
         const marker=player.marker(id);
         const hidden = !marker || (marker.y < .16 && element.dataset.speech === "true");
@@ -224,11 +249,15 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
         if (element.dataset.duo!==String(marker.duo)) element.dataset.duo=String(marker.duo);
       });
       const arrow = pointer.current!;
+      const direction=player.ship.piloting ? boat.heading : p.yaw;
+      if(bearing!==direction) {
+        bearing=direction;
+        arrow.style.transform=`translate(-50%,-50%) rotate(${bearing}rad)`;
+      }
       if(heading!==p.yaw) {
         heading=p.yaw;
         const turns=heading/(2*Math.PI);
         tape.current?.setAttribute("transform",`translate(${-(turns-Math.floor(turns))*960} 0)`);
-        arrow.style.transform=`translate(-50%,-50%) rotate(${heading}rad)`;
       }
       if(x!==p.x || z!==p.z) {
         x=p.x;
@@ -261,18 +290,20 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
     player.onFrame = update;
     update(player.pose);
     return () => { player.onFrame = undefined; };
-  },[player,region,flying,atSea,edge,swimming,canDive,blockedAbove,inside,door,neighbour,treasure,labels,posing]);
+  },[player,region,flying,atSea,edge,swimming,canDive,blockedAbove,inside,door,neighbour,treasure,labels,posing,shipAction,grounded,bowView]);
 
-  const location = inside?.lift ? "Zaun" : atSea ? "Haute mer" : name(region);
+  const aboard=shipAction && shipAction!=="board";
+  const location = aboard ? "Galion" : inside?.lift ? "Zaun" : atSea ? "Haute mer" : name(region);
   const heading = panel === "travel" ? "Voyage rapide" : "Commandes";
   const reply=()=>answered ? setPanel(undefined) : setAnswered(true);
-  const target=!neighbour && treasure;
+  const target=!shipAction && !neighbour && treasure;
   return <div className="voyage" data-flying={flying || swimming} data-speaking={panel==="talk"} data-posing={posing}>
     <PartyMarkers party={party} open={()=>setPanel("players")}/>
     <div className="voyage-corner">
       <button className="voyage-map" aria-label="Voyage rapide" aria-keyshortcuts="M" title="Voyage rapide (M)" onClick={()=>setPanel("travel")}>
         <span className="voyage-chart" data-zaun={!!inside?.lift}>
           {inside?.lift ? <StreetPlan/> : lands.map(l=><span key={l.id} className="voyage-dot" style={markerStyle(l.x,l.y)}/>)}
+          {!inside?.lift && !aboard && <span className="voyage-anchor" ref={anchor} aria-hidden="true"><Icon name="anchor" size={13}/></span>}
           {party.members.map(({ puuid, pose, profile }) => {
             if (inside?.lift && pose.space !== "zaun") return null;
             const entrance = player.entrance(pose);
@@ -282,7 +313,7 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
           <span ref={pointer} className="voyage-pointer" aria-hidden="true"/>
         </span>
         <span className="voyage-place">{swimming ? <><Waves/>Profondeur <span ref={depth}/></> :
-          <><Icon name="compass" size={16}/>{location}</>}</span>
+          <><Icon name={aboard ? "anchor" : "compass"} size={16}/>{location}{piloting && <span className="voyage-speed" ref={speed}/>}</>}</span>
       </button>
       <button className="voyage-book" onClick={()=>setPanel("journal")} aria-keyshortcuts="B" title="Carnet d’exploration (B)"
         aria-label={`Carnet d’exploration, ${book.found.length} trésors sur ${TREASURE_IDS.length}`}>
@@ -311,8 +342,21 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
       </g>
       <path d="m0 26 6 11-6-3-6 3z" fill="#8effff" stroke="#122d42" strokeWidth="1.1"/>
     </svg>
-    {(edge || blockedAbove) && <span className="voyage-limit" role="status">{blockedAbove ? "Nage hors de l’obstacle pour remonter" : "Limite de la carte"}</span>}
-    {neighbour && <button className="voyage-interact voyage-talk" aria-keyshortcuts="E" onClick={()=>setPanel("talk")}>
+    {(edge || blockedAbove || grounded) && <span className="voyage-limit" role="status">{grounded ? "Passage bloqué · Vire ou recule" : blockedAbove ? "Nage hors de l’obstacle pour remonter" : "Limite de la carte"}</span>}
+    {shipAction && <div className="voyage-helm">
+      <button aria-keyshortcuts="E" onClick={()=>{player.interact();canvas.focus({preventScroll:true});}}>
+        <kbd>E</kbd><Icon name="anchor" size={21}/><span>{shipLabels[shipAction]}
+          {shipAction==="disembark" && <small>{player.ship.skipper} à la barre</small>}
+        </span>
+      </button>
+      {shipAction==="steer" && <button aria-keyshortcuts="F" onClick={()=>{player.disembark();canvas.focus({preventScroll:true});}}>
+        <kbd>F</kbd>Débarquer
+      </button>}
+      {piloting && <button aria-keyshortcuts="V" onClick={()=>{player.portrait();canvas.focus({preventScroll:true});}}>
+        <kbd>V</kbd><Icon name="eye" size={17}/>{bowView?"Vue extérieure":"Vue de proue"}
+      </button>}
+    </div>}
+    {!shipAction && neighbour && <button className="voyage-interact voyage-talk" aria-keyshortcuts="E" onClick={()=>setPanel("talk")}>
       <kbd>E</kbd>
       <span>Parler à {neighbour.name}</span>
       <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true">
@@ -322,7 +366,7 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
     {target && <button className="voyage-interact voyage-treasure" aria-keyshortcuts="E" onClick={()=>openPanel("treasure")}>
       <kbd>E</kbd><span>{notes[target].action}</span><Icon name={notes[target].icon}/>
     </button>}
-    {(inside || (door && !neighbour && !target)) && <button className="voyage-interact" data-inside={!!inside} aria-keyshortcuts={neighbour||target?undefined:"E"} onClick={()=>{
+    {(inside || (door && !shipAction && !neighbour && !target)) && <button className="voyage-interact" data-inside={!!inside} aria-keyshortcuts={neighbour||target?undefined:"E"} onClick={()=>{
       player.interact();
       canvas.focus({preventScroll:true});
     }}>
@@ -349,13 +393,20 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
       </button>
     </div>
     <div className="voyage-keys">
+      {piloting ? <>
+        <span><kbd>Z / S</kbd> Avancer · Reculer</span>
+        <span><kbd>Q / D</kbd> Virer</span>
+        <span><kbd>Maj</kbd> Pleines voiles</span>
+        <span><kbd>Espace</kbd> Freiner</span>
+      </> : <>
       <span><kbd>ZQSD</kbd> / <kbd>WASD</kbd> {swimming ? "Nager" : "Se déplacer"}</span>
       <span><kbd>Maj</kbd> {flying || swimming ? "Accélérer" : "Courir"}</span>
       <span><kbd>Espace</kbd> {inside ? "Sauter" : swimming ? "Remonter" : flying ? "Monter" : "Sauter · Maintenir pour voler"}</span>
       {(flying || swimming) && <span><kbd>C</kbd> {canDive ? "Plonger" : "Descendre"}</span>}
+      </>}
       <span><svg width="16" height="20" viewBox="0 0 16 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
         <rect x="2" y="1" width="12" height="18" rx="6"/><path d="M8 4v5"/>
-      </svg>Glisser pour tourner</span>
+      </svg>{piloting ? "Orienter la caméra" : "Glisser pour tourner"}</span>
       <span><kbd>M</kbd> Carte</span>
     </div>
     <div ref={stick} className="voyage-stick" aria-hidden="true">
@@ -363,9 +414,9 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
       <span/>
     </div>
     <div className="voyage-flight">
-      <button ref={lift} aria-label={inside ? "Sauter" : swimming ? "Remonter" : flying ? "Monter" : "Sauter, maintenir pour voler"}
-        onClick={e=>{ if (e.detail===0) player.input.jump=true; }}>{swimming ? <Waves/> : <WingIcon/>}</button>
-      <span>{swimming ? "Remonter" : flying ? "Monter" : "Sauter"}{!inside && <small>{swimming ? "Maintenir pour sortir" : flying ? "Relâcher pour planer" : "Maintenir pour voler"}</small>}</span>
+      <button ref={lift} aria-label={piloting ? "Freiner" : inside ? "Sauter" : swimming ? "Remonter" : flying ? "Monter" : "Sauter, maintenir pour voler"}
+        onClick={e=>{ if (e.detail===0) player.input.jump=true; }}>{piloting ? <Icon name="anchor" size={29}/> : swimming ? <Waves/> : <WingIcon/>}</button>
+      <span>{piloting ? "Freiner" : swimming ? "Remonter" : flying ? "Monter" : "Sauter"}{!inside && !piloting && <small>{swimming ? "Maintenir pour sortir" : flying ? "Relâcher pour planer" : "Maintenir pour voler"}</small>}</span>
       <button ref={descend} className="voyage-descend" aria-label={canDive ? "Plonger" : swimming ? "Descendre" : "Descendre plus vite"}
         onClick={e=>{ if (e.detail===0) player.input.dive=true; }}>
         <svg viewBox="0 0 24 24" width="25" height="25" stroke="currentColor" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
@@ -375,7 +426,8 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
       </button>
     </div>
     {panel && <dialog ref={dialog} onCancel={()=>setPanel(undefined)} aria-labelledby="voyage-heading"
-      className="voyage-dialog" data-panel={panel} onClick={e=>{ if (e.target===e.currentTarget) setPanel(undefined); }}>
+      className="voyage-dialog" data-panel={panel} data-resident={panel==="talk" ? neighbour?.id : undefined}
+      onClick={e=>{ if (e.target===e.currentTarget) setPanel(undefined); }}>
       {panel==="players" ? <PlayersPanel party={party}/> :
         panel==="journal" ? <TreasureJournal hunt={book} player={player} close={close}/> :
         panel==="treasure" && inspecting ? <InspectTreasure id={inspecting} hunt={book} player={player} night={night}
@@ -404,9 +456,11 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
             <p><kbd>Espace</kbd> <span>Sauter, maintenir pour voler ou remonter</span></p>
             <p><kbd>C</kbd> <span>Descendre ou plonger au ras de l’eau</span></p>
             <p><kbd>E</kbd> <span>Examiner un trésor, parler, entrer ou sortir</span></p>
+            <p><kbd>E</kbd> / <kbd>F</kbd> <span>Prendre ou lâcher la barre / débarquer</span></p>
+            <p><kbd>ZQSD</kbd> + <kbd>Maj</kbd> / <kbd>Espace</kbd> <span>Naviguer à pleine vitesse / freiner</span></p>
             <p><kbd>B</kbd> <span>Carnet d’exploration et indices</span></p>
             <p><kbd>P</kbd> <span>Joueurs, gestes et messages</span></p>
-            <p><kbd>V</kbd> <span>Regarder ton avatar de face ou de dos</span></p>
+            <p><kbd>V</kbd> <span>Voir ton avatar de face ou changer de vue à la barre</span></p>
             <p>Glisser ou <kbd>I J K L</kbd> <span>Tourner la caméra</span></p>
             <p>Molette ou <kbd>+ −</kbd> <span>Zoomer</span></p>
             <p><kbd>R</kbd> <span>Recentrer derrière soi</span></p>
@@ -414,6 +468,7 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
             <p><kbd>Échap</kbd> <span>Revenir à la carte</span></p>
           </div>
           <p className="voyage-touch-help">Pousse le joystick à fond pour courir. Maintiens les ailes pour monter, relâche pour planer ou appuie sur la double flèche pour descendre. Glisse sur le paysage pour tourner et pince pour zoomer.</p>
+          <p>Choisis « Monter sur le galion » sur la carte, puis « Prendre la barre ». Avance, vire ou recule avec les touches de déplacement ou le joystick. Maintiens le frein pour t’arrêter. Tes amis peuvent te rejoindre sur le pont.</p>
           <p>Au ras de l’eau, appuie à nouveau sur C ou sur la double flèche pour plonger. Relâche pour garder ta profondeur. La mini-carte donne accès au récif englouti.</p>
           <p>Approche-toi d’une porte au losange turquoise et choisis « Entrer ». Le voyage rapide te conduit aussi aux portes principales.</p>
           <p>Ouvre le Carnet sous la mini-carte. Les éclats dorés signalent des trésors. Approche-toi, puis touche le bouton d’interaction ou appuie sur E. Chaque trésor rapporte de l’Elo une fois par joueur.</p>

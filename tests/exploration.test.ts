@@ -15,6 +15,7 @@ import { doorModels, findDoors, nearestDoor } from "../app/map/explore/doorways"
 import { interior } from "../app/map/explore/rooms";
 import { reef, seabed } from "../app/map/explore/seabed";
 import { createExploration } from "../app/map/explore/experience";
+import { clearWater } from "../app/map/explore/sailing";
 import { lift } from "../app/map/explore/lift";
 import { locateResidents, nearby, occupied, residents } from "../app/map/explore/residents";
 import { treasureSolids } from "../app/map/explore/treasureModels";
@@ -583,6 +584,95 @@ describe("accessible buildings", () => {
 describe("exploring together", () => {
   const me = { puuid: "a", name: "Ambre" }, friend = { puuid: "b", name: "Jade" };
 
+  it("boards from another world, navigates the bay and releases the helm on foot or on fast travel",()=>{
+    const tour=createExploration(terrain,scene,new THREE.Scene(),true,galleon);
+    try {
+      const p=tour.show("reef");
+      tour.resize(1280,720);
+      let time=0;
+      const tick=(frames=1)=>{for(let i=0;i<frames;i++) tour.update(time+=50,false,false,false);};
+      const ship=p.ship, boat=ship.boat;
+      const deep=()=>clearWater(surface,boat.x,boat.z,boat.heading);
+      expect(deep()).toBe(true);
+      p.arrive("galleon");
+      tick();
+      expect(p.location()).toMatchObject({space:"land",stance:"ground",deck:{z:expect.any(Number)}});
+      expect(ship.action()).toBe("steer");
+      expect(tour.submerged).toBe(false);
+      p.interact();
+      tick();
+      expect(ship.action()).toBe("release");
+      const start={...boat};
+      const chase=tour.camera.position.clone();
+      p.portrait();
+      tick();
+      expect(ship.bowView).toBe(true);
+      expect(chase.distanceTo(tour.camera.position)).toBeGreaterThan(100);
+      const forward=new THREE.Vector3(Math.sin(boat.heading),0,-Math.cos(boat.heading));
+      expect(tour.camera.getWorldDirection(new THREE.Vector3()).dot(forward)).toBeGreaterThan(.97);
+      expect(p.location().ship?.knots).toBe(0);
+      p.portrait();
+      tick();
+      expect(ship.bowView).toBe(false);
+      p.input.forward=1;
+      p.input.sprint=true;
+      tick(35);
+      expect(boat.knots).toBeGreaterThan(12);
+      expect(boat.x).toBeGreaterThan(start.x+9);
+      expect(boat.z).toBeGreaterThan(start.z+14);
+      const saved=p.location();
+      expect(parseVisit({me:"A",session:"sailing-the-bay",seq:1,pose:saved})?.pose).toEqual(saved);
+      const feet=new THREE.Vector3(saved.x-WORLD.w/2,saved.y,saved.z-WORLD.h/2).project(tour.camera);
+      expect(Math.abs(feet.y)).toBeLessThan(.8);
+      tick(110);
+      expect(boat.z).toBeGreaterThan(1000);
+      expect(boat.blocked).toBe(false);
+      tick(65);
+      expect(boat.blocked).toBe(true);
+      expect(boat.knots).toBe(0);
+      expect(deep()).toBe(true);
+      p.input.forward=-1;
+      tick(23);
+      expect(boat.knots).toBeLessThan(0);
+      expect(boat.blocked).toBe(false);
+      p.interact();
+      tick();
+      expect(ship.action()).toBe("steer");
+      expect(p.location().ship?.knots).toBeUndefined();
+      p.input.forward=1;
+      const stern=p.location().deck!.x;
+      tick(12);
+      expect(p.location().deck!.x).toBeGreaterThan(stern+2);
+      p.stop();
+      p.interact();
+      expect(ship.piloting).toBe(true);
+      p.arrive("zaun");
+      tick();
+      expect(ship.piloting).toBe(false);
+      expect(ship.action()).toBeUndefined();
+      p.arrive("galleon");
+      tick();
+      expect(p.inside).toBeUndefined();
+      expect(ship.action()).toBe("steer");
+      p.disembark();
+      tick(20);
+      expect(p.location().deck).toBeUndefined();
+      expect(p.pose.indoors).toBe(false);
+      tour.hide();
+      expect(boat).toEqual(start);
+      // The overview has its own mooring and animates the same hull.
+      // Re-enter directly from its discovery card after leaving once.
+      galleon.position.set(445-WORLD.w/2,.46,777-WORLD.h/2);
+      galleon.rotation.set(0,.43,0);
+      galleon.updateMatrixWorld(true);
+      tour.show("galleon");
+      expect(p.location().deck).toBeDefined();
+      tick(20);
+      expect(ship.action()).toBe("steer");
+      tour.hide();
+    } finally {tour.dispose();}
+  });
+
   it("keeps the two characters separate, restores the view and resets every joint after a gesture", () => {
     const tour = createExploration(terrain, scene, new THREE.Scene(), true, galleon);
     try {
@@ -611,7 +701,7 @@ describe("exploring together", () => {
         return result;
       };
       const neutral = rotations();
-      for (const gesture of ["dance", "wave", "cheer"] as const) {
+      for (const gesture of ["dance", "wave", "cheer","clap"] as const) {
         react(gesture);
         const held = rotations();
         expect(held).not.toEqual(neutral);
@@ -621,6 +711,16 @@ describe("exploring together", () => {
         react();
         expect(rotations()).toEqual(neutral);
       }
+      const sparks=tour.effects.getObjectByName("tope-la") as THREE.InstancedMesh;
+      expect(p.canTap(pose)).toBe(true);
+      expect(sparks.visible).toBe(false);
+      p.setParty(me,[peer],"15.6.1","clap",friend.puuid);
+      tick();
+      expect(sparks.visible).toBe(true);
+      expect(sparks.instanceMatrix.array.every(Number.isFinite)).toBe(true);
+      expect(p.location()).toEqual(pose);
+      react();
+      expect(sparks.visible).toBe(false);
       const { yaw, pitch, distance } = p.pose;
       p.portrait();
       tick();
@@ -864,7 +964,7 @@ describe("Zaun and the six residents", () => {
           const crown=new THREE.Vector3(n.x-WORLD.w/2,bounds.max.y,n.z-WORLD.h/2).project(tour.camera);
           expect(crown.y,n.name).toBeGreaterThan(.31);
           expect(crown.y,n.name).toBeLessThan(1);
-          expect(crown.x,n.name).toBeCloseTo(h===390 ? -.47 : 0);
+          expect(crown.x,n.name).toBeCloseTo(h===390 ? -.47 : w===1320 && n.id==="Urgot" ? -.334 : 0);
           expect(tour.lighting).toBeUndefined();
           expect(p.pose).toMatchObject({x,y,z});
         }

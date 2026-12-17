@@ -32,7 +32,7 @@ export const residents: Resident[] = [
   },
   {
     id:"Urgot", name:"Urgot", place:"Fonderie de Zaun", tint:"#a9ef72",
-    x:WORLD.w/2+9, z:WORLD.h/2-70, head:16, angle:-.24, radius:5.7, height:12.4, underground:true,
+    x:WORLD.w/2+9, z:WORLD.h/2-70, head:16, angle:-.24, radius:7.3, height:12.4, underground:true,
     greeting:"En haut, les horloges donnent l’heure. Ici, on compte les coups de la pompe. Quand elle se tait, tout le quartier retient son souffle.",
     question:"Qui la fait tourner ?",
     answer:"Ceux qui vivent sous les passerelles. Monte l’escalier à l’est du marché. Cette lueur violette, là-haut, ce n’est pas la pompe.",
@@ -69,7 +69,7 @@ export function locateResidents(underground:boolean, surface:Surfaces):Neighbour
 }
 
 export function approach(n:Neighbour) {
-  const d=n.radius+7, side=-5.15;
+  const d=n.radius+7, side=n.id==="Urgot" ? -8.45 : -5.15;
   return {
     x:n.x + d*Math.sin(n.angle) + side*Math.cos(n.angle),
     z:n.z + d*Math.cos(n.angle) - side*Math.sin(n.angle),

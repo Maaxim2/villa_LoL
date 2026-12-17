@@ -3,9 +3,10 @@ import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CELL, GRID, PAD, SPAN, bridges, bridgeDeck, groundY, mulberry32, noise, peaks, type Terrain } from "./terrain";
 import { lands, WORLD } from "./trail";
-import { runningWater, streams } from "./water";
+import { runningWater } from "./water";
+import { course, inStream, streams } from "./headwaters";
 import { atmosphere } from "./atmosphere";
-import { leafyCrown, palmFronds, pineBoughs, rockSpur } from "./groves";
+import { leafyCrown, palmFronds, pineBoughs, rockSpur, springPlants } from "./groves";
 import { model } from "./model";
 import { addLantern } from "./lanterns";
 import type { LocalLightUniforms } from "./travellerShadow";
@@ -87,6 +88,10 @@ function islands(t: Terrain, rock: THREE.Texture, shade: Float32Array) {
       const flow = Math.abs(noise(x/57, y/63) + .13*noise(x/13, y/12));
       color.set(flow < .065 ? 0xff7629 : flow < .16 ? 0x992d21 : slope < .96 ? 0x64313c : 0x382c3b);
     }
+    if(inStream(x,y,1.5)) {
+      groundCover.setXYZ(i,0,0,0);
+      color.set(0x45646b);
+    }
     // Bake local occlusion from neighbouring ridges into the vertex colours.
     let occlusion = 0;
     for (const step of [2,-2,2*GRID.w,-2*GRID.w,6,-6,6*GRID.w,-6*GRID.w]) {
@@ -134,9 +139,9 @@ function scenery(scene: THREE.Scene, t: Terrain) {
   const crossings = Object.values(bridges).map(([x,z,x2,z2])=>{
     const length = Math.hypot(x2-x,z2-z);
     const ux = (x2-x)/length, uz = (z2-z)/length;
-    return (X:number,Z:number) => {
+    return (X:number,Z:number,margin=0) => {
       const d = THREE.MathUtils.clamp((X-x)*ux+(Z-z)*uz,-16,length+26);
-      return (X-x-ux*d)**2+(Z-z-uz*d)**2 < 13**2;
+      return (X-x-ux*d)**2+(Z-z-uz*d)**2 < (13+margin)**2;
     };
   });
   let clearRoad = false;
@@ -174,6 +179,9 @@ function scenery(scene: THREE.Scene, t: Terrain) {
   const obj = new THREE.Object3D();
   function add(shape: Shape, x: number, y: number, h: number, w: number, height: number, d: number, color: number, yaw = 0) {
     if (clearRoad) return;
+    // Leave room to glide out of both sides of each arch. The tilted
+    // outcrops can extend well beyond their centre on the shoreline.
+    if ((shape==="spur" || shape==="stone") && crossings.some(near=>near(x,y,9+w*1.4))) return;
     if (shape==="trunk") contact(x,y,height*.98+3);
     obj.position.set(x-WORLD.w/2, h, y-WORLD.h/2);
     obj.scale.set(w,height,d);
@@ -185,9 +193,14 @@ function scenery(scene: THREE.Scene, t: Terrain) {
   for (let y=6; y<WORLD.h; y+=8) for (let x=6; x<WORLD.w; x+=8) {
     const X = x+rng()*10, Y = y+rng()*10;
     root = undefined;
-    clearRoad = crossings.some(isNear => isNear(X,Y));
+    // Keep an alley of cherry trees rather than planting in the middle
+    // of the approach from Ionia's arrival point to the pagoda.
+    const approach=(X-286)*.73-(Y-420)*.68;
+    const alley=approach>-28 && approach<28 && Math.abs((X-286)*.68+(Y-420)*.73)<9;
+    clearRoad = alley || crossings.some(isNear => isNear(X,Y)) || Math.hypot(X-421,Y-369)<29 ||
+      (X>297 && X<366 && Y>393 && Y<436);
     const h = groundY(t,X,Y);
-    if (streams.some(([sx,sy,w]) => X>sx-9 && X<sx+w+9 && Y>sy-35 && Y<sy+57)) continue;
+    if (inStream(X,Y,9)) continue;
     if (h < 1 || lands.some(l=>l.id !== "targon" && Math.hypot(l.x-X,l.y-Y)<(l.id === "ionia" ? 54 : 73))) continue;
     const z = t.zone[Math.round((Y+PAD)/CELL)*GRID.w+Math.round((X+PAD)/CELL)];
     if (z===0 && X>230 && X<351 && Y>772 && Y<846) continue;
@@ -232,6 +245,29 @@ function scenery(scene: THREE.Scene, t: Terrain) {
       }
     }
   }
+  // Broken rims of wet rock leave the downhill outlet clear.
+  clearRoad=false;
+  root=undefined;
+  const stone=mulberry32(374);
+  for(const s of streams) {
+    const cold=s.level>60;
+    const slate=cold ? 0x9caec2 : 0x575766;
+    // Larger outcrops at the head, tapering to cobbles along the outlet.
+    for(let i=-2;i<=2;i++) {
+      const r=2.3+stone()**2*2.8;
+      const x=s.x+i*s.radius*s.breadth*.33,z=s.z-s.radius*(1-.05*i*i);
+      add("stone",x,z,s.level+.52,r,r*(1.12+stone()*.79),r*.73,slate,stone()*6);
+    }
+    for(let i=0;i<26;i++) {
+      const a=.52+i*(Math.PI-.96)/25, sign=i%2 ? 1 : -1;
+      const r=1.2+stone()**2*3.4, d=-Math.cos(a)*(s.radius+r*.42);
+      const bank=course(s,d);
+      const x=bank.x+sign*(bank.half+r*.51), z=s.z+d;
+      add("stone",x,z,groundY(t,x,z)-r*.39,r,r*(.63+stone()*.93),r*1.14,
+        cold || i%3 ? slate : 0x5c7063,stone()*6);
+    }
+  }
+  scene.add(springPlants());
   for (const l of lands) {
     if (l.id !== "targon") contact(l.x,l.y,l.id === "ionia" ? 65 : 106);
   }
@@ -523,7 +559,7 @@ export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Tex
         material.opacity=eye ? THREE.MathUtils.smoothstep(lamp.position.distanceTo(eye),27,95) : 1;
       }
     },
-    setTracing:water.setTracing, setSky:water.setSky,
+    setTracing:water.setTracing, setSky:water.setSky, wake:water.wake,
     animate(seconds:number){
       current.uniforms.time.value=seconds;
       water.animate(seconds);

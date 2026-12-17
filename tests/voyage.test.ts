@@ -99,6 +99,63 @@ describe("multiplayer exploration", () => {
     expect(await publishVisit(frame("B", 2), t)).toEqual([{ puuid: "A", pose }]);
   });
 
+  it("only lets the intended neighbour answer a current high five on the same level", async () => {
+    const t=110_000;
+    const offer={id:"gesture-1",kind:"highFive" as const,to:"B",remaining:8000};
+    const reply={...offer,kind:"clap" as const,to:"A",remaining:3500};
+    expect(parseVisit(frame("A",1,{signal:offer}))?.signal).toEqual(offer);
+    for(const to of ["A","",undefined]) {
+      expect(parseVisit(frame("A",1,{signal:{...offer,to}}))).toBeUndefined();
+    }
+    await publishVisit(frame("A",1,{signal:offer}),t);
+    expect(await publishVisit(frame("C"),t+1)).toEqual([{puuid:"A",pose}]);
+    let seq=0;
+    for(const change of [{x:pose.x+26},{y:pose.y+6},{stance:"flight" as const},{space:"zaun"}]) {
+      expect(await publishVisit(frame("B",++seq,{pose:{...pose,...change}}),t+seq)).toContainEqual({puuid:"A",pose});
+    }
+    expect(await publishVisit(frame("B",++seq),t+10)).toContainEqual({puuid:"A",pose,signal:{...offer,remaining:7990}});
+    await publishVisit(frame("B",++seq,{signal:reply}),t+12);
+    expect(await publishVisit(frame("A",2,{signal:offer}),t+16)).toContainEqual({puuid:"B",pose,signal:{...reply,remaining:3496}});
+    expect(await publishVisit(frame("A",3,{signal:{...offer,id:"gesture-2"}}),t+18)).toContainEqual({puuid:"B",pose});
+    expect(await publishVisit(frame("A",4,{signal:offer}),t+4000)).toContainEqual({puuid:"B",pose});
+  });
+
+  it("uses the moving deck for gestures when passenger updates arrive one wave apart", async()=>{
+    const t=128_000;
+    const a={...pose,x:455,y:18,z:789,deck:{x:-16.9,z:-2.35,facing:0}};
+    const b={...pose,x:491,y:20,z:814,deck:{x:-16.9,z:2.35,facing:0}};
+    const signal={id:"gesture-3",kind:"highFive" as const,to:"B",remaining:8000};
+    await publishVisit(frame("A",1,{pose:a,signal}),t);
+    expect(await publishVisit(frame("B",1,{pose:b}),t+620))
+      .toContainEqual({puuid:"A",pose:a,signal:{...signal,remaining:7380}});
+    let sequence=1;
+    for(const deck of [undefined,{...b.deck,x:4},{...b.deck,lift:2}]) {
+      expect(await publishVisit(frame("B",++sequence,{pose:{...a,deck}}),t+680))
+        .toContainEqual({puuid:"A",pose:a});
+    }
+  });
+
+  it("sanitises the helmsman and local passenger coordinates separately from a mooring", () => {
+    const ship={x:445,z:777,heading:.6,knots:13};
+    const deck={x:-15,z:0,facing:0};
+    const helm={...pose,x:425,y:19,z:805,ship,deck};
+    const visit=frame("A",1,{pose:helm});
+    expect(parseVisit(visit)).toEqual(visit);
+    const moored=frame("B",1,{pose:{...pose,ship:{x:445,z:777,heading:.6}}});
+    expect(parseVisit(moored)).toEqual(moored);
+    const passenger=frame("C",1,{pose:{...helm,ship:undefined}});
+    expect(parseVisit(passenger)).toEqual(passenger);
+    for(const change of [{deck:undefined},{x:0},{y:400},{space:"zaun"},{stance:"air"},
+      {deck:{...deck,z:20}},{deck:{...deck,lift:30}},{deck:{...deck,x:2}},{deck:{...deck,x:20,z:4}},
+      {ship:null},{ship:{...ship,heading:NaN}},{ship:{...ship,knots:-10}},
+      {ship:{...ship,knots:32}},{ship:{...ship,heading:9}}]) {
+      expect(parseVisit({...visit,pose:{...helm,...change}})).toBeUndefined();
+    }
+    const pilot={puuid:"A",pose:helm};
+    expect(sameCompanions([pilot],[{...pilot,pose:{...helm,ship:{...ship,knots:0}}}])).toBe(false);
+    expect(sameCompanions([pilot],[{...pilot,pose:{...helm,deck:{...deck,z:.1}}}])).toBe(false);
+  });
+
   it("keeps the HTTP channel independent of scores, rejects unknown players and permits demo profiles only in an empty villa", async () => {
     expect((await post({ me: "A" })).status).toBe(400);
     expect((await post(frame("A"), { "sec-fetch-site": "cross-site" })).status).toBe(403);

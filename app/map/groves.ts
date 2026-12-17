@@ -1,5 +1,8 @@
 import * as THREE from "three";
 import { mulberry32, noise } from "./terrain";
+import { course, streams } from "./headwaters";
+import { WORLD } from "./trail";
+import { model } from "./model";
 
 /** The same set of leaves is instanced in many orientations and tints. */
 function foliage(positions:number[], colors:number[]) {
@@ -83,4 +86,50 @@ export function rockSpur() {
   }
   g.computeVertexNormals();
   return g;
+}
+
+/** Reeds grow where still water meets the bank. Lotus flowers and pads
+ * float farther in. Keep the flowing channel and the alpine pool clear. */
+export function springPlants() {
+  const garden=model(),rng=mulberry32(158);
+  for(const s of streams) {
+    if(s.level>60) continue;
+    for(let i=0;i<8;i++) {
+      const side=i%2 ? 1 : -1,d=s.radius*(rng()*1.34-.72);
+      const {x,level,half}=course(s,d);
+      const X=x-WORLD.w/2+side*(half-1.09),Z=s.z+d-WORLD.h/2;
+      for(let j=0;j<12;j++) {
+        const h=1.94+rng()*2.9,a=rng()*Math.PI*2;
+        const blade=new THREE.ConeGeometry(.21,h,4).scale(.52,1,1)
+          .translate(0,h/2,0).rotateZ(.08+rng()*.49).rotateY(a);
+        garden.add(blade,j%3===0 ? 0x9db548 : j%3===1 ? 0x3f773d : 0x6a972d,
+          X+rng()-.5,level-1.54,Z+rng()*2-1);
+      }
+    }
+    for(const side of [-1,1]) {
+      const d=s.radius*(side>0 ? .35 : -.21);
+      for(let i=0;i<7;i++) {
+        const angle=i*2.4,r=Math.sqrt(i)*1.13;
+        const at=d+Math.sin(angle)*r;
+        const {x,half,level}=course(s,at);
+        const X=x+side*half*.57+Math.cos(angle)*r-WORLD.w/2, Z=s.z+at-WORLD.h/2;
+        const radius=i===0 ? 1.17 : .44+rng()*.61;
+        const leaf=new THREE.CircleGeometry(radius,13,.22,5.87).rotateX(-Math.PI/2).rotateY(angle);
+        garden.add(leaf,i%2 ? 0x4d8737 : 0x699c42,X,level+.072+.009*i,Z);
+        if(i!==0) continue;
+        for(let j=0;j<12;j++) {
+          const a=j*2.4;
+          const petal=new THREE.OctahedronGeometry(1).scale(.51,.095,.193).rotateZ(.35+.064*j).rotateY(-a);
+          garden.add(petal,j%2 ? 0xfff1de : s.x<500 ? 0xff87a8 : 0xffd66e,
+            X+.34*Math.cos(a),level+.25+.018*j,Z+.34*Math.sin(a));
+        }
+        garden.add(new THREE.IcosahedronGeometry(.23),0xffbb39,X,level+.54,Z);
+      }
+    }
+  }
+  const flowers=garden.finish();
+  flowers.name="lotus";
+  flowers.userData.decorative=true;
+  flowers.receiveShadow=true;
+  return flowers;
 }

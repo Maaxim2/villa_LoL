@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { DepthTexture, LessEqualCompare, Matrix4, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Texture, Vector3 } from "three";
 import { runningWater, streams } from "../app/map/water";
+import { course, discharge, spring } from "../app/map/headwaters";
+import { buildSurfaces, terrainHeight } from "../app/map/explore/surfaces";
+import { pagodaRoof, roofHeight, soffitHeight } from "../app/map/pagoda";
 import { travellerShadow } from "../app/map/travellerShadow";
 import { lightPosition } from "../app/map/explore/sky";
 import { anchors, lands, position, trail, WORLD } from "../app/map/trail";
@@ -14,6 +17,47 @@ import { ELO_BASE, ELO_SUMMIT } from "../lib/elo";
 describe("relief of the atlas", () => {
   const terrain = buildTerrain();
   const elevation = routeElevation(terrain);
+  it("supports landing on a pagoda and walking beneath the raised corners",()=>{
+    const world=new Scene(), roof=new Mesh(pagodaRoof(),new ShaderMaterial());
+    roof.name="eaves";
+    roof.scale.set(60,16,60);
+    roof.position.y=30;
+    world.add(roof);
+    const surfaces=buildSurfaces(0,world);
+    for(const [a,b] of [[0,0],[.5,.75],[.875,.875],[1,1]]) {
+      const x=WORLD.w/2+a*30,z=WORLD.h/2+b*30;
+      const h=roofHeight(a,b), low=soffitHeight(a,b);
+      expect(surfaces(x,z,Infinity).floor).toBeCloseTo(22+h*16,1);
+      expect(surfaces(x,z,10).ceiling).toBeCloseTo(22+low*16,1);
+      expect(h-low).toBeGreaterThan(.08);
+    }
+    expect(roofHeight(1,1)).toBeGreaterThan(roofHeight(1,0));
+    roof.geometry.dispose();
+    roof.material.dispose();
+  });
+
+  it.each(streams)("keeps the spring at $x enclosed, with a clear channel over the cliff",s=>{
+    const centre=course(s,0),vent=spring(s);
+    expect(centre.level-terrainHeight(terrain,s.x,s.z)).toBeGreaterThan(2);
+    expect(vent.level-terrainHeight(terrain,vent.x,vent.z)).toBeGreaterThan(2);
+    for(let i=0;i<=180;i++) {
+      const a=1.1+4.1*i/180;
+      expect(terrainHeight(terrain,s.x+(s.radius+4)*Math.sin(a),s.z+(s.radius+4)*Math.cos(a)))
+        .toBeGreaterThan(s.level);
+    }
+    let gap=Infinity;
+    for(let d=-s.radius*.68;d<s.lip+s.reach;d+=.5) {
+      const {x,level,half}=course(s,d);
+      for(const f of [-.7,0,.7]) gap=Math.min(gap,level-terrainHeight(terrain,x+f*half,s.z+d,true));
+    }
+    expect(gap).toBeGreaterThan(0);
+    const first=course(s,s.lip+s.reach*.5);
+    expect(first.level).toBeGreaterThan(centre.level*.6);
+    const lip=course(s,s.lip).level;
+    expect(lip-course(s,s.lip+.01).level).toBeCloseTo(course(s,s.lip-.01).level-lip,4);
+    const {descent,seconds}=discharge(s);
+    expect(lip-descent-19.62*seconds**2).toBeCloseTo(0);
+  });
   it("projects the cached SVG route and progress through the same lens as the map pins",()=>{
     const project=trailProjection(elevation);
     const camera=new OrthographicCamera(-800,800,450,-450,1,8000);
@@ -96,7 +140,7 @@ describe("relief of the atlas", () => {
     const shadows = travellerShadow(false);
     const water = runningWater(scene,terrain,new Texture(),new DepthTexture(1,1),shadows.uniforms);
     const falls = scene.children.filter((o): o is Mesh<PlaneGeometry,ShaderMaterial> =>
-      o instanceof Mesh && o.material.transparent && o.geometry instanceof PlaneGeometry);
+      o.name==="waterfall" && o instanceof Mesh && o.material.transparent && o.geometry instanceof PlaneGeometry);
     expect(falls).toHaveLength(7);
     expect(falls).toHaveLength(streams.length);
     for(const {geometry} of falls) {
@@ -133,6 +177,17 @@ describe("relief of the atlas", () => {
     water.animate(3.25);
     water.setNight(true);
     expect(sea.source.value).toEqual(lightPosition(true));
+    const wake=scene.getObjectByName("sillage")!;
+    const boat={x:445,z:777,heading:.6,knots:20,rudder:0,blocked:false};
+    expect(wake.visible).toBe(false);
+    water.wake(boat);
+    expect(wake.visible).toBe(true);
+    expect(wake.position.x).toBeCloseTo(boat.x-WORLD.w/2);
+    const course=wake.rotation.y;
+    water.wake({...boat,knots:-6});
+    expect(wake.rotation.y-course).toBeCloseTo(Math.PI);
+    water.wake({...boat,knots:0});
+    expect(wake.visible).toBe(false);
     for(const object of scene.children) {
       const {uniforms} = (object as Mesh<PlaneGeometry,ShaderMaterial>).material;
       expect(uniforms.elapsed.value).toBe(3.25);
