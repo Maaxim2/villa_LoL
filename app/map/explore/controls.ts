@@ -13,6 +13,7 @@ export function bindControls(
   const {input, pose} = player;
   const keys = new Set<string>();
   const pointers = new Map<number, Point>();
+  let sensitivity = 0;
   const events = new AbortController();
   const options = {signal: events.signal};
   let steering: number | undefined, lifting: number | undefined, descending: number | undefined;
@@ -77,6 +78,9 @@ export function bindControls(
     player.zoom(Math.exp(Math.sign(e.deltaY)*.11));
   },{...options,passive:false});
   canvas.addEventListener("pointerdown",e=>{
+    // Measure once for the drag. Reading layout on every mouse move can
+    // force the browser to flush the moving HUD before the next frame.
+    sensitivity = Math.PI / Math.max(360, Math.min(canvas.clientWidth,canvas.clientHeight));
     canvas.focus({preventScroll:true});
     canvas.setPointerCapture(e.pointerId);
     pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
@@ -85,7 +89,6 @@ export function bindControls(
     const old = pointers.get(e.pointerId);
     if (!old) return;
     if (pointers.size===1) {
-      const sensitivity = Math.PI / Math.max(360, Math.min(canvas.clientWidth,canvas.clientHeight));
       player.look((e.clientX-old.x)*sensitivity,(e.clientY-old.y)*sensitivity*.75);
     } else if (pointers.size===2) {
       const other = [...pointers.values()].find(p=>p!==old)!;

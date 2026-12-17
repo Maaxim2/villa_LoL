@@ -30,7 +30,8 @@ type Props = {
 };
 
 const headings = ["N","NE","E","SE","S","SO","O","NO"];
-const percent = (f:number) => Math.min(98,Math.max(2,f*100))+"%";
+const screenPosition = (f:number) => Math.min(98,Math.max(2,f*100));
+const percent = (f:number) => screenPosition(f)+"%";
 const markerStyle = (x:number,z:number) => ({left: percent(x/WORLD.w), top: percent(z/WORLD.h)});
 const streetStyle = (x:number,z:number) => ({left:percent((x-WORLD.w/2+70)/140), top:percent((z-WORLD.h/2+114)/226)});
 
@@ -215,12 +216,12 @@ export function ExplorerHud({player, canvas, name, night, motion, tracing, chang
       labels.current.forEach((element,id)=>{
         const marker=player.marker(id);
         const hidden = !marker || (marker.y < .16 && element.dataset.speech === "true");
-        element.dataset.view=hidden ? "away" : "here";
+        const view=hidden ? "away" : "here";
+        if (element.dataset.view!==view) element.dataset.view=view;
         if (hidden) return;
-        element.style.left=percent(marker.x);
         element.style.setProperty("--screen-x", marker.x * 100 + "vw");
-        element.style.top=percent(marker.y);
-        element.dataset.duo=String(marker.duo);
+        element.style.setProperty("--screen-y", screenPosition(marker.y) + "dvh");
+        if (element.dataset.duo!==String(marker.duo)) element.dataset.duo=String(marker.duo);
       });
       const arrow = pointer.current!;
       if(heading!==p.yaw) {

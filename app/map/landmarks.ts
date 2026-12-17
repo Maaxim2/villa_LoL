@@ -18,7 +18,6 @@ export const EGGS: Egg[] = Object.entries(secrets).map(([id, e]) => ({ id, ...e 
 
 type Place = (o: THREE.Object3D, x: number, y: number, rot?: number) => THREE.Object3D;
 
-const lam = (c: number, emissive = 0) => new THREE.MeshStandardMaterial({ color: c, emissive, roughness: 0.8 });
 const M = mat;
 const box = (w: number, h: number, d: number, m: THREE.Material) => { const g = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), m); g.position.y = h / 2; return g; };
 const cyl = (r1: number, r2: number, h: number, m: THREE.Material, seg = 16) => { const g = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, seg), m); g.position.y = h / 2; return g; };
@@ -46,7 +45,12 @@ export function addLandmarks(scene: THREE.Scene, placeRaw: Place, terrain: Terra
     placeRaw(g,x,y,turn);
   }
   const nightLights: THREE.Mesh[] = [];
-  const glowM = (c: number) => new THREE.MeshStandardMaterial({ color: c, emissive: c, emissiveIntensity: 0.9 });
+  const paints = new Map<number, THREE.MeshStandardMaterial>();
+  const lam = (color:number) => {
+    if (!paints.has(color)) paints.set(color,new THREE.MeshStandardMaterial({color,roughness:.8}));
+    return paints.get(color)!;
+  };
+  const starlight = new THREE.MeshStandardMaterial({ color:0xffebad, emissive:0xffebad, emissiveIntensity:.9 });
 
   const white = M("whiteStone"), gold = M("gold"), dark = M("darkStone"), crimson = M("crimson");
   const stone = M("stone"), wood = M("wood");
@@ -92,7 +96,7 @@ export function addLandmarks(scene: THREE.Scene, placeRaw: Place, terrain: Terra
     star.scale.set(1, 1.7, 1);
     g.add(star);
     for(const angle of [0,Math.PI/2,Math.PI/4,-Math.PI/4]) {
-      const point = new THREE.Mesh(new THREE.OctahedronGeometry(1.4),glowM(0xffebad));
+      const point = new THREE.Mesh(new THREE.OctahedronGeometry(1.4),starlight);
       point.scale.y = angle === 0 || angle === Math.PI/2 ? 11 : 6;
       point.rotation.set(-.65,0,angle);
       point.position.copy(star.position);

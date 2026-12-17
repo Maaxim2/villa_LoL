@@ -6,17 +6,19 @@ import { addSpots, type Spot3D, type Spots } from "./spots3d";
 import { boxUV, mat, skyEnv, tileOf, type MatKind } from "./materials";
 import { BEACONS, buildTerrain, routeElevation } from "./terrain";
 import { lands, WORLD } from "./trail";
-import { frameAtlas, ORBIT_RADIUS, stabiliseOrbit } from "./framing";
+import { frameAtlas, ORBIT_RADIUS, stabiliseOrbit, trailProjection } from "./framing";
 import { backdrop } from "./backdrop";
+import { atlasBatches, atlasGroves } from "./atlasBatches";
 import { harbourTraffic } from "./traffic";
 import { createExploration, type Exploration } from "./explore/experience";
 import { lightPosition } from "./explore/sky";
 import { shadowSpan, snapShadow } from "./explore/sunlight";
-import { atlasRatio, renderBudget, resolutionPlan } from "./explore/renderBudget";
+import { atlasRatio, drawTimer, renderBudget, resolutionPlan } from "./explore/renderBudget";
 
 export interface MapScene {
   /** Screen position (css px) of a map point, `up` scene units above the ground; visible = in front of the camera. */
   project(x: number, y: number, up?: number, elo?: number): { x: number; y: number; visible: boolean };
+  projectTrail(elo:number): { path:string; progress:string };
   setSize(w: number, h: number): void;
   /** Easter egg under a screen point (css px), if any. */
   pick(x: number, y: number): string | undefined;
@@ -43,9 +45,12 @@ export interface MapScene {
 export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapScene {
   const terrain = buildTerrain();
   const elevation = routeElevation(terrain);
+  const route = trailProjection(elevation);
+  const view = new THREE.Matrix4();
   let dpr=window.devicePixelRatio || 1;
   const renderer = new THREE.WebGLRenderer({ canvas, antialias: dpr <= 1.25, alpha: true, powerPreference: "high-performance" });
   const gl=renderer.getContext();
+  const timer=drawTimer(gl);
   const maxSide=Math.min(renderer.capabilities.maxTextureSize,gl.getParameter(gl.MAX_RENDERBUFFER_SIZE));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.shadowMap.enabled = true;
@@ -111,11 +116,14 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
   const sky=hemi.clone();
   water.effects.add(key,sky);
   const traffic=harbourTraffic(water.effects,marks.galleon);
+  const atlas=atlasBatches(scene);
+  const groves=atlasGroves(scene);
   traffic.animate(0);
   water.animate(0);
 
   let width = 1, height = 1, dirty = true;
   let spots: Spots | undefined;
+  let stops:ReturnType<typeof atlasBatches> | undefined;
   let landscape = false;
   let exploring = false;
   let tracing = false;
@@ -180,6 +188,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
 
   const removeSpots = () => {
     if (!spots) return;
+    stops?.dispose();
     scene.remove(spots.group);
     spots.group.traverse(o => {
       if (!(o instanceof THREE.Mesh)) return;
@@ -255,9 +264,10 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
     project(x, y, up = 0, elo) {
       const v = toScene(terrain,x,y,up);
       if (elo !== undefined) v.y = elevation(elo) + up;
-      v.project(camera);
+      v.applyMatrix4(view);
       return { x: (v.x+1)*width/2, y: (1-v.y)*height/2, visible: Math.abs(v.x) <= 1 && Math.abs(v.y) <= 1 };
     },
+    projectTrail(elo) { return route(view,width,height,elo); },
     setSize(w,h) {
       w=Math.max(1,w);
       h=Math.max(1,h);
@@ -334,6 +344,8 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
     setSpots(list) {
       removeSpots();
       spots = addSpots(scene, place, list);
+      stops=atlasBatches(spots.group);
+      stops.show(true);
       spots.group.visible = !landscape && !exploring;
       renderer.shadowMap.needsUpdate = true;
       dirty = true;
@@ -345,6 +357,8 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
     },
     summon(region,ready) {
       if (spots) spots.group.visible = false;
+      atlas.show(false);
+      groves();
       tour ??= createExploration(terrain,scene,water.effects,small,marks.galleon,geometryChanged=>{
         if(!exploring) return;
         dirty=true;
@@ -384,14 +398,17 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
       }
       const active = exploring ? tour : undefined;
       const skipAmbient = !moving || time-previous < interval-1;
-      let poseChanged=false;
+      let poseChanged=false,measure=false;
       if (active) {
         if (!dirty && (active.player.suspended || (skipAmbient && active.idle(time,moving)))) {
           budget().frame(time,false);
           return false;
         }
         const step = active.update(time,moving,night,tracing);
-        if(budget().frame(time,step.changed && !active.player.suspended && !active.player.speaker)) resizeBuffer();
+        const navigating=step.changed && !active.player.suspended && !active.player.speaker;
+        const plan=budget();
+        if(plan.frame(time,navigating,timer?.read(time))) resizeBuffer();
+        measure=navigating && plan.measuring;
         dirty ||= step.changed;
         poseChanged=step.moving;
         if (!dirty && !step.moving && skipAmbient) return false;
@@ -409,8 +426,12 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
       }
       if (!active) controls.update();
       if (!active && dirty) {
+        atlas.show(camera.zoom<1.6);
         stabiliseOrbit(camera.position,controls.target,camera.zoom,frame);
         camera.updateMatrixWorld();
+        view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
+        // The entire forest still casts into the atlas shadow map.
+        groves(camera.zoom>1.2 && !renderer.shadowMap.needsUpdate ? view : undefined);
         water.setZoom(camera.zoom);
       }
       if (!active && !dirty && skipAmbient) return false;
@@ -434,16 +455,23 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
         centreShadow(active.shadowFocus);
         active.prepareScenery(renderer.shadowMap.needsUpdate);
       }
-      cached.draw(world,effects,active?.camera ?? camera,{
-        changed,night,sun:active?.sun ?? lightPosition(night),undersea:active?.submerged,seconds:elapsed,
-        hero:active?.lighting,poseChanged,conversation:!!active?.player.speaker,
-        underground:active?.player.inside?.lift,
-      });
+      const timing=measure && timer?.begin(time);
+      try {
+        cached.draw(world,effects,active?.camera ?? camera,{
+          changed,night,sun:active?.sun ?? lightPosition(night),undersea:active?.submerged,seconds:elapsed,
+          hero:active?.lighting,poseChanged,conversation:!!active?.player.speaker,
+          underground:active?.player.inside?.lift,
+        });
+      } finally {
+        if(timing) timer!.end();
+      }
       return !active && changed;
     },
     dispose() {
       controls.dispose();
+      timer?.dispose();
       tour?.dispose();
+      atlas.dispose();
       removeSpots();
       for (const layer of [scene,water.effects]) layer.traverse((o) => {
         if (o instanceof THREE.Mesh || o instanceof THREE.LineSegments || o instanceof THREE.Points) {

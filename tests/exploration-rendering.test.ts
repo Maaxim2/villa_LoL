@@ -4,7 +4,7 @@ import { backdrop } from "../app/map/backdrop";
 import { pageAnimationsPaused, pausePageAnimations } from "../app/pageAnimations";
 import { WORLD } from "../app/map/trail";
 import { createMovement } from "../app/map/explore/movement";
-import { atlasRatio, motionStep, rayScale, renderBudget, resolutionPlan } from "../app/map/explore/renderBudget";
+import { atlasRatio, drawTimer, motionStep, rayScale, renderBudget, resolutionPlan } from "../app/map/explore/renderBudget";
 import { lightPosition } from "../app/map/explore/sky";
 import { shadowSpan, snapShadow, streetShadows } from "../app/map/explore/sunlight";
 import { sceneryVisibility } from "../app/map/explore/visibility";
@@ -147,11 +147,17 @@ describe("exploration rendering budget",()=>{
   it("avoids reallocating the canvas for short bursts of dropped frames",()=>{
     const budget=renderBudget(fullHD);
     let t=1;
+    let measured=false;
+    const next=(dt:number)=>{
+      budget.frame(t+=dt,true);
+      measured ||= budget.measuring;
+    };
     for(let i=0;i<4;i++) {
-      for(let j=0;j<44;j++) budget.frame(t+=j%5===0?1000/30:1000/60,true);
-      for(let j=0;j<160;j++) budget.frame(t+=10,true);
+      for(let j=0;j<44;j++) next(j%5===0?1000/30:1000/60);
+      for(let j=0;j<160;j++) next(10);
       expect(budget.ratio).toBe(1.25);
     }
+    expect(measured).toBe(false);
   });
 
   it("uses the display resolution before sacrificing native pixels and backs off after a failed promotion",()=>{
@@ -189,6 +195,61 @@ describe("exploration rendering budget",()=>{
     expect(budget.ratio).toBe(1.25);
   });
 
+  it("keeps normal detail when only the CPU is late, and responds when GPU timings change or disappear",()=>{
+    const budget=renderBudget(fullHD);
+    let t=1;
+    const move=(frames:number,ms:number,gpu?:number)=>{
+      for(let i=0;i<frames;i++) budget.frame(t+=ms,true,budget.measuring && i%5===0 ? gpu : undefined);
+    };
+    expect(budget.measuring).toBe(false);
+    move(260,24,6);
+    expect(budget.ratio).toBe(1.25);
+    move(80,24);
+    expect(budget.ratio).toBe(1);
+    move(260,34,6);
+    expect(budget.foreground).toBe(1);
+    move(100,32,28);
+    expect(budget.ratio).toBe(.65);
+    expect(budget.measuring).toBe(false);
+  });
+
+  it("never waits on GPU timings, skips active queries and discards stale or disjoint readings",()=>{
+    const query={}, ext={TIME_ELAPSED_EXT:1,GPU_DISJOINT_EXT:2};
+    let available=false, disjoint=false, active=false;
+    const result=vi.fn(()=>5_300_000);
+    const gl={
+      CURRENT_QUERY:3,QUERY_RESULT_AVAILABLE:4,QUERY_RESULT:5,
+      getExtension:()=>ext, createQuery:()=>query, deleteQuery:vi.fn(),
+      getQuery:()=>active?{}:null, beginQuery:vi.fn(), endQuery:vi.fn(),
+      getQueryParameter:(_:unknown,key:number)=>key===4 ? available : result(),
+      getParameter:()=>disjoint,
+    };
+    const timer=drawTimer(gl as unknown as WebGL2RenderingContext)!;
+    expect(timer.begin(100)).toBe(true);
+    timer.end();
+    expect(timer.read(150)).toBeUndefined();
+    expect(timer.read(230)).toBeUndefined();
+    expect(timer.begin(230)).toBe(false);
+    expect(result).not.toHaveBeenCalled();
+    available=true;
+    expect(timer.read(240)).toBeCloseTo(5.3);
+    active=true;
+    expect(timer.begin(245)).toBe(false);
+    active=false;
+    expect(timer.begin(260)).toBe(true);
+    timer.end();
+    disjoint=true;
+    expect(timer.read(400)).toBeUndefined();
+    disjoint=false;
+    expect(timer.begin(400)).toBe(true);
+    timer.end();
+    expect(timer.read(1500)).toBeUndefined();
+    expect(result).toHaveBeenCalledTimes(1);
+    timer.dispose();
+    expect(gl.deleteQuery).toHaveBeenCalledWith(query);
+    expect(drawTimer({...gl,getExtension:()=>null} as unknown as WebGL2RenderingContext)).toBeUndefined();
+  });
+
   it("tries extra detail at a steady 60 Hz and backs off if it costs refreshes",()=>{
     const budget=renderBudget(fullHD);
     let t=1;
@@ -214,6 +275,25 @@ describe("exploration rendering budget",()=>{
     const budget=renderBudget(fullHD);
     let t=1;
     for(let i=0;i<1800;i++) budget.frame(t+=(i%120===0?2:1)*1000/60,true);
+    expect(budget.ratio).toBe(1.25);
+  });
+
+  it("does not increase supersampling during recurring hitches on a fast screen",()=>{
+    const budget=renderBudget(fullHD);
+    let t=1;
+    const uneven=()=>{
+      let measured=false;
+      for(let i=0;i<1200;i++) {
+        budget.frame(t+=i%8===0 ? 24 : 8,true);
+        measured ||= budget.measuring;
+      }
+      expect(measured).toBe(false);
+    };
+    uneven();
+    expect(budget.ratio).toBe(1.25);
+    for(let i=0;i<650;i++) budget.frame(t+=8,true);
+    expect(budget.ratio).toBe(1.4);
+    uneven();
     expect(budget.ratio).toBe(1.25);
   });
 

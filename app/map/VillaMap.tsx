@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BEACONS } from "./terrain";
-import { lands, position, trail } from "./trail";
+import { lands, position } from "./trail";
 import type { MapScene } from "./scene";
 import { Icon, RankEmblem } from "../hextech";
 import { pausePageAnimations } from "../pageAnimations";
@@ -62,6 +62,7 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
   };
   const wrap = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
+  const overlay = useRef<HTMLDivElement>(null);
   const route = useRef<SVGGElement>(null);
   const progress = useRef<SVGPolylineElement>(null);
   const sceneRef = useRef<MapScene | undefined>(undefined);
@@ -162,20 +163,27 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
     const surface = canvas.current!;
     // Use the same CSS dimensions as the markers, including on the first
     // frame. ResizeObserver's fractional widths can differ by one pixel.
-    const resize = () => sc?.setSize(el.clientWidth, el.clientHeight);
+    let width=0, height=0;
+    const resize = () => {
+      width=el.clientWidth;
+      height=el.clientHeight;
+      sc?.setSize(width,height);
+    };
     const loop = (time: number) => {
       raf = requestAnimationFrame(loop);
       if (!visible || document.hidden || !sc) return;
       const changed = sc.render(time) || layoutDirty.current;
-      if (!changed && !walk.current.size) return;
       layoutDirty.current = false;
-      const width=el.clientWidth, height=el.clientHeight, compact = width <= 580;
+      const layer=layerRef.current;
+      if (layer==="none" || overlay.current?.hidden ||
+        (!changed && (layer!=="region" || !walk.current.size))) return;
+      const compact = width <= 580;
       const zoom=sc.magnification;
       const diameter=encounterSize(zoom,width,height,layerRef.current==="region");
       el.style.setProperty("--portrait",diameter+"px");
       el.classList.toggle("close-up",zoom>=1.55);
       const heads: {x:number; y:number}[] = [];
-      placedRef.current.forEach((o, i) => {
+      if (layer==="region") placedRef.current.forEach((o, i) => {
         const pin = pins.current[i];
         if (!pin) return;
         let x = o.x, y = o.y, elo = o.p.elo;
@@ -189,19 +197,24 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
           if (k >= 1) walk.current.delete(o.p.puuid);
         }
         const s = sc!.project(x, y, 0, elo);
+        pin.style.visibility = s.visible ? "" : "hidden";
+        if (!s.visible) return;
         pin.style.transform = `translate3d(${s.x}px, ${s.y}px, 0)`;
         const below = s.y < (compact ? 50 : 85);
         pin.classList.toggle("peak",below);
-        if (s.visible) heads.push({x:s.x+o.side, y:s.y+(below ? 1 : -1)*(compact ? 33 : 47)});
-        pin.style.visibility = s.visible ? "" : "hidden";
+        heads.push({x:s.x+o.side, y:s.y+(below ? 1 : -1)*(compact ? 33 : 47)});
       });
       // Regions precede encounters. Reserve their visible bounds so a seal
       // does not cover a city name as the view rotates or shrinks.
       const regionBounds: {x:number; y:number; w:number}[] = [];
       labelsRef.current.forEach((l, i) => {
+        if (l.kind!==layer && !(layer==="event" && l.kind==="beacon") &&
+          !(layer==="region" && l.kind==="event" && l.spot.champ)) return;
         const m = marks.current[i];
         if (!m) return;
         const s = sc!.project(l.x, l.y, l.up, l.kind === "rank" ? l.elo : undefined);
+        m.style.visibility = s.visible ? "" : "hidden";
+        if (!s.visible) return;
         // Use the nearest free space above or below a portrait. This also
         // handles two groups on either side of the same capital on phones.
         let x=s.x, y = s.y;
@@ -229,22 +242,15 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
             nearby.every(h => Math.abs(h.y-center-d) >= gap-.01));
           y += best ?? 0;
         }
-        if (l.kind === "region" && s.visible) {
+        if (l.kind === "region") {
           regionBounds.push({x:s.x,y:y+(compact?18:24),w:compact ? (l.text.length*3.1+10) : (l.text.length*4.5+22)});
         }
         m.style.transform = `translate3d(${x}px, ${y}px, 0)`;
-        m.style.visibility = s.visible ? "" : "hidden";
       });
       if (!changed) return;
-      const projectPoint = (elo: number, x: number, y: number) => {
-        const p = sc!.project(x,y,0,elo);
-        return p.x.toFixed(1)+","+p.y.toFixed(1);
-      };
-      const points = trail.map(([elo,x,y])=>projectPoint(elo,x,y));
-      for (const path of route.current!.children) path.setAttribute("points",points.join(" "));
-      const end = position(eloRef.current);
-      const passed = points.filter((_,i)=>trail[i][0]<eloRef.current);
-      progress.current!.setAttribute("points",[...passed,projectPoint(eloRef.current,end.x,end.y)].join(" "));
+      const points = sc.projectTrail(eloRef.current);
+      for (const path of route.current!.children) path.setAttribute("points",points.path);
+      progress.current!.setAttribute("points",points.progress);
     };
     (async () => {
       try {
@@ -400,7 +406,7 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
           Relief 3D indisponible sur cet appareil.
           <button className="btn ghost" onClick={onAtlas}>Retour à l’atlas</button>
         </> : "Préparation du relief…"}</div>}
-        <div hidden={!!explorer} className={`vmap-layer layer-${layer} ${ready ? "on" : ""}`}>
+        <div ref={overlay} hidden={!!explorer} className={`vmap-layer layer-${layer} ${ready ? "on" : ""}`}>
           <svg className="trail" aria-hidden="true">
             <g ref={route}>
               <polyline stroke="#081328" strokeWidth="5" opacity=".58"/>

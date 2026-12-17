@@ -69,17 +69,49 @@ function weather(scene:THREE.Scene,t:Terrain, elapsed:{value:number}){
 export function atmosphere(scene:THREE.Scene,t:Terrain, mist:THREE.Texture){
   const elapsed={value:0};
   weather(scene,t,elapsed);
-  const plumes: {sprite:THREE.Sprite; source:THREE.Vector3; phase:number; hot:boolean}[]=[];
+  // A chimney's puffs all use the same tint. Animate them in one draw,
+  // keeping each source separate for depth sorting and frustum culling.
+  const plane=new THREE.PlaneGeometry(1,1);
   const plume=(x:number,y:number,z:number,hot:boolean)=>{
-    const source=new THREE.Vector3(x-halfX,y,z-halfZ);
     const count=hot?8:6;
-    for(let i=0;i<count;i++){
-      const sprite=new THREE.Sprite(new THREE.SpriteMaterial({
-        map:mist,transparent:true,depthWrite:false,color:hot?0x69535d:0xf0f6ff,
-      }));
-      plumes.push({sprite,source,phase:i/count+(x%11)*.03,hot});
-      scene.add(sprite);
-    }
+    const material=new THREE.ShaderMaterial({
+      uniforms:{elapsed,mist:{value:mist},hot:{value:hot},start:{value:(x%11)*.03},
+        tint:{value:new THREE.Color(hot?0x69535d:0xf0f6ff)}},
+      depthWrite:false,transparent:true,
+      vertexShader:`
+        uniform bool hot;
+        uniform float elapsed,start;
+        varying vec2 at;
+        varying float opacity;
+        void main(){
+          float phase=start+float(gl_InstanceID)/(hot?8.:6.);
+          float age=fract(phase+elapsed*(hot?.118:.255));
+          float swirl=age*6.28+elapsed*1.44+modelMatrix[3].x;
+          vec3 drift=vec3(age*32.+sin(swirl)*4.,47.,cos(swirl*.78)*5.-10.)*age*(hot?2.45:1.);
+          vec4 eye=modelViewMatrix*vec4(drift,1.);
+          float width=hot?43.+age*141.:9.+age*35.;
+          float angle=age*1.12+phase*6.28;
+          float c=cos(angle),s=sin(angle);
+          eye.xy+=mat2(c,s,-s,c)*(position.xy*vec2(width,width*.86+8.));
+          gl_Position=projectionMatrix*eye;
+          at=uv;
+          opacity=(hot?.63:.53)*smoothstep(0.,.18,age)*(1.-age*age);
+        }`,
+      fragmentShader:`
+        uniform sampler2D mist;
+        uniform vec3 tint;
+        varying vec2 at;
+        varying float opacity;
+        void main(){
+          gl_FragColor=vec4(tint,opacity*texture2D(mist,at).a);
+          #include <colorspace_fragment>
+        }`,
+    });
+    const cloud=new THREE.InstancedMesh(plane,material,count);
+    cloud.position.set(x-halfX,y,z-halfZ);
+    // Include the full upward drift and the far corners of the last puff.
+    cloud.boundingSphere=new THREE.Sphere(new THREE.Vector3(16,24,-5).multiplyScalar(hot?2.45:1),hot?220:75);
+    scene.add(cloud);
   };
   for (const [x,z,h] of [[1154,481,26],[1181,589,25],[1332,600,26],[1404,516,48]]) {
     plume(x+8,groundY(t,x,z)+h+19,z-7,false);
@@ -110,20 +142,6 @@ export function atmosphere(scene:THREE.Scene,t:Terrain, mist:THREE.Texture){
       rings.forEach(({ring,tilt,turn},i)=>{
         ring.rotation.set(tilt+.24*Math.sin(seconds*.58+i),turn+seconds*(i===1?-.42:.31),seconds*(.45+i*.17),"YXZ");
       });
-      for(const {sprite,source,phase,hot} of plumes){
-        const age=(phase+seconds*(hot?.118:.255))%1;
-        const swirl=age*6.28+seconds*1.44+source.x;
-        const heat=hot?2.45:1;
-        const width=hot?43+age*141:9+age*35;
-        sprite.position.copy(source);
-        sprite.position.x+=heat*age*(age*32+Math.sin(swirl)*4);
-        sprite.position.z+=heat*age*(Math.cos(swirl*.78)*5-10);
-        sprite.position.y+=age*heat*47;
-        sprite.scale.set(width,width*.86+8,1);
-        sprite.material.rotation=age*1.12+phase*6.28;
-        sprite.material.opacity=(hot?.63:.53)*THREE.MathUtils.smoothstep(age,0,.18)*(1-age*age);
-      }
     },
-    dispose(){ for(const {sprite} of plumes) sprite.material.dispose(); },
   };
 }

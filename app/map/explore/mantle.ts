@@ -78,36 +78,102 @@ function embroidery() {
   return texture;
 }
 
-export function mantle(parent: THREE.Object3D,textures:Textures,dye:ReturnType<typeof dyes>) {
-  const g = new THREE.PlaneGeometry(1, 1, 36, 24);
-  const map = embroidery();
-  const cloth = new THREE.Mesh(g, embroideredSilk(map,textures,dye));
-  const cancel=textures.whenReady("mantle",()=>{
-    cloth.material.map=textures.get("mantle");
-  });
-  cloth.frustumCulled = false;
-  parent.add(cloth);
-  const { position: pos, uv } = g.attributes;
-  (pos as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
+const across=36, down=24;
+
+/** The shadow pass uses the same moving vertices as the colour pass.
+ * Accumulate the area-weighted normals directly in the packed buffers. */
+function updateNormals(p:Float32Array,n:Float32Array,index:Uint16Array) {
+  n.fill(0);
+  for(let i=0;i<index.length;i+=3) {
+    const a=3*index[i], b=3*index[i+1], c=3*index[i+2];
+    const ux=p[c]-p[b], uy=p[c+1]-p[b+1], uz=p[c+2]-p[b+2];
+    const vx=p[a]-p[b], vy=p[a+1]-p[b+1], vz=p[a+2]-p[b+2];
+    const x=uy*vz-uz*vy, y=uz*vx-ux*vz, z=ux*vy-uy*vx;
+    n[a]+=x; n[a+1]+=y; n[a+2]+=z;
+    n[b]+=x; n[b+1]+=y; n[b+2]+=z;
+    n[c]+=x; n[c+1]+=y; n[c+2]+=z;
+  }
+  for(let i=0;i<n.length;i+=3) {
+    const x=n[i], y=n[i+1], z=n[i+2];
+    const k=1/(Math.sqrt(x*x+y*y+z*z)||1);
+    n[i]=x*k; n[i+1]=y*k; n[i+2]=z*k;
+  }
+}
+
+function folds() {
+  const g = new THREE.PlaneGeometry(1, 1, across, down);
+  const { position, normal, uv } = g.attributes;
+  const pos=(position as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
+  const normals=(normal as THREE.BufferAttribute).setUsage(THREE.DynamicDrawUsage);
+  const p=pos.array as Float32Array;
+  const gathers=new Float32Array(pos.count);
+  for(let i=0;i<pos.count;i++) {
+    const u=uv.getX(i)*2-1, t=1-uv.getY(i);
+    gathers[i]=.012*Math.sin(19*u+3*t)*(1-t)**2;
+  }
   function flutter(time: number, pace: number, flight: number, turn: number, swim: number) {
-    for (let i = 0; i < pos.count; i++) {
-      const u = uv.getX(i) * 2 - 1, t = 1 - uv.getY(i);
-      const fold = Math.cos(11*u + 1.8*t + .4*Math.sin(time*2 - t*3));
-      const sway = Math.sin(time*3 - 4*t + u) * .045 + turn * .35;
+    // Each row has one lift angle, one width and one wave phase.
+    for (let start=0; start<pos.count; start+=across+1) {
+      const t=1-uv.getY(start);
+      const pleat=1.8*t+.4*Math.sin(time*2-t*3);
       const w = .258 + t * (.168 + .094*flight);
       const lift = (.11 + pace*.22 + flight*.19 + swim*(.65-.49*pace)) * t;
-      const ripple = Math.sin(8*t - time*(3 + 5*pace-2*swim) + u*2) * (.026 + pace*.048+swim*.047) * t;
-      const hem = t * (1.157 - .15*Math.abs(u) + .032*fold);
-      const x = w*u + sway*t*t;
-      const y = .593 - hem * Math.cos(lift) + ripple*pace;
-      const gathers = .012*Math.sin(19*u+3*t)*(1-t)**2;
-      const z = .188 - u*u*.1 + t*.18 + hem*Math.sin(lift) + fold*(.023+.026*t) + gathers + ripple;
-      pos.setXYZ(i, x, y, z);
+      const cos=Math.cos(lift), sin=Math.sin(lift);
+      const wave=8*t-time*(3+5*pace-2*swim);
+      for(let i=start;i<=start+across;i++) {
+        const u=uv.getX(i)*2-1;
+        const fold=Math.cos(11*u+pleat);
+        const sway=Math.sin(time*3-4*t+u)*.045+turn*.35;
+        const ripple=Math.sin(wave+u*2)*(.026+pace*.048+swim*.047)*t;
+        const hem=t*(1.157-.15*Math.abs(u)+.032*fold);
+        p[i*3]=w*u+sway*t*t;
+        p[i*3+1]=.593-hem*cos+ripple*pace;
+        p[i*3+2]=.188-u*u*.1+t*.18+hem*sin+fold*(.023+.026*t)+gathers[i]+ripple;
+      }
     }
-    pos.needsUpdate = true;
-    g.computeVertexNormals();
+    updateNormals(p,normals.array as Float32Array,g.index!.array as Uint16Array);
+    pos.needsUpdate=normals.needsUpdate=true;
   }
-  return { flutter, dispose() { cancel(); map.dispose(); } };
+  return {geometry:g,flutter};
+}
+
+/** Stationary travellers see the same breeze at the same instant, in
+ * their own local space. Only the cloth geometry can be shared. */
+export function idleMantle() {
+  const shape=folds();
+  let previous=NaN;
+  return {
+    geometry:shape.geometry,
+    flutter(time:number) {
+      if(previous===time) return;
+      previous=time;
+      shape.flutter(time,0,0,0,0);
+    },
+  };
+}
+
+export function mantle(parent: THREE.Object3D,textures:Textures,dye:ReturnType<typeof dyes>,idle?:ReturnType<typeof idleMantle>) {
+  const own=folds();
+  const map = textures.get("mantle");
+  const fallback = map.userData.ready ? undefined : embroidery();
+  const cloth = new THREE.Mesh(own.geometry, embroideredSilk(fallback??map,textures,dye));
+  const cancel=textures.whenReady("mantle",()=>{ cloth.material.map=map; });
+  cloth.frustumCulled = false;
+  parent.add(cloth);
+  return {
+    flutter(time:number,pace:number,flight:number,turn:number,swim:number) {
+      const shape=idle && !pace && !flight && !turn && !swim ? idle : own;
+      shape.flutter(time,pace,flight,turn,swim);
+      cloth.geometry=shape.geometry;
+    },
+    dispose() {
+      cancel();
+      fallback?.dispose();
+      cloth.removeFromParent();
+      cloth.material.dispose();
+      own.geometry.dispose();
+    },
+  };
 }
 
 /** Articulated brass spars and overlapping, faceted glass vanes. */

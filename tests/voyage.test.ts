@@ -4,7 +4,7 @@ import { GET } from "../app/api/art/route";
 import { kvGet } from "../lib/store";
 import { parseVisit, VISIT_TTL, type Visit, type VoyagePose } from "../lib/voyage";
 import { publishVisit } from "../lib/voyage-server";
-import { partyMembers } from "../app/map/explore/companions";
+import { partyMembers, sameCompanions } from "../app/map/explore/companions";
 
 vi.mock("../lib/store", () => ({
   kvGet: vi.fn(async () => ({ players: ["A", "B", "C", "D", "E", "F"].map(puuid => ({ puuid })) })),
@@ -18,6 +18,22 @@ const post = (packet: unknown, headers: HeadersInit = {}) => POST(new Request("h
 }));
 
 describe("multiplayer exploration", () => {
+  it("ignores duplicate presence results without hiding a pose, message or expiry", () => {
+    const b={puuid:"B",pose};
+    const signal={id:"hi",kind:"say" as const,text:"Salut",remaining:1200};
+    const c={puuid:"C",pose,signal};
+    expect(sameCompanions([],[])).toBe(true);
+    expect(sameCompanions([b,c],[{...c,signal:{...signal,remaining:100}},b])).toBe(true);
+    for (const change of [{x:pose.x+.001},{y:pose.y+3},{z:pose.z-1},{facing:.1},
+      {region:"ionia"},{space:"zaun"},{stance:"flight" as const}]) {
+      expect(sameCompanions([b,c],[{...b,pose:{...pose,...change}},c])).toBe(false);
+    }
+    expect(sameCompanions([b,c],[b,{...c,signal:undefined}])).toBe(false);
+    expect(sameCompanions([b,c],[b,{...c,signal:{...signal,text:"Encore"}}])).toBe(false);
+    expect(sameCompanions([b,c],[b,{...c,signal:{...signal,id:"hi2"}}])).toBe(false);
+    expect(sameCompanions([b,c],[b])).toBe(false);
+  });
+
   it("orders the group by profile and lets each simultaneous invitation be dismissed independently", () => {
     const profiles = ["A", "B", "C"].map(puuid => ({ puuid, name: puuid }));
     const peers = ["C", "B", "A", "unknown"].map(puuid => ({

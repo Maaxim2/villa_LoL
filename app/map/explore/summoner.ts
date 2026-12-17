@@ -71,9 +71,13 @@ export function reliefMask(pixels: Uint8ClampedArray) {
   return geometry;
 }
 
-function ornaments(palette: ReturnType<typeof livery>, portrait: boolean) {
+// Build each of the four silhouettes once. The templates are CPU data
+// only, with no references to profiles or uploaded textures.
+const shapes=new Map<number,ReturnType<typeof ornamentShape>>();
+function ornamentShape(crest:number) {
   const helm = model(), badge = model();
-  const main = palette.main.getHex(), trim = palette.trim.getHex();
+  // Pure blue and green mark the two dye channels in the template.
+  const main=0x0000ff, trim=0x00ff00;
   helm.add(ball(.298, .296, .291), main, 0, .04, 0);
   helm.add(ring(.277, .029), gold, 0, .043, -.21);
   helm.add(ring(.26, .009), ivory, 0, .043, -.232);
@@ -97,15 +101,15 @@ function ornaments(palette: ReturnType<typeof livery>, portrait: boolean) {
     helm.add(prism(.025, .049, .017), trim, s * .283, .043, -.241);
     helm.add(ball(.067, .105, .094), gold, s * .277, .057, -.021);
     helm.add(prism(.047, .084, .067), trim, s * .311, .055, -.026);
-    if (palette.crest === 0) {
+    if (crest === 0) {
       // Twin swept ears with a contrasting inner facet.
       helm.add(new THREE.ConeGeometry(.156, .34, 4).rotateZ(-s * .5), main, s * .206, .313, .016);
       helm.add(prism(.074, .161, .052).rotateZ(-s * .5), trim, s * .208, .312, -.066);
-    } else if (palette.crest === 1) {
+    } else if (crest === 1) {
       for (let i = 0; i < 3; i++)
         helm.add(prism(.06, .204 - i * .036, .037).rotateZ(-s * (.4 + i * .4)),
           i === 1 ? trim : gold, s * (.301 + i * .028), .201 - .056 * i, .015);
-    } else if (palette.crest === 2) {
+    } else if (crest === 2) {
       const points = [[.2, .14, .03], [.337, .193, .023], [.377, .334, .006], [.299, .418, -.041]];
       helm.add(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points.map(([x,y,z]) =>
         new THREE.Vector3(s * x, y, z))), 10, .047, 8), gold, 0, 0, 0);
@@ -118,25 +122,63 @@ function ornaments(palette: ReturnType<typeof livery>, portrait: boolean) {
     badge.add(prism(.054, .129, .028).rotateZ(-s * .68), gold, s * .232, .113, 0);
     badge.add(prism(.029, .091, .019).rotateZ(-s * .68), trim, s * .232, .113, .026);
   }
-  helm.add(prism(.072, palette.crest === 3 ? .168 : .078, .059), trim, 0, .335, -.028);
+  helm.add(prism(.072, crest === 3 ? .168 : .078, .059), trim, 0, .335, -.028);
   badge.add(ball(.137, .142, .086), gold, 0, 0, -.048);
   badge.add(ball(.244, .244, .066), ink, 0, 0, 0);
   badge.add(ring(.225, .02), gold, 0, 0, .039);
   badge.add(ring(.211, .006), ivory, 0, 0, .056);
   badge.add(prism(.048, .093, .032), trim, 0, -.227, .014);
-  if (!portrait) {
-    helm.add(ball(.255, .249, .103), ink, 0, .038, -.204);
-    for (const s of [-1, 1]) {
-      helm.add(ball(.037, .076, .023).rotateZ(-s * .17), 0xfffbd7, s * .091, .016, -.302);
-      badge.add(prism(.047, .158, .031).rotateZ(s * .785), trim, 0, 0, .065);
-    }
-    for (const angle of [0, Math.PI / 2]) badge.add(prism(.049, .194, .041).rotateZ(angle), gold, 0, 0, .087);
-    badge.add(prism(.05, .081, .024), trim, 0, 0, .141);
+  // The fallback face is the tail of the same index buffer. Stop drawing
+  // it when the portrait arrives without rebuilding the metalwork.
+  const headCount=helm.count, backCount=badge.count;
+  helm.add(ball(.255, .249, .103), ink, 0, .038, -.204);
+  for (const s of [-1, 1]) {
+    helm.add(ball(.037, .076, .023).rotateZ(-s * .17), 0xfffbd7, s * .091, .016, -.302);
+    badge.add(prism(.047, .158, .031).rotateZ(s * .785), trim, 0, 0, .065);
   }
-  const head = helm.finish(), back = badge.finish();
-  head.name = "summoner-helm";
-  back.name = "summoner-crest";
-  return { head, back };
+  for (const angle of [0, Math.PI / 2]) badge.add(prism(.049, .194, .041).rotateZ(angle), gold, 0, 0, .087);
+  badge.add(prism(.05, .081, .024), trim, 0, 0, .141);
+  function part(geometry:THREE.BufferGeometry,count:number) {
+    const colors=geometry.attributes.color;
+    const body:number[]=[], border:number[]=[];
+    for(let i=0;i<colors.count;i++) {
+      if(colors.getX(i)!==0) continue;
+      if(colors.getZ(i)===1) body.push(i);
+      if(colors.getY(i)===1) border.push(i);
+    }
+    return {geometry,count,body,border};
+  }
+  return [part(helm.geometry(),headCount),part(badge.geometry(),backCount)];
+}
+
+/** Prime one crest per preparation frame, alongside the texture uploads. */
+export function primeOrnaments() {
+  for(let i=0;i<4;i++) if(!shapes.has(i)) {
+    shapes.set(i,ornamentShape(i));
+    break;
+  }
+  return shapes.size===4;
+}
+
+function ornaments(crest:number) {
+  if(!shapes.has(crest)) shapes.set(crest,ornamentShape(crest));
+  const parts=shapes.get(crest)!;
+  const meshes=parts.map(({geometry})=>new THREE.Mesh(geometry.clone(),
+    new THREE.MeshStandardMaterial({vertexColors:true,roughness:.66,side:THREE.DoubleSide})));
+  const [head,back]=meshes;
+  head.name="summoner-helm";
+  back.name="summoner-crest";
+  function paint(palette:ReturnType<typeof livery>,portrait:boolean) {
+    const main=new THREE.Color(palette.main.getHex()), trim=new THREE.Color(palette.trim.getHex());
+    parts.forEach(({body,border,count},i)=>{
+      const {geometry}=meshes[i], colors=geometry.attributes.color;
+      for(const v of body) colors.setXYZ(v,main.r,main.g,main.b);
+      for(const v of border) colors.setXYZ(v,trim.r,trim.g,trim.b);
+      colors.needsUpdate=true;
+      geometry.setDrawRange(0,portrait?count:Infinity);
+    });
+  }
+  return {head,back,paint};
 }
 
 /** One lifetime per traveller. The same geometry and portrait texture
@@ -161,13 +203,15 @@ export function summoner(head: THREE.Object3D, chest: THREE.Object3D, compass: T
     portrait = undefined;
   }
   function dress(profile: Explorer, image?: HTMLImageElement, pixels?: Uint8ClampedArray) {
-    clear();
     const palette = livery(String(profile.profileIcon ?? profile.puuid), pixels);
     dye.main.copy(palette.main);
     dye.trim.copy(palette.trim);
-    gear = ornaments(palette, !!pixels);
-    head.add(gear.head);
-    chest.add(gear.back);
+    if(!gear) {
+      gear=ornaments(palette.crest);
+      head.add(gear.head);
+      chest.add(gear.back);
+    }
+    gear.paint(palette,!!pixels);
     if (image && pixels) {
       const map = new THREE.Texture(image);
       map.colorSpace = THREE.SRGBColorSpace;
@@ -199,7 +243,8 @@ export function summoner(head: THREE.Object3D, chest: THREE.Object3D, compass: T
       key = next;
       dye.enabled.value = !!profile;
       compass.visible = !profile;
-      if (!profile) { clear(); refresh(); return; }
+      clear();
+      if (!profile) { refresh(); return; }
       dress(profile);
       if (!src || typeof Image === "undefined") return;
       const image = pending = new Image();
@@ -211,6 +256,8 @@ export function summoner(head: THREE.Object3D, chest: THREE.Object3D, compass: T
         const context = c.getContext("2d");
         if (!context) return;
         context.drawImage(image, 0, 0, size, size);
+        pending=undefined;
+        image.onload=image.onerror=null;
         dress(profile, image, context.getImageData(0, 0, size, size).data);
       };
       image.onerror = () => { if (pending === image) pending = undefined; };

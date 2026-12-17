@@ -113,17 +113,18 @@ export function addSpots(scene: THREE.Scene, place: Place, list: Spot3D[]): Spot
   const hits: THREE.Mesh[] = [];
   const lights: THREE.Mesh[] = [];
   const hitMat = new THREE.MeshBasicMaterial({ visible: false });
+  const halo = std(0xe4d4a8, { emissive: 0xc9a560, emissiveIntensity: 0.5 });
+  const gem = std(0xc9f9e1, {emissive:0x32d4ac,emissiveIntensity:1.4});
   for (const s of list) {
     let o: THREE.Group;
     if (s.kind === "champion") {
       o = pedestal();
       // Glowing ring so the statue reads from afar, without flicker.
-      const ring = mesh(new THREE.TorusGeometry(8.6, 0.35, 6, 32), std(0xe4d4a8, { emissive: 0xc9a560, emissiveIntensity: 0.5 }), 3.2);
+      const ring = mesh(new THREE.TorusGeometry(8.6, 0.35, 6, 32), halo, 3.2);
       ring.rotation.x = Math.PI / 2;
       o.add(ring);
       lights.push(ring);
-      const crystal = mesh(new THREE.OctahedronGeometry(3.2),
-        std(0xc9f9e1, {emissive:0x32d4ac,emissiveIntensity:1.4}),10.6);
+      const crystal = mesh(new THREE.OctahedronGeometry(3.2),gem,10.6);
       crystal.scale.y = 1.65;
       o.add(crystal);
     } else {

@@ -3,7 +3,7 @@ import { REGION_NAMES, type RegionId } from "@/lib/regions";
 import { DANCE_RANGE, guestExplorers, MESSAGE_LIMIT, NEARBY_RANGE, separation, signals, type Companion, type Explorer, type Signal } from "@/lib/voyage";
 import { Icon } from "../../hextech";
 import type { Exploration } from "./experience";
-import { gestureOf, partyMembers, type PartyMember } from "./companions";
+import { gestureOf, partyMembers, sameCompanions, type PartyMember } from "./companions";
 import { connectVoyage, type LinkStatus } from "./connection";
 import { portraitURL } from "./summoner";
 
@@ -54,7 +54,7 @@ export function useParty({ player, roster, version, choose, close }: Options) {
     if (!id) return;
     const channel = connectVoyage(id, player.location, (state, nearby) => {
       setStatus(state);
-      setPeers(nearby);
+      setPeers(previous => sameCompanions(previous,nearby) ? previous : nearby);
       if (state !== "online") setMine(undefined);
     });
     link.current = channel;
