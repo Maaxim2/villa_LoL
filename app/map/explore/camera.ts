@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { WORLD } from "../trail";
-import { HEIGHT, RUN, type Pose } from "./movement";
+import { GLIDE_HEIGHT, HEIGHT, RUN, SUBMERGED, type Pose } from "./movement";
 import type { Neighbour } from "./residents";
 import type { Surfaces } from "./surfaces";
 import type { Navigation, Sailing } from "./sailing";
@@ -161,7 +161,8 @@ export function followCamera(surface: Surfaces, coast=surface) {
     if (speaker) return converse(p,speaker,dt,animate,reset,portrait);
     if (camera.view?.enabled) camera.clearViewOffset();
     if(ship) return ship.bowView ? bow(p,ship,reset,portrait) : chase(p,ship.boat,dt,reset,portrait);
-    const intro = animate && !p.indoors && !p.swimming ? 1 - smoothstep(p.age, 0, 1.12) : 0;
+    const immersion=p.swimming ? smoothstep(-p.bodyY,-GLIDE_HEIGHT,-SUBMERGED) : 0;
+    const intro = animate && !p.indoors ? (1-immersion)*(1-smoothstep(p.age,0,1.12)) : 0;
     flying = reset ? 0 : damp(flying, p.flying ? 1 : 0, 5, dt);
     // Let the background cache settle after landing instead of tracking
     // invisible sub-pixel changes for several more seconds.
@@ -181,7 +182,8 @@ export function followCamera(surface: Surfaces, coast=surface) {
     const reach = distance + 19 * intro;
     const ceiling = surface(p.x,p.z,p.y+HEIGHT,.55,p.swimming).ceiling;
     const covered = Number.isFinite(ceiling);
-    const level=p.swimming ? .7 : lerp(.69,p.indoors ? 1.18 : .98,smoothstep(distance,14,p.indoors?23:25));
+    const airLevel=lerp(.69,p.indoors ? 1.18 : .98,smoothstep(distance,14,p.indoors?23:25));
+    const level=lerp(airLevel,.7,immersion);
     const focus = Math.min(ceiling-1.15,p.bodyY + HEIGHT * level);
     targetY = reset ? focus : clamp(damp(targetY, focus, 14, dt), focus - 1.5, Math.min(ceiling-.9,focus+1.4));
     if (Math.abs(focus - targetY) < .002) targetY = focus;
@@ -190,11 +192,16 @@ export function followCamera(surface: Surfaces, coast=surface) {
     const sin = Math.sin(yaw), cos = Math.cos(yaw);
     // Sample along the boom, not just at the eye: a ridge or arch can
     // hide the character even when the camera itself is in the clear.
-    // Keep both the camera and the swimmer on the same side of the
-    // waterline, even with a long boom or a steep downward look.
-    const waterline = Math.asin(clamp(Math.max(0,-targetY-1)/reach,0,1));
-    const basePitch = p.swimming ? Math.min(p.pitch,waterline) :
-      Math.min(overhead,Math.max(p.pitch + intro*.32 + flying*.15, Math.asin(clamp((2 - targetY)/reach, -1, 1))));
+    // Level the boom as the shoulders cross the waves, then restore the
+    // requested pitch as there is room. Water is traversable along the
+    // entire boom: treating it as a roof collapsed the arm for one frame.
+    // Keep the entire lens clear of wave crests when gliding, including
+    // at a low, upward-looking angle. The same margin covers troughs below.
+    const margin=4.8;
+    const waterline=Math.asin(clamp((-targetY-margin)/reach,0,1));
+    const airPitch=Math.min(overhead,Math.max(p.pitch+intro*.32+flying*.15,
+      Math.asin(clamp(((p.indoors ? 2 : margin)-targetY)/reach,-1,1))));
+    const basePitch=lerp(airPitch,Math.min(p.pitch,waterline),immersion);
     const low = p.bodyY + HEIGHT*.21;
     function clearance(pitch: number) {
       const up = Math.sin(pitch), back = Math.cos(pitch);
@@ -204,7 +211,6 @@ export function followCamera(surface: Surfaces, coast=surface) {
         const y = targetY + up * d;
         const bottom = lerp(low,targetY,d/reach) + up*d;
         const s = surface(p.x + eye.x*d, p.z + eye.z*d, y + .4, .55, p.swimming);
-        if (p.swimming && targetY<0 && y>-.45) return Math.max(0,d-1.3);
         if (s.floor > bottom - .35) return Math.max(0, d - 1.3);
       }
       return reach;
@@ -220,7 +226,7 @@ export function followCamera(surface: Surfaces, coast=surface) {
     if (covered && free < need) {
       for (let a=Math.min(0,basePitch); a>=-.46 && free<need; a-=.055) tryAngle(a);
     }
-    const maximum = p.swimming ? waterline : overhead;
+    const maximum = lerp(overhead,waterline,immersion);
     for (let a=basePitch; free < need && a<maximum;) {
       a = Math.min(maximum,a+.065);
       tryAngle(a);
@@ -238,7 +244,6 @@ export function followCamera(surface: Surfaces, coast=surface) {
     if (Math.abs(free - arm) < .01) arm = free;
     eye.set(-sin*Math.cos(pitch),Math.sin(pitch),cos*Math.cos(pitch));
     eye.multiplyScalar(Math.max(arm, covered ? .45 : 4)).add(target);
-    if (p.swimming && targetY<0) eye.y = Math.min(eye.y,-.35);
     target.y = lerp(p.bodyY+HEIGHT*.55, targetY, smoothstep(arm,6,22));
     const changed = reset || lensChanged || !camera.position.equals(eye) || !lastTarget.equals(target);
     lastTarget.copy(target);

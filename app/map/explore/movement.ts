@@ -1,6 +1,8 @@
 import { MathUtils } from "three";
-import { lands, WORLD } from "../trail";
-import { bridges, PAD } from "../terrain";
+import { lands } from "../trail";
+import { bridges } from "../terrain";
+import { limits } from "../../../lib/geography";
+import { approachCape, capes } from "../capes";
 import type { Surfaces } from "./surfaces";
 
 export const HEIGHT = 8;
@@ -9,11 +11,8 @@ const MAX_ALTITUDE = 400;
 const RADIUS = 1.15, STEP = 1.85;
 export const GLIDE_HEIGHT = 2.7;
 export const SUBMERGED = -HEIGHT - 2;
-const { clamp, damp } = MathUtils;
-// The far side of the northern peak and a few rocks extend beyond the
-// illustrated atlas. Let the traveller circle them, including from the sea.
-const shore = PAD * .75;
-export const limits = { west:-shore, north:-shore, east:WORLD.w+shore, south:WORLD.h+shore };
+const { clamp, damp, lerp, smoothstep } = MathUtils;
+export { limits };
 
 // Arrive on an open stretch of the actual road or quay, facing the city.
 // Yaw is clockwise from north, as on the compass.
@@ -72,6 +71,11 @@ export function createMovement(surface: Surfaces) {
     p.distance = p.indoors ? 23 : 25;
   }
   function summon(region: string) {
+    const site=capes.find(site=>site.id===region);
+    if(site) {
+      const {x,z}=approachCape(site);
+      return place(x,z,-site.angle,site.pitch);
+    }
     place(...(arrivals[region] ?? arrivals.bilgewater));
     if(region==="ionia") p.distance=29;
   }
@@ -144,7 +148,9 @@ export function createMovement(surface: Surfaces) {
         s = bed;
         p.swimming = diving = true;
         p.flying = p.grounded = p.canDive = false;
-        p.vy = -25;
+        // Fold the glider before accelerating into the water. Keep any
+        // downward momentum from the approach, including a running dive.
+        p.vy = clamp(p.vy,-17,0);
       }
     }
     input.dive = false;
@@ -158,7 +164,10 @@ export function createMovement(surface: Surfaces) {
       const up = input.held || (s.land>SUBMERGED && s.floor===s.land) ||
         (!diving && !input.descend && p.y > SUBMERGED+.2);
       const vertical = up ? 1 : input.descend || diving ? -1 : 0;
-      p.vy = damp(p.vy,vertical*(input.sprint ? 40 : 25),7,dt);
+      // Displacing the surface slows the first stroke in both directions.
+      // At depth the swimmer regains full thrust and neutral buoyancy.
+      const thrust=lerp(input.sprint ? 19 : up ? 16 : 14, input.sprint ? 40 : 25, smoothstep(-p.y,5,15));
+      p.vy = damp(p.vy,vertical*thrust,7,dt);
       if (Math.abs(p.vy)<.04) p.vy = 0;
       const covered = s.ceiling < HEIGHT+GLIDE_HEIGHT;
       const top = covered ? Math.min(s.ceiling-HEIGHT,Math.max(SUBMERGED,s.floor)) : s.ceiling-HEIGHT;
@@ -174,7 +183,7 @@ export function createMovement(surface: Surfaces) {
         p.flying = p.water;
         p.grounded = !p.water;
         p.y = p.water ? GLIDE_HEIGHT : p.floor;
-        p.vy = 0;
+        p.vy = p.water && input.held ? Math.max(0,p.vy) : 0;
       }
     } else {
       advanceOnLand(dt, s, rising, !!(vx || vz));

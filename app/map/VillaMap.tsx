@@ -249,18 +249,28 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
           if(below) y=Math.max(2,Math.min(y,height-diameter-62));
           else y=Math.min(y,height-50);
         }
-        if (l.kind === "region" && heads.length) {
-          const gap = compact ? 23 : 36;
+        if (l.kind === "region") {
+          // At archipelago scale two ports can be closer together than
+          // their names. Reserve each label just like a player portrait.
+          const w=compact ? l.text.length*3.25+8 : l.text.length*4.65+25;
+          // Extend the outer labels away from the central straits before
+          // shifting anything vertically. Preserve the north/south order.
+          const spread=Math.max(0,Math.min(1,(1-zoom)/.42,(960-width)/360));
+          if(spread && x>0 && x<width) {
+            const side=Math.max(-1,Math.min(1,(x-width*.5)/(width*.12)));
+            x=Math.max(w,Math.min(width-w,x+side*spread*(w-8)));
+          }
           const center = y + (compact ? 18 : 24);
-          const nearby = heads.filter(h => Math.abs(h.x-s.x) < (compact ? 50 : 81));
-          const offsets = [0, ...nearby.flatMap(h => [h.y-center-gap, h.y-center+gap])];
+          const nearby = [
+            ...heads.filter(h=>Math.abs(h.x-x)<w+(compact?15:23)).map(h=>({y:h.y,gap:compact?26:36})),
+            ...regionBounds.filter(b=>Math.abs(b.x-x)<w+b.w+3).map(b=>({y:b.y,gap:compact?27:38})),
+          ];
+          const offsets = [0, ...nearby.flatMap(h => [h.y-center-h.gap, h.y-center+h.gap])];
           const best = offsets.sort((a,b) => Math.abs(a)-Math.abs(b)).find(d =>
             center+d > 12 && center+d < height-12 &&
-            nearby.every(h => Math.abs(h.y-center-d) >= gap-.01));
+            nearby.every(h => Math.abs(h.y-center-d) >= h.gap-.01));
           y += best ?? 0;
-        }
-        if (l.kind === "region") {
-          regionBounds.push({x:s.x,y:y+(compact?18:24),w:compact ? (l.text.length*3.1+10) : (l.text.length*4.5+22)});
+          regionBounds.push({x,y:y+(compact?18:24),w});
         }
         m.style.transform = `translate3d(${x}px, ${y}px, 0)`;
       });

@@ -3,6 +3,7 @@ import { POST } from "../app/api/voyage/route";
 import { GET } from "../app/api/art/route";
 import { kvGet } from "../lib/store";
 import { parseVisit, VISIT_TTL, type Visit, type VoyagePose } from "../lib/voyage";
+import { limits } from "../lib/geography";
 import { publishVisit } from "../lib/voyage-server";
 import { partyMembers, sameCompanions } from "../app/map/explore/companions";
 
@@ -54,7 +55,7 @@ describe("multiplayer exploration", () => {
     const message = { kind: "say", id: "m1", text: "  Coucou\nMax !  ", remaining: 1500 };
     const safe = parseVisit({ ...visit, xp: 9999, name: "invented", signal: { ...message, html: "x" } });
     expect(safe).toEqual({ ...visit, signal: { ...message, text: "Coucou Max !" } });
-    for (const change of [{ x: null }, { y: Infinity }, { z: -400 }, { facing: "2" }, { region: "villa" },
+    for (const change of [{ x: null }, { y: Infinity }, { z: limits.north-1 }, { facing: "2" }, { region: "villa" },
       { space: "sea" }, { space: "__proto__" }, { stance: "swim" }, { stance: ["air"] }]) {
       expect(parseVisit({ ...visit, pose: { ...pose, ...change } })).toBeUndefined();
     }
@@ -62,6 +63,18 @@ describe("multiplayer exploration", () => {
       expect(parseVisit({ ...visit, signal: { ...message, ...bad } })).toBeUndefined();
     }
     expect(parseVisit({ ...visit, leave: true, signal: message })?.pose).toBeUndefined();
+  });
+
+  it("uses the same outer coastline for the swimmer and the shared mooring",()=>{
+    for(const x of [limits.west, limits.east]) for(const z of [limits.north, limits.south]) {
+      const location={...pose,space:"sea",stance:"swim",x,z,y:-24,ship:{x,z,heading:1}};
+      const packet={...frame("A"),pose:location};
+      expect(parseVisit(packet)?.pose).toEqual(location);
+      for(const delta of [{x:x+Math.sign(x)},{z:z+Math.sign(z)}]) {
+        expect(parseVisit({...packet,pose:{...location,...delta}})).toBeUndefined();
+        expect(parseVisit({...packet,pose:{...location,ship:{...location.ship,...delta}}})).toBeUndefined();
+      }
+    }
   });
 
   it("hides private fields and expires old positions and signals even when the owner goes offline", async () => {

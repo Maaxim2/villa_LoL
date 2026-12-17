@@ -5,6 +5,7 @@ import { trimSails } from "../galleon";
 import { lanternsIn } from "../lanterns";
 import { secrets } from "../secrets";
 import { WORLD } from "../trail";
+import { waveHeight } from "../swell";
 import type { PartyMember } from "./companions";
 import { directionDelta, limits, type Movement, type Pose } from "./movement";
 import type { Surfaces } from "./surfaces";
@@ -86,9 +87,15 @@ export function sailing(group:THREE.Group,coast:Surfaces,movement:Movement) {
   let remaining=0,lookTime=0,jumping=false,bowView=false;
   function placeShip(time:number) {
     const underway=Math.abs(boat.knots)/MAX_KNOTS;
-    group.position.set(boat.x-X,.46+Math.sin(time*1.8)*.58,boat.z-Z);
-    group.rotation.set(.034*Math.sin(time*1.87)-boat.rudder*underway*.12,Math.PI/2-boat.heading,
-      .021*Math.sin(time*1.27)+underway*.021,"YXZ");
+    const x=boat.x-X,z=boat.z-Z,sin=Math.sin(boat.heading),cos=Math.cos(boat.heading);
+    const heave=(along:number,across:number)=>waveHeight(x+along*sin+across*cos,z-along*cos+across*sin,time);
+    const bow=heave(28,0), stern=heave(-28,0), port=heave(0,-9), starboard=heave(0,9);
+    group.position.set(x,.46+(bow+stern+port+starboard)*.25,z);
+    // The ballast damps short cross-waves. Limit heel so the helmsman
+    // stays over the wheel even on a crest at full rudder.
+    const roll=.033*Math.tanh((port-starboard)/.94);
+    group.rotation.set(roll-boat.rudder*underway*.12,Math.PI/2-boat.heading,
+      (bow-stern)/72+underway*.021,"YXZ");
     trimSails(group,time,boat.rudder);
     group.updateMatrixWorld(true);
     inverse.copy(group.matrixWorld).invert();

@@ -1,12 +1,15 @@
 import * as THREE from "three";
 import { fullScreen, rayLighting, screenRays } from "./rayTracing";
-import { refractionField, underwater } from "./explore/underwater";
+import { refractionField, underwater, waterline } from "./explore/underwater";
+import { waveSlopes } from "./swell";
 import { paving } from "./explore/paving";
 import type { TravellerLighting } from "./lanterns";
 import { travellerOcclusion } from "./travellerShadow";
 
+type ReefPass = (draw:(effects:THREE.Scene)=>void)=>void;
 type Frame = {
   changed:boolean; night:boolean; sun:THREE.Vector3; undersea?:boolean;
+  immersion?:number; reefPass?:ReefPass;
   seconds:number; hero?:TravellerLighting; poseChanged:boolean; conversation?:boolean; underground?:boolean;
 };
 
@@ -21,13 +24,15 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
   });
   const rays=rayLighting(view,small);
   const refraction:{value:THREE.DataTexture|null}={value:null};
+  const waveField:{value:THREE.DataTexture|null}={value:null};
   const shader = new THREE.ShaderMaterial({
     uniforms:{
       terrain:{value:view.texture}, distances:{value:view.depthTexture}, ...rays.localLights,
       units:{value:1}, range:{value:1}, perspectiveNear:{value:0}, night:{value:0},
       tracing:{value:false}, lighting:{value:rays.texture},
       underground:{value:false},undersea:{value:false},conversation:{value:false},
-      seconds:{value:0},inverseLens:{value:new THREE.Vector2()},refraction,
+      seconds:{value:0},inverseLens:{value:new THREE.Vector2()},refraction,waveField,
+      source:{value:new THREE.Vector3()},cloudPhoto:{value:null as THREE.Texture | null},
     },
     defines:{RAY_STEPS:small ? 7 : 12},
     depthFunc:THREE.AlwaysDepth,
@@ -133,6 +138,11 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
           c-=high*high/(1.-shoulder+high);
           vec3 haze = mix(vec3(.248,.41,.58),vec3(.025,.055,.118),night);
           c = mix(c,haze,1.-exp(-max(0.,eye-125.)*mix(.00056,.00091,night)));
+          if(eye>1230.) {
+            vec3 d=vec3((at*2.-1.)*inverseLens,-1.);
+            vec3 ray=normalize((vec4(d,0.)*viewMatrix).xyz);
+            c=mix(c,horizonColor(ray,source),smoothstep(1230.,2310.,eye));
+          }
         }
         // The animated speaker is drawn afterwards, in focus. The cached
         // mip chain gives distant lamps a soft circle of confusion.
@@ -151,6 +161,14 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
   });
   const screen = new THREE.Mesh(new THREE.PlaneGeometry(2,2),shader);
   screen.frustumCulled=false;
+  const reef=new THREE.WebGLRenderTarget(1,1,{colorSpace:THREE.SRGBColorSpace});
+  const lens=new THREE.Mesh(screen.geometry,new THREE.ShaderMaterial({
+    uniforms:{refraction,reef:{value:reef.texture},seconds:shader.uniforms.seconds,
+      night:shader.uniforms.night,immersion:{value:0}},
+    vertexShader:fullScreen,fragmentShader:waterline,
+    transparent:true,depthWrite:false,depthTest:false,
+  }));
+  lens.frustumCulled=false;
   const preparedEffects=new WeakSet<THREE.Scene>();
   let atlasReady=false;
   function compile(world:THREE.Scene,effects:THREE.Scene,camera:THREE.Camera) {
@@ -165,13 +183,44 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
       rays.prepare(renderer,camera);
     } finally { renderer.setRenderTarget(previous); }
   }
+  function drawLayer(effects:THREE.Scene,camera:THREE.Camera,undersea:boolean) {
+    shader.uniforms.undersea.value=undersea;
+    renderer.render(screen,camera);
+    renderer.autoClear=false;
+    renderer.render(effects,camera);
+    renderer.autoClear=true;
+  }
+  function sizeLens() {
+    const ratio=Math.min(1,Math.sqrt((small ? 820000 : 1800000)/(view.width*view.height)));
+    reef.setSize(Math.ceil(view.width*ratio),Math.ceil(view.height*ratio));
+  }
   return {
     texture:view.texture,
     depth:view.depthTexture!,
     localLights:rays.localLights,
-    prepare(world:THREE.Scene,effects:THREE.Scene,camera:THREE.Camera) {
+    seaLight(photo:THREE.Texture) {
+      shader.uniforms.cloudPhoto.value=photo;
+      return {caustics:refraction.value ??= refractionField(),slopes:waveField.value ??= waveSlopes()};
+    },
+    prepare(world:THREE.Scene,effects:THREE.Scene,camera:THREE.Camera,reefPass?:ReefPass) {
       if(preparedEffects.has(effects)) return;
       compile(world,effects,camera);
+      if(reefPass) {
+        // Warm both render-target colour spaces while the loading panel
+        // is up. Nothing is built or linked at the first water crossing.
+        sizeLens();
+        renderer.compile(lens,camera);
+        reefPass(layer=>{
+          renderer.compile(layer,camera);
+          const previous=renderer.getRenderTarget();
+          try {
+            renderer.setRenderTarget(reef);
+            renderer.compile(screen,camera);
+            renderer.compile(layer,camera);
+          } finally { renderer.setRenderTarget(previous); }
+          preparedEffects.add(layer);
+        });
+      }
       const gl=renderer.getContext(),parallel=gl.getExtension("KHR_parallel_shader_compile");
       const programs=renderer.info.programs?.slice() ?? [];
       // Poll from the existing animation loop so leaving the map cancels
@@ -199,11 +248,11 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
       view.setSize(width,height);
     },
     draw(world:THREE.Scene,effects:THREE.Scene,camera:THREE.OrthographicCamera | THREE.PerspectiveCamera,
-      {changed,night,sun,undersea=false,seconds,hero,poseChanged,conversation=false,underground=false}:Frame) {
+      {changed,night,sun,undersea=false,immersion=0,reefPass,seconds,hero,poseChanged,conversation=false,underground=false}:Frame) {
       shader.uniforms.seconds.value=seconds;
       shader.uniforms.conversation.value=conversation;
       shader.uniforms.underground.value=underground;
-      shader.uniforms.undersea.value=undersea;
+      shader.uniforms.source.value.copy(sun);
       if (undersea || underground) refraction.value ??= refractionField();
       if(changed) {
         if(camera instanceof THREE.OrthographicCamera ? !atlasReady : !preparedEffects.has(effects)) {
@@ -227,15 +276,29 @@ export function backdrop(renderer: THREE.WebGLRenderer, small:boolean) {
         if(shader.uniforms.tracing.value) rays.draw(renderer,camera,sun,undersea ? undefined : hero);
         else rays.cast(renderer,camera,sun,undersea ? undefined : hero,false);
       }
+      // Both views use the same camera, cached depth, and animated pose.
+      // Only the few frames at the interface need a second effects pass.
+      const crossing=immersion>0 && immersion<1;
+      if(crossing && reefPass) {
+        sizeLens();
+        renderer.setRenderTarget(reef);
+        reefPass(layer=>drawLayer(layer,camera,true));
+      }
       renderer.setRenderTarget(null);
-      renderer.render(screen,camera);
-      renderer.autoClear=false;
-      renderer.render(effects,camera);
-      renderer.autoClear=true;
+      drawLayer(effects,camera,undersea);
+      if(crossing && reefPass) {
+        lens.material.uniforms.immersion.value=immersion;
+        renderer.autoClear=false;
+        renderer.render(lens,camera);
+        renderer.autoClear=true;
+      }
     },
     dispose() {
       rays.dispose();
+      reef.dispose();
+      lens.material.dispose();
       refraction.value?.dispose();
+      waveField.value?.dispose();
       view.dispose();
       screen.geometry.dispose();
       shader.dispose();

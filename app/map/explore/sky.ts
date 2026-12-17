@@ -5,13 +5,19 @@ import type { Textures } from "./textures";
 // Shared by the directional light, sky disc and its reflection in the sea.
 const sun = new THREE.Vector3(-920,890,410), moon = new THREE.Vector3(730,890,410);
 export const lightPosition = (night:boolean) => night ? moon : sun;
-export const horizonColor = "mix(vec3(.68,.598,.495),vec3(.027,.062,.123),night)";
 
 // Upper hemisphere of the Kloofendal sky. Its photographed sun is at
 // u=.602, elevation 38°. Rotate the panorama with the actual light and
 // match the elevation without moving the horizon or the zenith.
 export const skySample = `
   uniform sampler2D cloudPhoto;
+  // Match hill silhouettes, open water and the sky at the far plane.
+  // Haze is warmer looking into the sun than looking out to sea.
+  vec3 horizonColor(vec3 ray,vec3 source) {
+    float glow=pow(max(0.,dot(ray.xz,normalize(source.xz))),3.);
+    vec3 day=vec3(.367,.543,.69)+vec3(.352,.105,.006)*glow;
+    return mix(day,vec3(.018,.048,.098)+vec3(.027,.046,.078)*glow,night);
+  }
   vec3 cloudsAt(vec3 ray,vec3 source,float lod) {
     float u=.602+(atan(ray.z,ray.x)-atan(source.z,source.x))*.159155;
     float v=.63662*asin(clamp(ray.y,0.,1.));
@@ -67,7 +73,7 @@ export function horizon(textures:Textures) {
       void main() {
         vec3 ray = normalize(direction);
         float y = max(ray.y,0.);
-        vec3 horizon = ${horizonColor};
+        vec3 horizon=horizonColor(ray,source);
         vec3 middle = mix(vec3(.142,.405,.738),vec3(.006,.019,.073),night);
         vec3 zenith = mix(vec3(.023,.12,.38),vec3(.001,.003,.021),night);
         vec3 sky = mix(horizon,middle,1.-exp(-y*6.));
@@ -92,7 +98,7 @@ export function horizon(textures:Textures) {
         clouds *= 1.26 - .64*smoothstep(.55,.89,density);
         clouds += light*exp(-d*3.)*mix(.48,.12,night);
         sky = mix(sky,clouds,cover*(ready?.096:.88));
-        gl_FragColor = vec4(mix(horizon,sky,smoothstep(0.,.09,y)),1.);
+        gl_FragColor = vec4(mix(horizon,sky,smoothstep(.0,.062,y)),1.);
         #include <colorspace_fragment>
       }`,
   });

@@ -9,68 +9,59 @@ import type { Pose } from "./movement";
 
 // Swim north from the sand bank through the gate, towards the harbour.
 export const reef = { x: 437, z: 852, y: -38, yaw: -.12, pitch: .12 };
-const gates = [[433,821,0],[1084,373,.68],[646,990,-.72],[168,339,-1.23],[1484,668,1.66]];
+const gates = [[433,821,0],[1084,373,.68],[646,990,-.72],[168,339,-1.23],[1484,668,1.66],
+  [-140,1030,.45],[-54,-32,-.46],[450,-385,.61],[1346,-418,.2],[1807,439,1.5],[714,1424,-.14]];
 const {clamp,smoothstep} = THREE.MathUtils;
 
-function sand() {
-  const size=512, rand=mulberry32(512);
-  const bytes=new Uint8Array(size*size*4);
-  for (let i=0;i<size*size;i++) {
-    const u=i%size/size, v=Math.floor(i/size)/size;
-    const wave = v*19 + .56*Math.sin(tau*(u*2+v)) + .3*Math.sin(tau*(3*v-u*4)) + .13*Math.sin(tau*(u*8+v*5));
-    const s = .82 + .106*Math.cos(tau*wave) + .046*Math.cos(tau*wave*2-.82) + .11*(rand()-.5);
-    const speck = rand()>.994 ? .48 : 1;
-    bytes.fill(clamp(s*speck*255,0,255),4*i,4*i+3);
-    bytes[4*i+3]=255;
-  }
-  const map=new THREE.DataTexture(bytes,size,size);
-  map.wrapS=map.wrapT=THREE.RepeatWrapping;
-  map.generateMipmaps=true;
-  map.magFilter=THREE.LinearFilter;
-  map.minFilter=THREE.LinearMipmapLinearFilter;
-  map.anisotropy=4;
-  map.needsUpdate=true;
-  return map;
-}
-
-function bottom(t:Terrain, map:THREE.Texture) {
-  const g=new THREE.PlaneGeometry(SPAN.w,SPAN.h,GRID.w-1,GRID.h-1).rotateX(-Math.PI/2);
-  const colors=[], faces=[];
-  const rows:number[]=[];
+// The last 210 units of a ray already fade into deep water. Keep one
+// reusable patch centred on the camera, snapped by 16 cells so its
+// interior vertices, normals and UVs stay fixed in world coordinates.
+function bottom(t:Terrain) {
+  const size=128, stride=size+1;
+  const g=new THREE.PlaneGeometry(1,1,size,size);
+  const {position,normal}=g.attributes;
+  const colors=new THREE.BufferAttribute(new Float32Array(position.count*3),3);
+  const faces=g.index!;
+  g.setAttribute("color",colors);
   const light=new THREE.Color(0xecc890), blue=new THREE.Color(0x497e8a), dark=new THREE.Color(0x1e455d);
-  const c=new THREE.Color(), vertex=g.attributes.position;
-  for (let i=0;i<t.height.length;i++) {
-    const col=i%GRID.w, row=Math.floor(i/GRID.w);
-    if (!col) rows.push(faces.length);
-    const h=t.height[i], x=col*CELL-PAD, z=row*CELL-PAD;
-    vertex.setY(i,h);
-    // Continue the sand into the haze beyond the navigable edge.
-    if (!col || col===GRID.w-1) vertex.setX(i,vertex.getX(i)*1.48);
-    if (!row || row===GRID.h-1) vertex.setZ(i,vertex.getZ(i)*1.48);
-    g.attributes.uv.setXY(i,vertex.getX(i)/38,vertex.getZ(i)/38);
-    const slope=Math.hypot((t.height[i-1]??h)-(t.height[i+1]??h),(t.height[i-GRID.w]??h)-(t.height[i+GRID.w]??h))/(2*CELL);
-    const patch=noise(x/54,z/42)+.42*noise(x/17,z/14);
-    c.copy(light).lerp(blue,smoothstep(patch+slope,-.1,1.24)).lerp(dark,smoothstep(slope,.65,1.4))
-      .multiplyScalar(1.05+.28*noise(x/5,z/6));
-    colors.push(c.r,c.g,c.b);
-    if (row && col && Math.max(h,t.height[i-1],t.height[i-GRID.w],t.height[i-GRID.w-1])<=0) {
-      // The coast already contains all cells that cross the waterline.
-      faces.push(i-GRID.w-1,i-1,i-GRID.w,i-1,i,i-GRID.w);
-    }
-  }
-  g.setAttribute("color",new THREE.Float32BufferAttribute(colors,3));
-  g.setIndex(faces);
-  g.computeVertexNormals();
-  const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({map,bumpMap:map,bumpScale:.38,vertexColors:true,roughness:.89}));
+  const c=new THREE.Color(), n=new THREE.Vector3();
+  const mesh=new THREE.Mesh(g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.89}));
+  mesh.frustumCulled=false;
   mesh.userData.finish="seafloor";
-  // Rows are contiguous even though dry cells have no triangles. Beyond
-  // 210 units the water is opaque, so do not submit the whole sea floor.
-  return {mesh,update(camera:THREE.Camera){
-    const row=(camera.position.z+SPAN.h/2)/CELL;
-    const start=rows[Math.max(0,Math.floor(row)-55)]??0;
-    const end=rows[Math.ceil(row)+55]??faces.length;
-    g.setDrawRange(start,end-start);
-  }};
+  let left=Infinity,top=Infinity;
+  function update(camera:THREE.Camera) {
+    const x0=16*Math.round((camera.position.x+SPAN.w/2)/(CELL*16))-size/2;
+    const z0=16*Math.round((camera.position.z+SPAN.h/2)/(CELL*16))-size/2;
+    if(left===x0 && top===z0) return;
+    left=x0;
+    top=z0;
+    let count=0;
+    const heights=t.height;
+    for(let j=0;j<=size;j++) for(let i=0;i<=size;i++) {
+      const col=clamp(i+left,1,GRID.w-2), row=clamp(j+top,1,GRID.h-2);
+      const k=row*GRID.w+col, v=j*stride+i;
+      const x=(i+left)*CELL-PAD, z=(j+top)*CELL-PAD, h=heights[k];
+      position.setXYZ(v,x-WORLD.w/2,h,z-WORLD.h/2);
+      if(h>0) continue;
+      const dx=heights[k-1]-heights[k+1], dz=heights[k-GRID.w]-heights[k+GRID.w];
+      n.set(dx,2*CELL,dz).normalize();
+      normal.setXYZ(v,n.x,n.y,n.z);
+      const slope=Math.hypot(dx,dz)/(2*CELL);
+      const patch=noise(x/54,z/42)+.42*noise(x/17,z/14);
+      c.copy(light).lerp(blue,smoothstep(patch+slope,-.1,1.24)).lerp(dark,smoothstep(slope,.65,1.4))
+        .multiplyScalar(1.05+.28*noise(x/5,z/6));
+      colors.setXYZ(v,c.r,c.g,c.b);
+      // The coast owns all triangles straddling sea level.
+      if(j && i && Math.max(heights[k-1],heights[k-GRID.w],heights[k-GRID.w-1])<=0) {
+        faces.setXYZ(count,v-stride-1,v-1,v-stride);
+        faces.setXYZ(count+3,v-1,v,v-stride);
+        count+=6;
+      }
+    }
+    g.setDrawRange(0,count);
+    for(const a of [position,normal,colors,faces]) a.needsUpdate=true;
+  }
+  return {mesh,update};
 }
 
 /** Broken galleries sit on the actual seabed. The same instanced arches
@@ -82,6 +73,7 @@ function galleries(t:Terrain) {
     const x=(u:number,v=0)=>cx+u*Math.cos(a)+v*Math.sin(a);
     const z=(u:number,v=0)=>cz-u*Math.sin(a)+v*Math.cos(a);
     const y=terrainHeight(t,cx,cz,true);
+    if(y>-25) continue;
     const h=Math.min(-y-7,43);
     put("arch","jade",cx,y,cz,36,h,6,a);
     for(const s of [-1,1]) {
@@ -199,7 +191,7 @@ function coralGarden(t:Terrain,small:boolean) {
       grow(i<2?0:i<5?k:3,x+r*Math.cos(a),z+r*Math.sin(a),(.3+rand()*.86)*size);
     }
   }
-  for(let i=0;i<3600;i++) {
+  for(let i=0;i<(small ? 6600 : 9300);i++) {
     const x=rand()*SPAN.w-PAD,z=rand()*SPAN.h-PAD;
     if (terrainHeight(t,x,z,true)>-10) continue;
     if (noise(x/68,z/62)<-.14) grow(3,x,z,2+rand()*12);
@@ -234,9 +226,9 @@ function coralGarden(t:Terrain,small:boolean) {
 }
 
 export function seabed(t:Terrain, small:boolean) {
-  const map=sand(), garden=coralGarden(t,small);
+  const garden=coralGarden(t,small);
   const ruins=galleries(t), group=new THREE.Group();
-  const bed=bottom(t,map);
+  const bed=bottom(t);
   group.add(bed.mesh,garden.group,ruins);
   return {
     group,obstacles:buildSurfaces(-Infinity,ruins),
@@ -244,6 +236,6 @@ export function seabed(t:Terrain, small:boolean) {
       bed.update(camera);
       garden.visibility.update(camera,p);
     },
-    dispose:()=>map.dispose(),
+    dispose:()=>garden.visibility.dispose(),
   };
 }

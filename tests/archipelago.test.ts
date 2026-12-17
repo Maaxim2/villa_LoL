@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { DepthTexture, LessEqualCompare, Matrix4, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Texture, Vector3 } from "three";
 import { runningWater, streams } from "../app/map/water";
+import { waveHeight, immersionAt } from "../app/map/swell";
+import { soundscape } from "../app/map/explore/ambience";
 import { course, discharge, spring } from "../app/map/headwaters";
 import { buildSurfaces, terrainHeight } from "../app/map/explore/surfaces";
 import { pagodaRoof, roofHeight, soffitHeight } from "../app/map/pagoda";
@@ -17,6 +19,43 @@ import { ELO_BASE, ELO_SUMMIT } from "../lib/elo";
 describe("relief of the atlas", () => {
   const terrain = buildTerrain();
   const elevation = routeElevation(terrain);
+  it("measures immersion against the moving crests even at the edge of the chart",()=>{
+    const eye=new Vector3();
+    for (const [x,z] of [[-1440,-1160],[-494,392],[0,0],[1430,1164]]) {
+      for (let i=0;i<60;i++) {
+        const time=i*.15, y=waveHeight(x,z,time);
+        expect(Math.abs(y)).toBeLessThan(1.6);
+        expect(Math.abs(y-waveHeight(x,z,time+1/60))).toBeLessThan(.11);
+        expect(immersionAt(eye.set(x,y+3,z),time)).toBeCloseTo(0);
+        expect(immersionAt(eye.set(x,y,z),time)).toBeCloseTo(.5);
+        expect(immersionAt(eye.set(x,y-3,z),time)).toBeCloseTo(1);
+      }
+    }
+  });
+
+  it("follows the coast, wind, rigging, listener orientation and dive when mixing the ambience",()=>{
+    const s=streams[0],distance=s.lip+s.reach;
+    const listener={x:course(s,distance).x-16,z:s.z+distance,bodyY:1,speed:0,vy:0,yaw:0,flying:false};
+    const ship={x:274,z:862,heading:1,knots:22,rudder:0,blocked:false};
+    const air=soundscape(terrain,listener,0,"coast",ship);
+    expect(air.waterfall).toBeGreaterThan(.9);
+    expect(air.fallPan).toBeGreaterThan(.7);
+    expect(soundscape(terrain,{...listener,yaw:Math.PI},0,"coast",ship).fallPan).toBeCloseTo(-air.fallPan);
+    const high=soundscape(terrain,{...listener,bodyY:300,flying:true,speed:93},0,"coast",ship);
+    expect(high.wind).toBeGreaterThan(air.wind*3);
+    expect(high.shore+high.waterfall+high.woods).toBe(0);
+    const aboard={...listener,x:ship.x,z:ship.z,bodyY:12};
+    const surf=soundscape(terrain,aboard,0,"coast",ship);
+    expect(surf.shore).toBeGreaterThan(.9);
+    expect(surf.wake).toBeGreaterThan(.7);
+    const offshore=soundscape(terrain,{...aboard,x:-690,z:-690},0,"coast",ship);
+    expect(offshore).toMatchObject({sea:1,shore:0,woods:0,hull:0,wake:0});
+    expect(soundscape(terrain,aboard,.5,"coast",ship).shore).toBeCloseTo(surf.shore*.5);
+    const sea=soundscape(terrain,{...aboard,bodyY:-20,vy:-15},1,"coast",ship);
+    expect(sea.wind+sea.shore+sea.sea+sea.waterfall+sea.wake+sea.woods).toBe(0);
+    expect(sea.stroke).toBeGreaterThan(0);
+    expect(soundscape(terrain,aboard,0,"zaun",ship)).toMatchObject({room:1,machinery:1,shore:0,wind:0,hull:0});
+  });
   it("supports landing on a pagoda and walking beneath the raised corners",()=>{
     const world=new Scene(), roof=new Mesh(pagodaRoof(),new ShaderMaterial());
     roof.name="eaves";
@@ -135,13 +174,13 @@ describe("relief of the atlas", () => {
     }
   });
 
-  it("keeps all seven waterfall sheets downhill from ridge to open water", () => {
+  it("keeps the original and outer waterfall sheets downhill from ridge to open water", () => {
     const scene = new Scene();
     const shadows = travellerShadow(false);
     const water = runningWater(scene,terrain,new Texture(),new DepthTexture(1,1),shadows.uniforms);
     const falls = scene.children.filter((o): o is Mesh<PlaneGeometry,ShaderMaterial> =>
       o.name==="waterfall" && o instanceof Mesh && o.material.transparent && o.geometry instanceof PlaneGeometry);
-    expect(falls).toHaveLength(7);
+    expect(falls).toHaveLength(12);
     expect(falls).toHaveLength(streams.length);
     for(const {geometry} of falls) {
       const stride = geometry.parameters.widthSegments+1;
@@ -165,7 +204,20 @@ describe("relief of the atlas", () => {
     const depth = new DepthTexture(1,1);
     const shadows = travellerShadow(true);
     const water = runningWater(scene,terrain,new Texture(),depth,shadows.uniforms);
-    const sea = (scene.children[0] as Mesh<PlaneGeometry,ShaderMaterial>).material.uniforms;
+    const ocean=scene.children[0] as Mesh<PlaneGeometry,ShaderMaterial>;
+    const sea=ocean.material.uniforms;
+    const overview=ocean.geometry;
+    water.setSky(new Texture(),{caustics:new Texture(),slopes:new Texture()});
+    expect(ocean.geometry.index!.count).toBeGreaterThan(10000);
+    water.splash(274,884,3,1);
+    water.animate(3.2);
+    const spray=scene.getObjectByName("embruns")!;
+    expect(spray.visible).toBe(true);
+    expect(sea.impact.value.y).toBeCloseTo(waveHeight(274-WORLD.w/2,884-WORLD.h/2,3));
+    water.animate(4.5);
+    expect(spray.visible).toBe(false);
+    water.setSky();
+    expect(ocean.geometry).toBe(overview);
     expect(sea.tracing.value).toBe(false);
     expect(sea.shadowAtlas).toBe(shadows.uniforms.shadowAtlas);
     expect(sea.shadowAtlas.value.compareFunction).toBe(LessEqualCompare);

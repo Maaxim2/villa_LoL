@@ -1,10 +1,12 @@
 /** Heights in atlas pixels. Positive heights are dry, depth drives reef colour. */
 import { anchors, lands, WORLD } from "./trail";
 import { riverBed, streams } from "./headwaters";
+import { OFFSHORE } from "../../lib/geography";
+import { capes, clearing } from "./capes";
 
 export const CELL = 4;
-// Extra water and the far side of the northern peak are visible when orbiting.
-export const PAD = 144;
+// Continue the floor beyond the last point accessible to the camera.
+export const PAD = OFFSHORE + 64;
 export const SPAN = { w: WORLD.w + PAD*2, h: WORLD.h + PAD*2 };
 export const GRID = { w: SPAN.w / CELL + 1, h: SPAN.h / CELL + 1 };
 export const BEACONS = [[365, 117], [780, 891], [1310, 758]];
@@ -102,6 +104,40 @@ const shores: [number, number, number, ...Shelf[]][] = [
     [1482,323,44,30,26], [1171,82,54,27,42], [1315,54,104,121,59]],
 ];
 
+// Extend the islands away from the shipping lanes. Overlapping ridges
+// enclose lagoons, with a second route around each headland by sea.
+const hinterland: Shelf[][] = [
+  // Bilgewater — a horseshoe of palm beaches and an offshore barrier reef.
+  [[-36,754,158,113,36],[-234,785,177,154,58],[-399,889,152,229,50],
+    [-416,1137,187,172,40],[-243,1232,192,109,26],[-48,1215,111,63,18],
+    [-513,649,69,55,26],[-32,984,68,31,16],[101,1087,46,24,14],
+    [157,1371,110,66,33],[256,1434,96,59,25],[-146,1544,149,72,29]],
+  // Ionia — coastal mountains with two wooded valleys opening to the east.
+  [[165,354,135,80,40],[-14,270,154,153,39],[-228,315,198,116,54],
+    [-463,199,116,205,69],[-311,84,188,109,46],[-367,-107,114,169,72],
+    [-212,-205,198,163,58],[11,-309,177,134,48],[147,-205,129,111,34],
+    [338,-330,81,66,32],[-516,-442,93,76,45],[57,-533,110,41,26]],
+  // Demacia — a spur from the southern foothills and a long broken fjord.
+  [[732,806,47,104,28],[743,923,69,65,41],[772,1022,52,81,24],
+    [836,1159,129,143,41],[1027,1231,195,126,56],[1141,1427,122,169,61],
+    [941,1511,170,84,48],[616,1305,150,108,33],[546,1469,86,142,58],
+    [698,1584,81,39,19],[1216,1044,56,41,32]],
+  // Noxus — a lava spine interrupted by bays of black sand.
+  [[869,38,116,142,37],[724,-81,171,128,56],[525,-178,112,111,48],
+    [653,-331,124,165,76],[855,-443,218,122,67],[1062,-405,137,123,54],
+    [1049,-216,76,77,43],[388,-557,89,47,31],[1287,-522,62,54,32]],
+  // Piltover — terraced capes east of the port, facing the southern strait.
+  [[1537,546,139,92,42],[1715,638,151,154,52],[1851,825,134,166,43],
+    [1990,671,129,111,63],[1636,923,186,99,47],[1484,1051,137,144,36],
+    [1587,1239,166,129,45],[1849,1314,109,68,34],[1948,1453,128,112,48],
+    [2067,1021,76,41,22],[1514,1550,79,71,29]],
+  // Targon — glacial cirques, narrow cols and a chain of sea stacks.
+  [[1510,132,156,98,57],[1686,53,119,174,62],[1589,-172,170,147,72],
+    [1406,-258,96,89,43],[1749,-320,167,136,68],[1929,-397,150,161,58],
+    [2028,-143,83,133,64],[2018,103,116,142,61],[1885,286,86,74,37],
+    [2080,410,58,43,33],[1582,-555,95,47,31]],
+];
+
 // The last field is the crater radius, if any.
 export const peaks = [
   [106,693,60,92], [337,677,49,60], [369,260,68,124], [432,315,40,73],
@@ -109,6 +145,13 @@ export const peaks = [
   [707,158,66,118,10], [927,164,92,158,15], [1006,182,53,75],
   [1173,88,36,55], [1212,209,71,84], [1406,169,83,115], [1463,215,58,75],
   [1277,138,88,102], [1357,92,55,72], [1315,22,82,151],
+  [-278,748,116,98],[-445,892,99,73],[-388,1123,99,62],[145,1378,60,44],
+  [-466,156,127,148],[-338,69,84,84],[-288,-144,135,104],[10,-310,93,65],
+  [972,1220,136,98],[1103,1333,105,117],[1148,1492,86,84],[533,1471,83,103],
+  [701,-70,93,104],[625,-306,119,157,22],[812,-452,119,83],[1041,-396,101,135,14],
+  [1737,655,111,81],[1999,684,101,113],[1483,1052,94,105],[1652,1274,92,77],
+  [1661,36,124,116],[1559,-183,140,165],[1716,-327,129,139],
+  [1916,-427,142,157],[1989,60,109,126],[2036,170,93,86],
 ];
 
 /** The local waterfront curves east from Bilgewater's centre. */
@@ -126,8 +169,9 @@ export function buildTerrain(): Terrain {
   }
   shores.forEach(([w, h, top, ...satellites], z) => {
     const { x, y } = lands[z];
-    const shelves: Shelf[] = [[x,y,w,h,top], ...satellites];
-    for (const [cx, cy, rx, ry, level] of shelves) {
+    const shelves: Shelf[] = [[x,y,w,h,top], ...satellites, ...hinterland[z]];
+    for (const [index, [cx, cy, rx, ry, level]] of shelves.entries()) {
+      const wild = index > satellites.length;
       const margin = 94;
       for (let row = Math.max(0, Math.floor((cy-ry-margin+PAD)/CELL)); row < GRID.h && row*CELL < cy+ry+margin+PAD; row++) {
         for (let col = Math.max(0, Math.floor((cx-rx-margin+PAD)/CELL)); col < GRID.w && col*CELL < cx+rx+margin+PAD; col++) {
@@ -135,10 +179,12 @@ export function buildTerrain(): Terrain {
           const dx = col*CELL-PAD-cx, dy = row*CELL-PAD-cy;
           const radius = Math.hypot(dx/rx, dy/ry);
           const edge = radius < 1 ? Math.min(rx, ry) : Math.hypot(dx,dy)/radius;
-          const d = (1-radius)*edge + coast[i];
+          const X=dx+cx, Z=dy+cy;
+          const d = (1-radius)*edge + coast[i] + (wild ? 25*noise(X/146,Z/123) : 0);
           // Gentle scree at the water's edge, steep faces and a rounded lip on top.
-          const slope = 1.65 + .44 * noise(col / 24, row / 24);
-          const rise = d * slope, top = level + coast[i]*.29;
+          const slope = wild ? .97+.62*noise(X/102,Z/94) : 1.65+.44*noise((X+144)/96,(Z+144)/96);
+          const rise = d * slope;
+          const top = level + coast[i]*.29 + (wild ? noise(X/109,Z/83)*level*.34 : 0);
           const lip = Math.max(0, 1 - Math.abs(top-rise)/14);
           const value = d < 0 ? d : Math.min(top, rise) - lip*lip*3.5;
           if (value > height[i]) { height[i] = value; zone[i] = z; }
@@ -147,9 +193,8 @@ export function buildTerrain(): Terrain {
     }
   });
   for (const [cx, cy, r, h, crater = 0] of peaks) {
-    for (let row = 0; row < GRID.h; row++) {
-      if (Math.abs(row*CELL-PAD-cy) > r) continue;
-      for (let col = 0; col < GRID.w; col++) {
+    for (let row = Math.ceil((cy-r+PAD)/CELL); row*CELL<=cy+r+PAD; row++) {
+      for (let col = Math.ceil((cx-r+PAD)/CELL); col*CELL<=cx+r+PAD; col++) {
         const i = row*GRID.w + col;
         const x = col*CELL-PAD-cx, y = row*CELL-PAD-cy;
         const d = Math.hypot(x, y);
@@ -159,6 +204,17 @@ export function buildTerrain(): Terrain {
           + Math.abs(noise(x/18,y/23))*.13 - .055;
         const t = Math.max(0,(d-crater)/(r-crater));
         height[i] += (1-t) * (h*(1+ridge*Math.min(1,t*5)) + coast[i]);
+      }
+    }
+  }
+  // Level each lookout and feather the path back into the hillside.
+  for (const site of capes) {
+    const level=height[Math.round((site.z+PAD)/CELL)*GRID.w+Math.round((site.x+PAD)/CELL)];
+    for(let row=Math.floor((site.z+PAD-116)/CELL); row*CELL<=site.z+PAD+116; row++) {
+      for(let col=Math.floor((site.x+PAD-116)/CELL); col*CELL<=site.x+PAD+116; col++) {
+        const k=row*GRID.w+col;
+        const d=Math.min(1,Math.max(0,clearing(site,col*CELL-PAD,row*CELL-PAD)/26));
+        height[k]=level+(height[k]-level)*d*d*(3-2*d);
       }
     }
   }

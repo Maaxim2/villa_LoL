@@ -41,7 +41,9 @@ si la réduction des animations est activée sur l’appareil. Le lien `/?vue=re
 Dans **Relief 3D**, sélectionne une région et choisis **Invoquer un personnage** pour explorer l’archipel
 à la troisième personne. Tu peux marcher sur les quais et les ponts, survoler les reliefs et te poser sur
 les îles. Le planeur s’ouvre automatiquement au-dessus de l’eau. La mini-carte permet de rejoindre
-une région, le **récif englouti**, **Zaun**, un champion ou la porte d’un bâtiment principal.
+une région, le **récif englouti**, le **galion**, **Zaun**, un champion ou la porte d’un bâtiment principal.
+Les six repères numérotés de **Voyage rapide** donnent accès aux nouvelles côtes, du phare des
+Brisants aux aiguilles de Givre. Pour voir l’archipel entier en relief, dézoome avec le bouton **−**.
 Les déplacements sont libres. Ton pion avance quand tu gagnes de l’Elo.
 
 ### Les huit trésors de l’exploration
@@ -132,6 +134,9 @@ dans WebGL. Un objet hors champ peut donc disparaître des reflets. L’option e
 - **Plongée** — Au ras de l’eau, quand « Plonger » apparaît, appuie sur **C** ou sur la double flèche.
   Maintiens pour descendre, relâche pour nager à profondeur constante et maintiens **Espace** ou
   **Remonter** pour sortir de l’eau. Sous un quai ou une voûte, nage d’abord à découvert.
+- **Sons d’ambiance** — Le haut-parleur en haut à droite permet de couper ou de réactiver le son.
+  Ouvre **Commandes** avec **?** pour régler le volume. Le navigateur mémorise ce réglage.
+  Le ressac, les cascades et le vent s’atténuent à mesure que tu plonges.
 - **Bâtiments** — Approche-toi d’une porte au losange turquoise puis appuie sur **E** ou **Entrer**.
   Tu peux marcher et sauter dans la salle. **Sortir** te ramène devant la même porte.
   La touche **E** permet aussi de sortir si aucun trésor ni habitant n’est à portée.

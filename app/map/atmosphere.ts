@@ -1,5 +1,6 @@
 import * as THREE from "three";
-import { groundY, mulberry32, type Terrain } from "./terrain";
+import { groundY, mulberry32, peaks, type Terrain } from "./terrain";
+import { capes } from "./capes";
 import { lands, WORLD } from "./trail";
 
 const halfX=WORLD.w/2, halfZ=WORLD.h/2;
@@ -10,7 +11,13 @@ function weather(scene:THREE.Scene,t:Terrain, elapsed:{value:number}){
   const rand=mulberry32(37);
   const position:number[]=[], params:number[]=[];
   // centre X/Z, area, particle type, number
-  for(const [x,z,r,kind,n] of [[325,386,162,0,350],[707,158,43,1,118],[927,164,50,1,161],[1315,160,169,2,655]]){
+  const areas=[[325,386,162,0,350],[1315,160,169,2,655]];
+  for(const [x,z,r,,crater] of peaks) if(crater) areas.push([x,z,r*.56,1,crater*11]);
+  for(const {x,z,region} of capes) {
+    if(region==="ionia") areas.push([x,z,165,0,420]);
+    if(region==="targon") areas.push([x,z,217,2,920]);
+  }
+  for(const [x,z,r,kind,n] of areas){
     for(let i=0;i<n;i++){
       const a=rand()*Math.PI*2, d=Math.sqrt(rand())*r;
       const X=x+d*Math.cos(a), Z=z+d*Math.sin(a)*.78;
@@ -116,7 +123,7 @@ export function atmosphere(scene:THREE.Scene,t:Terrain, mist:THREE.Texture){
   for (const [x,z,h] of [[1154,481,26],[1181,589,25],[1332,600,26],[1404,516,48]]) {
     plume(x+8,groundY(t,x,z)+h+19,z-7,false);
   }
-  for(const [x,z] of [[927,164],[707,158]]) plume(x,groundY(t,x,z)+7,z,true);
+  for(const [x,z,,,crater] of peaks) if(crater) plume(x,groundY(t,x,z)+7,z,true);
 
   // The brass gimbals turn about their own axes, centred on the observatory.
   const centre=lands.find(l=>l.id==="piltover")!;
