@@ -6,9 +6,22 @@ import type { Door } from "./doorways";
 import { createMovement, directionDelta, HEIGHT, limits, type Pose } from "./movement";
 import type { Surfaces } from "./surfaces";
 import type { Textures } from "./textures";
-import { traveller } from "./traveller";
+import { traveller, type TravellerModels } from "./traveller";
 
 export type PartyMember = Companion & { profile: Explorer };
+
+/** A server heartbeat need not rebuild the HUD or wake a stationary scene.
+ * The server removes expired signals. Their countdown is not displayed. */
+export function sameCompanions(previous:Companion[], next:Companion[]) {
+  return previous.length===next.length && next.every(({puuid,pose:b,signal:s})=>{
+    const before=previous.find(p=>p.puuid===puuid);
+    if (!before) return false;
+    const {pose:a,signal:r}=before;
+    return a.x===b.x && a.y===b.y && a.z===b.z && a.facing===b.facing &&
+      a.space===b.space && a.region===b.region && a.stance===b.stance &&
+      r?.id===s?.id && r?.kind===s?.kind && r?.to===s?.to && r?.text===s?.text;
+  });
+}
 
 /** Match only known profiles. Keep a stable order even if the storage
  * backend reorders its rows, so co-located avatars keep their positions. */
@@ -78,13 +91,17 @@ const { damp } = THREE.MathUtils;
 
 /** Remote poses are interpolated in the effects pass, between network
  * samples. No remote client can move the local character or block a door. */
-export function companions(surface: Surfaces, textures: Textures, refresh: () => void) {
+export function companions(surface: Surfaces, textures: Textures, models: TravellerModels, refresh: () => void) {
   const layer = new THREE.Group(), point = new THREE.Vector3();
+  const frustum=new THREE.Frustum(), view=new THREE.Matrix4();
+  const bounds=new THREE.Sphere(new THREE.Vector3(),HEIGHT+3);
   const actors = new Map<string, Actor>();
   const circle = danceCircle();
   circle.visible = false;
   layer.add(circle);
   let members: PartyMember[] = [], version = "";
+  const origin=new THREE.Vector3();
+  let placedIn="";
   let changed = false;
   function remove(id: string, a: Actor) {
     a.rig.dispose();
@@ -95,14 +112,25 @@ export function companions(surface: Surfaces, textures: Textures, refresh: () =>
   function sync(next: PartyMember[], dd: string) {
     members = next;
     version = dd;
-    for (const [id, a] of actors) if (!next.some(m => m.puuid === id)) remove(id, a);
+    placedIn="";
+    for (const [id, a] of actors) {
+      const peer=next.find(m=>m.puuid===id);
+      if (peer) a.rig.customise(peer.profile,version);
+      else remove(id,a);
+    }
   }
   function update(p: Pose, space: string, camera: THREE.Camera, dt: number, time: number,
     motion: boolean, speaking: boolean, gesture?: Gesture) {
     layer.visible = !speaking;
     let moving = changed, duo = false;
     changed = false;
-    const placed: Spot[] = [p];
+    if (members.length) frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+    // Swivelling the camera does not change any of the spawn positions.
+    const reflow=placedIn!==space || origin.x!==p.x || origin.y!==p.y || origin.z!==p.z;
+    const placed: Spot[] = reflow ? [p] : [];
+    placedIn=space;
+    origin.set(p.x,p.y,p.z);
+    let spawned=false;
     for (const { puuid, pose: to, signal, profile } of members) {
       const distance = Math.hypot(p.x - to.x, p.y - to.y, p.z - to.z);
       let a = actors.get(puuid);
@@ -110,24 +138,34 @@ export function companions(surface: Surfaces, textures: Textures, refresh: () =>
         if (a) {
           moving ||= a.rig.group.visible;
           a.rig.group.visible = a.circle.visible = false;
+          a.space="";
         }
         continue;
       }
       if (!a) {
-        const rig = traveller(surface, textures, refresh);
+        // Spread simultaneous arrivals and their texture uploads across
+        // frames. The party list and invitations are already live.
+        if (spawned && motion) {
+          placedIn="";
+          moving=true;
+          continue;
+        }
+        spawned=true;
+        const rig = traveller(surface, textures, models, refresh);
+        rig.customise(profile,version);
         rig.group.name = "companion-" + puuid;
         a = { rig, pose: createMovement(surface).pose, space: "", circle: circle.clone(), remaining: 0 };
         actors.set(puuid, a);
         layer.add(rig.group, a.circle);
       }
-      a.rig.customise(profile, version);
       const q = a.pose;
       // Fast travel puts everyone at exactly the same coordinates. Fan out
       // co-located silhouettes without changing anybody's network position.
-      const spot = placed.some(pos => overlaps(pos, to)) ? beside(to, surface, placed) ?? to : to;
-      placed.push(spot);
+      const spot = !reflow && a.destination ? a.destination :
+        placed.some(pos => overlaps(pos, to)) ? beside(to, surface, placed) ?? to : to;
+      if (reflow) placed.push(spot);
       const gap = Math.hypot(q.x - spot.x, q.z - spot.z, q.y - spot.y);
-      const snap = !a.rig.group.visible || a.space !== space || gap > 55;
+      const snap = a.space !== space || gap > 55;
       const angle = directionDelta(q.facing, to.facing);
       // Distribute a step evenly over one network interval. Exponential
       // easing of each sample makes a walker sprint and stop repeatedly.
@@ -153,18 +191,27 @@ export function companions(surface: Surfaces, textures: Textures, refresh: () =>
       q.age = snap ? 0 : q.age + dt;
       q.stride += q.swimming ? dt * 2 + travel * .12 : travel * .55;
       a.space = space;
-      a.rig.group.visible = true;
+      // Keep interpolating off screen. Skip the skeleton, foot probes and
+      // cloth for walkers outside the view. Flyers also have long trails.
+      bounds.center.set(q.x-WORLD.w/2,q.bodyY+HEIGHT/2,q.z-WORLD.h/2);
+      const visible=!speaking && (!q.grounded || frustum.intersectsSphere(bounds));
+      if (a.rig.group.visible!==visible) {
+        // A landing or a change of slope may have happened off camera.
+        if (visible && q.grounded) q.age=0;
+        a.rig.group.visible=visible;
+        moving=true;
+      }
       const reaction = gestureOf(signal);
-      const posing = a.rig.animate(q, dt, time, camera, motion, reaction);
+      const posing = visible && a.rig.animate(q, dt, time, camera, motion, reaction);
       moving ||= snap || gap > .001 || q.speed > 0 || Math.abs(angle) > .001 || posing;
       const pair = gesture === "dance" && reaction === "dance" && distance < DANCE_RANGE && q.grounded && p.grounded;
-      if (a.circle.visible !== pair) moving = true;
-      a.circle.visible = pair;
-      if (pair) {
+      if (a.circle.visible !== (pair && visible)) moving = true;
+      a.circle.visible = pair && visible;
+      if (a.circle.visible) {
         a.circle.position.copy(a.rig.body.position);
         a.circle.rotation.y = -time;
-        duo = true;
       }
+      duo ||= pair;
     }
     if (circle.visible !== duo) moving = true;
     circle.visible = duo;

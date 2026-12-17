@@ -23,6 +23,36 @@ export function atlasRatio(w:number,h:number,dpr:number) {
   return Math.min(1.75,dpr,Math.sqrt(3000000/(w*h)));
 }
 
+/** Sample a moving scene at most eight times a second, only when the
+ * normal quality is at risk. Never wait for the GPU or interfere
+ * with another timer (for example a browser profiler). */
+export function drawTimer(gl:WebGLRenderingContext | WebGL2RenderingContext) {
+  if(!("beginQuery" in gl)) return;
+  const timer=gl.getExtension("EXT_disjoint_timer_query_webgl2");
+  if(!timer) return;
+  const query=gl.createQuery();
+  if(!query) return;
+  const target=timer.TIME_ELAPSED_EXT;
+  let pending=false, start=-Infinity;
+  return {
+    begin(time:number) {
+      if(pending || time-start<125 || gl.getQuery(target,gl.CURRENT_QUERY)) return false;
+      gl.beginQuery(target,query);
+      start=time;
+      pending=true;
+      return true;
+    },
+    end() { gl.endQuery(target); },
+    read(time:number) {
+      if(!pending || time-start<125 || !gl.getQueryParameter(query,gl.QUERY_RESULT_AVAILABLE)) return;
+      pending=false;
+      if(gl.getParameter(timer.GPU_DISJOINT_EXT) || time-start>350) return;
+      return gl.getQueryParameter(query,gl.QUERY_RESULT)/1e6;
+    },
+    dispose() { gl.deleteQuery(query); },
+  };
+}
+
 /** Ratios are per CSS pixel. Always include a 1:1 display step if it fits.
  * Start near 1440p at most, then let measured frame times earn extra detail.
  * Phones can use their physical pixels but never supersample them. */
@@ -49,14 +79,18 @@ export function resolutionPlan(w:number,h:number,dpr:number,small:boolean,maxSid
  * intentionally slower and must not affect the rendering budget. */
 export function renderBudget({levels,initial,native}:ReturnType<typeof resolutionPlan>) {
   const display=Math.min(levels[initial],native);
-  let tier=initial,last=0,elapsed=0,samples=0,late=0,stalls=0,fast=0;
+  const displayTier=levels.indexOf(display);
+  let tier=initial,last=0,elapsed=0,samples=0,overruns=0,late=0,stalls=0,fast=0;
+  let draws=0,graphicsTime=0;
   let sinceRaise=Infinity,retry=0;
   let wasSlow=false;
+  const urgent=()=>elapsed>28*samples || late>.85*samples;
   function reset() {
-    last=elapsed=samples=late=stalls=fast=0;
+    last=elapsed=samples=overruns=late=stalls=fast=0;
+    draws=graphicsTime=0;
     wasSlow=false;
   }
-  function frame(time:number,moving:boolean) {
+  function frame(time:number,moving:boolean,drawMs?:number) {
     const gap=time-last;
     if(!moving || !last || gap>500 || gap<=0) {
       // Keep time already measured on short walks. Skip the pause and
@@ -70,8 +104,13 @@ export function renderBudget({levels,initial,native}:ReturnType<typeof resolutio
     const dt=Math.min(80,gap);
     samples++;
     elapsed+=dt;
+    if(dt>18) overruns++;
     if(dt>20) late++;
     if(dt>32) stalls++;
+    if(drawMs && drawMs>0) {
+      draws++;
+      graphicsTime+=drawMs;
+    }
     if(elapsed<850 || samples<12) return false;
 
     const mean=elapsed/samples,missed=late/samples;
@@ -80,26 +119,35 @@ export function renderBudget({levels,initial,native}:ReturnType<typeof resolutio
     // Drop surplus pixels first. Go below native only for sustained
     // misses, with a larger step when the game is already below 35 fps.
     const extra=tier>initial && levels[tier]>native;
-    const slow=mean>(extra?17.8:19) || (missed>.16 && mean>(levels[tier]>native?17:18));
+    const slow=mean>(extra?17.8:19) || (missed>.16 && mean>(levels[tier]>native?17:18)) ||
+      (extra && missed>.09);
     // Resizing the drawing buffer can itself stall a frame. Confirm a
     // brief slowdown in a second window unless almost every frame is late.
-    const reduce=slow && (wasSlow || mean>28 || missed>.85);
+    // On a CPU-bound turn fewer pixels just blur the world. Keep normal
+    // detail if the actual GPU work has ample room inside a 60 Hz frame.
+    // Missing or unreliable timers retain the frame-time fallback.
+    const spareGPU=tier<=initial && draws>=3 && graphicsTime<draws*11;
+    const reduce=slow && (wasSlow || urgent()) && !spareGPU;
     wasSlow=slow;
     // On high-refresh displays, short and long intervals can alternate
     // even above 70 fps. Count the long tail before blocking recovery.
     const stable=(mean<17.5 && missed<.055) || (mean<15.5 && stalls<samples*.045);
-    const spare=mean<12 && missed<.17 && stalls<samples*.025;
+    // A fast average can hide a rough turn through a crowded harbour.
+    // Recover normal sharpness as before, but only spend additional
+    // pixels on supersampling if nearly every frame fits inside 60 Hz.
+    const spare=mean<12 && overruns<samples*.02 && !stalls;
     const restoring=levels[tier]<native || tier<initial;
     // At 60 or 75 Hz vsync can mask spare capacity. Allow a cautious
     // probe after 10.5 seconds of motion without a single late frame.
-    const gain=restoring || spare ? elapsed : mean<17 && !late ? elapsed*.4 : 0;
+    const gain=restoring || spare ? elapsed : mean<17 && !overruns ? elapsed*.4 : 0;
     fast=stable && gain ? fast+gain : 0;
-    samples=elapsed=late=stalls=0;
+    samples=elapsed=overruns=late=stalls=0;
+    draws=graphicsTime=0;
     if(reduce && tier>0) {
       // If a promotion immediately fails, wait before trying it again.
       if(sinceRaise<3500) retry=15000;
       sinceRaise=Infinity;
-      tier=Math.max(0,tier-(mean>28?2:1));
+      tier=Math.max(tier>displayTier ? displayTier : 0,tier-(mean>28?2:1));
     } else if(tier<levels.length-1 && !retry && fast>=(restoring?2400:4200)) {
       tier++;
       sinceRaise=0;
@@ -109,6 +157,11 @@ export function renderBudget({levels,initial,native}:ReturnType<typeof resolutio
   }
   return {
     frame,reset,
+    get measuring(){
+      // Avoid polling the graphics driver during a brief pan past a busy
+      // district. A second slow interval or a severe drop can trigger a resize.
+      return tier>0 && tier<=initial && elapsed>=160 && (urgent() || (wasSlow && elapsed>17*samples));
+    },
     get ratio(){return levels[tier];},
     // Preserve faces, the player's silhouette and moving effects at the
     // display resolution during a moderate drop in scenery resolution.

@@ -20,7 +20,10 @@
   position: absolute; transform: translate(-50%,-100%); display: none; flex-direction: column; width: max-content;
   height: auto; padding: 3px 4px; background: none; box-shadow: none; border: 0; gap: 5px;
 }
-.voyage .party-label[data-view=here] { display: flex; }
+.voyage .party-label[data-view=here] {
+  display: flex; top: 0; left: 0;
+  transform: translate3d(calc(clamp(2vw,var(--screen-x),98vw) - 50%),calc(var(--screen-y) - 100%),0);
+}
 .party-label[data-view=here] span {
   translate: clamp(calc(50% - var(--screen-x) + 7px), 0px, calc(100vw - var(--screen-x) - 50% - 7px)) 0;
 }

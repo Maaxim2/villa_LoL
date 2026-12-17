@@ -1,5 +1,6 @@
 /** Volumetric atlas. X/Z keep the illustration’s orientation. */
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import { CELL, GRID, PAD, SPAN, bridges, bridgeDeck, groundY, mulberry32, noise, peaks, type Terrain } from "./terrain";
 import { lands, WORLD } from "./trail";
 import { runningWater, streams } from "./water";
@@ -420,14 +421,16 @@ export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Tex
     const pool = new THREE.Mesh(new THREE.CylinderGeometry(crater,crater+6,10,16),lava);
     pool.position.copy(toScene(t,x,y,-5));
     scene.add(pool);
+    const flows:THREE.BufferGeometry[]=[];
     for(let i=0; i<7; i++) {
       const points: THREE.Vector3[] = [];
       for(let d=0; d<r+26; d+=3) {
         const a = i*.9 + noise(d/30,i)*.14;
         points.push(toScene(t,x+Math.cos(a)*d,y+Math.sin(a)*d,2));
       }
-      effects.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),40,1.33,5),current));
+      flows.push(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(points),40,1.33,5));
     }
+    effects.add(new THREE.Mesh(mergeGeometries(flows),current));
   }
 
   // Soft, local pools of light, without a post-processing pass on mobile.
@@ -442,8 +445,7 @@ export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Tex
   ctx.fillStyle = gradient;
   ctx.fillRect(0,0,128,128);
   const texture = new THREE.CanvasTexture(halo);
-  // Backlit banks of sea mist and distant volcanic plumes. The texture and
-  // sprite materials are shared and never require a second rendering pass.
+  // Backlit banks of sea mist and distant volcanic plumes share a texture.
   const mistSize = 192;
   const pixels = new Uint8Array(mistSize*mistSize*4).fill(255);
   for (let i=0; i<mistSize*mistSize; i++) {
@@ -456,22 +458,29 @@ export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Tex
   mist.magFilter = mist.minFilter = THREE.LinearFilter;
   mist.needsUpdate = true;
   const spray = new THREE.SpriteMaterial({map:mist,depthWrite:false,transparent:true});
-  const haze = spray.clone();
-  const sky=atmosphere(effects,t,mist);
-  const cloud = (x:number,y:number,h:number,w:number,d:number, m=spray) => {
-    const bank = new THREE.Sprite(m);
-    bank.position.set(x-WORLD.w/2,h,y-WORLD.h/2);
-    bank.scale.set(w,d,1);
-    effects.add(bank);
+  const haze = new THREE.MeshBasicMaterial({map:mist,depthWrite:false,transparent:true});
+  haze.onBeforeCompile=shader=>{
+    shader.vertexShader=shader.vertexShader.replace("#include <project_vertex>",`
+      vec4 mvPosition=modelViewMatrix*instanceMatrix[3];
+      mvPosition.xy+=position.xy*vec2(instanceMatrix[0].x,instanceMatrix[1].y);
+      gl_Position=projectionMatrix*mvPosition;
+    `);
   };
-  for (const [x,y,w] of [[-98,124,453],[105,-72,526],[635,-58,554],[970,42,270],[1680,386,540],
+  const sky=atmosphere(effects,t,mist);
+  const banks=[[-98,124,453],[105,-72,526],[635,-58,554],[970,42,270],[1680,386,540],
     [54,973,428],[476,1096,665],[1292,980,425],[1565,894,496],[640,368,148],[960,709,135],[608,240,126],[983,282,172],
-    [1068,113,282],[1411,175,145],[290,506,157],[808,739,108],[1286,673,116]]) {
-    cloud(x,y,54,w,w*.43,haze);
-    cloud(x+56,y+33,38,w*.67,w*.29,haze);
-  }
+    [1068,113,282],[1411,175,145],[290,506,157],[808,739,108],[1286,673,116]];
+  const clouds=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),haze,banks.length*2);
+  banks.forEach(([x,y,w],i)=>{
+    clouds.setMatrixAt(i*2,new THREE.Matrix4().makeScale(w,w*.43,1).setPosition(x-WORLD.w/2,54,y-WORLD.h/2));
+    clouds.setMatrixAt(i*2+1,new THREE.Matrix4().makeScale(w*.67,w*.29,1).setPosition(x+56-WORLD.w/2,38,y+33-WORLD.h/2));
+  });
+  effects.add(clouds);
   for(const [x,y,h] of [[1217,228,39],[1279,165,36],[1370,212,37]]) {
-    cloud(x,y,h+groundY(t,x,y),52,17);
+    const bank=new THREE.Sprite(spray);
+    bank.position.set(x-WORLD.w/2,h+groundY(t,x,y),y-WORLD.h/2);
+    bank.scale.set(52,17,1);
+    effects.add(bank);
   }
 
   const lights = new THREE.Group();
@@ -522,7 +531,7 @@ export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Tex
     },
     setZoom(zoom:number) {
       haze.opacity = .39*(1-THREE.MathUtils.smoothstep(zoom,1,1.9));
-      haze.visible = haze.opacity>0;
+      clouds.visible = haze.opacity>0;
     },
     setNight(n: boolean) {
       water.setNight(n);
@@ -534,9 +543,7 @@ export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Tex
     dispose() {
       texture.dispose();
       mist.dispose();
-      sky.dispose();
       spray.dispose();
-      haze.dispose();
       water.dispose();
       rock.dispose();
       lights.children.forEach(s => (s as THREE.Sprite).material.dispose());

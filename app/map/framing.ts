@@ -1,7 +1,32 @@
-import type { Vector3 } from "three";
-import { WORLD } from "./trail";
+import type { Matrix4, Vector3 } from "three";
+import { position, trail, WORLD } from "./trail";
 
 export const ORBIT_RADIUS = 2210;
+
+/** Project the fixed route with the atlas' orthographic view-projection
+ * matrix. Heights and the world-space path do not change during a drag. */
+export function trailProjection(elevation:(elo:number)=>number) {
+  const route=trail.map(([elo,x,z])=>({elo,x:x-WORLD.w/2,y:elevation(elo),z:z-WORLD.h/2}));
+  const points=new Array<string>(route.length);
+  return (view:Matrix4,width:number,height:number,elo:number)=>{
+    const m=view.elements;
+    function point(x:number,y:number,z:number) {
+      const u=(m[0]*x+m[4]*y+m[8]*z+m[12]+1)*width/2;
+      const v=(1-(m[1]*x+m[5]*y+m[9]*z+m[13]))*height/2;
+      return u.toFixed(1)+","+v.toFixed(1);
+    }
+    let passed=0;
+    for(let i=0;i<route.length;i++) {
+      const p=route[i];
+      points[i]=point(p.x,p.y,p.z);
+      if(p.elo<elo) passed++;
+    }
+    const end=position(elo);
+    const progress=points.slice(0,passed);
+    progress.push(point(end.x-WORLD.w/2,elevation(elo),end.y-WORLD.h/2));
+    return {path:points.join(" "),progress:progress.join(" ")};
+  };
+}
 
 /** Accessible hit area at overview scale, then a soft zoom limit so the
  * entire portrait stays usable on small screens and short landscape views. */

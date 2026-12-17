@@ -1,12 +1,12 @@
 import { describe, expect, it } from "vitest";
-import { DepthTexture, LessEqualCompare, Mesh, PlaneGeometry, Scene, ShaderMaterial, Texture, Vector3 } from "three";
+import { DepthTexture, LessEqualCompare, Matrix4, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Texture, Vector3 } from "three";
 import { runningWater, streams } from "../app/map/water";
 import { travellerShadow } from "../app/map/travellerShadow";
 import { lightPosition } from "../app/map/explore/sky";
 import { anchors, lands, position, trail, WORLD } from "../app/map/trail";
 import { buildTerrain, groundY, routeElevation } from "../app/map/terrain";
 import { secrets } from "../app/map/secrets";
-import { encounterSize, frameAtlas, ORBIT_RADIUS, stabiliseOrbit } from "../app/map/framing";
+import { encounterSize, frameAtlas, ORBIT_RADIUS, stabiliseOrbit, trailProjection } from "../app/map/framing";
 import { channels } from "../app/map/traffic";
 import { MAP_SPOTS } from "../lib/collection";
 import { ELO_BASE, ELO_SUMMIT } from "../lib/elo";
@@ -14,6 +14,25 @@ import { ELO_BASE, ELO_SUMMIT } from "../lib/elo";
 describe("relief of the atlas", () => {
   const terrain = buildTerrain();
   const elevation = routeElevation(terrain);
+  it("projects the cached SVG route and progress through the same lens as the map pins",()=>{
+    const project=trailProjection(elevation);
+    const camera=new OrthographicCamera(-800,800,450,-450,1,8000);
+    for (const [zoom,elo] of [[1,ELO_BASE],[3.6,1427],[.78,ELO_SUMMIT]]) {
+      camera.position.set(zoom*431,950,-670);
+      camera.lookAt(67,50,24);
+      camera.zoom=zoom;
+      camera.updateProjectionMatrix();
+      camera.updateMatrixWorld();
+      const {path,progress}=project(new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse),1600,900,elo);
+      function point([level,x,z]:number[]) {
+        const v=new Vector3(x-WORLD.w/2,elevation(level),z-WORLD.h/2).project(camera);
+        return ((1+v.x)*800).toFixed(1)+","+((1-v.y)*450).toFixed(1);
+      }
+      const end=position(elo);
+      expect(path).toBe(trail.map(point).join(" "));
+      expect(progress).toBe([...trail.filter(([l])=>l<elo),[elo,end.x,end.y]].map(point).join(" "));
+    }
+  });
   it.each([[390,844],[844,390],[1320,720]])(
     "magnifies the portrait and limits its screen coverage at %i × %i", (w,h) => {
       for (const regions of [false,true]) {

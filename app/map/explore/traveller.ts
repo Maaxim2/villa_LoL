@@ -1,8 +1,9 @@
 import * as THREE from "three";
+import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
 import type { Explorer, Gesture } from "@/lib/voyage";
 import { model } from "../model";
 import { WORLD } from "../trail";
-import { glider, mantle } from "./mantle";
+import { glider, idleMantle, mantle } from "./mantle";
 import { HEIGHT, RUN, WALK, type Pose } from "./movement";
 import { wingTrail } from "./trail";
 import type { Surfaces } from "./surfaces";
@@ -56,7 +57,7 @@ function hood(fabric: THREE.Material, glow: THREE.Material) {
   return head;
 }
 
-function coat(fabric: THREE.Material) {
+function coat() {
   const m = model();
   m.add(band(.268,.164,.4,.7),navy,0,.309,0);
   m.add(ball(.255,.163,.162),blue,0,.486,0);
@@ -78,7 +79,7 @@ function coat(fabric: THREE.Material) {
   // Multiple asymmetric turns of a saffron scarf.
   for (let i=0; i<3; i++)
     m.add(ring(.219 - i*.009,.046).scale(1,.93,1).rotateX(1.48).rotateZ(.15-i*.124),[0x932331,silk,ember][i],0,.56+i*.05,-.008);
-  return m.finish(fabric);
+  return m.geometry();
 }
 
 function compass(fabric: THREE.Material, glow: THREE.Material) {
@@ -97,7 +98,7 @@ function compass(fabric: THREE.Material, glow: THREE.Material) {
   return mount;
 }
 
-function limbs(parent: THREE.Object3D, chest: THREE.Object3D, side: number, fabric: THREE.Material) {
+function limbShapes(side: number) {
   const a=model(), b=model(), thigh=model(), shin=model(), shoe=model();
   a.add(band(.087,.073,.301), navy,0,-.14,0);
   a.add(ball(.132,.126,.159),gold,0,0,0);
@@ -115,12 +116,6 @@ function limbs(parent: THREE.Object3D, chest: THREE.Object3D, side: number, fabr
   b.add(ball(.078,.106,.066),boot,0,-.32,0);
   b.add(ball(.038,.058,.044),boot,-side*.044,-.297,-.04);
   b.add(band(.076,.076,.027),trim,0,-.252,0);
-  const upper = a.finish(fabric), forearm = b.finish(fabric);
-  upper.position.set(side*.277,.502,0);
-  forearm.position.y = -.294;
-  upper.add(forearm);
-  chest.add(upper);
-
   thigh.add(band(.113,.084,.409),ink,0,-.185,0);
   thigh.add(ball(.113,.128,.116),navy,0,-.055,0);
   thigh.add(band(.107,.1,.041),hide,0,-.215,0);
@@ -133,7 +128,45 @@ function limbs(parent: THREE.Object3D, chest: THREE.Object3D, side: number, fabr
   shoe.add(ball(.095,.039,.183),ink,0,-.09,-.056);
   shoe.add(band(.095,.097,.061),hide,0,.013,0);
   shoe.add(ball(.093,.057,.091),gold,0,-.051,-.162);
-  const hip = thigh.finish(fabric), knee = shin.finish(fabric), ankle = shoe.finish(fabric);
+  return [a,b,thigh,shin,shoe].map(part=>part.geometry());
+}
+
+/** One indexed suit shared by all players. The pieces are authored in
+ * their own joint space. A single weight of one keeps their rigid poses
+ * and the original local fabric UVs, including in the shadow pass. */
+const sides=[-1,1];
+export function travellerModels(textures:Textures) {
+  const parts=[coat(),...sides.flatMap(limbShapes)];
+  parts.forEach((g,bone)=>{
+    const n=g.attributes.position.count;
+    const indices=new Uint8Array(4*n), weights=new Uint8Array(4*n);
+    for(let i=0;i<n;i++) {
+      indices[i*4]=bone;
+      weights[i*4]=255;
+    }
+    g.setAttribute("skinIndex",new THREE.BufferAttribute(indices,4));
+    g.setAttribute("skinWeight",new THREE.BufferAttribute(weights,4,true));
+  });
+  const suit=mergeGeometries(parts);
+  const fabric=travelClothes(textures,dyes());
+  const glow=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide});
+  const cowl=hood(fabric,glow), back=compass(fabric,glow), {wing,end}=glider();
+  const idle=idleMantle();
+  const shared=new Set<THREE.BufferGeometry | THREE.Material>([suit,idle.geometry]);
+  for(const part of [cowl,back,wing]) part.traverse(o=>{
+    if(o instanceof THREE.Mesh) { shared.add(o.geometry); shared.add(o.material); }
+  });
+  return {suit,cowl,back,wing,end,idle,shared,dispose(){shared.forEach(resource=>resource.dispose());}};
+}
+export type TravellerModels=ReturnType<typeof travellerModels>;
+
+function limbs(parent: THREE.Object3D, chest: THREE.Object3D, side:number) {
+  const upper=new THREE.Bone(), forearm=new THREE.Bone();
+  upper.position.set(side*.277,.502,0);
+  forearm.position.y=-.294;
+  upper.add(forearm);
+  chest.add(upper);
+  const hip=new THREE.Bone(), knee=new THREE.Bone(), ankle=new THREE.Bone();
   hip.position.x = side*.122;
   knee.position.y = ankle.position.y = -.425;
   hip.add(knee);
@@ -201,13 +234,12 @@ function stroke(leg:Leg, phase:number, effort:number, swim:number) {
   ankle.rotation.x = lerp(ankle.rotation.x,-.79+.15*Math.sin(kick-1),swim);
 }
 
-export function traveller(surface: Surfaces, textures:Textures, refresh: () => void = () => {}) {
+export function traveller(surface: Surfaces, textures:Textures, models:TravellerModels, refresh: () => void) {
   const dye = dyes(), fabric = travelClothes(textures, dye);
-  const glow = new THREE.MeshBasicMaterial({vertexColors:true, side:THREE.DoubleSide});
   // Isolate the animated silhouette for the light cameras. The additive
   // trails and summoning effects stay out of the depth pass.
-  const root = new THREE.Scene(), hips = new THREE.Group(), chest = coat(fabric);
-  const head = new THREE.Group(), cowl = hood(fabric,glow), back = compass(fabric,glow);
+  const root = new THREE.Scene(), hips = new THREE.Group(), chest = new THREE.Bone();
+  const head = new THREE.Group(), cowl = models.cowl.clone(), back = models.back.clone();
   head.position.copy(cowl.position);
   cowl.position.set(0,0,0);
   head.add(cowl);
@@ -215,10 +247,16 @@ export function traveller(surface: Surfaces, textures:Textures, refresh: () => v
   root.add(hips);
   hips.add(chest);
   chest.add(head,back);
-  const cape = mantle(chest,textures,dye);
+  const cape = mantle(chest,textures,dye,models.idle);
   const identity = summoner(head,chest,back,dye,refresh);
-  const legs = [-1,1].map(s=>limbs(hips,chest,s,fabric));
-  const { wing:right, end } = glider(), left = right.clone();
+  const legs = sides.map(s=>limbs(hips,chest,s));
+  const bones=[chest,...legs.flatMap(l=>[l.upper,l.forearm,l.hip,l.knee,l.ankle])];
+  const suit=new THREE.SkinnedMesh(models.suit,fabric);
+  const skeleton=new THREE.Skeleton(bones,bones.map(()=>new THREE.Matrix4()));
+  suit.bind(skeleton,new THREE.Matrix4());
+  suit.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,1,0),2);
+  root.add(suit);
+  const right=models.wing.clone(), left=models.wing.clone(), end=models.end;
   const wings = [left,right];
   chest.add(left,right);
   root.traverse(o=>{ if (o instanceof THREE.Mesh) o.receiveShadow=true; });
@@ -303,11 +341,12 @@ export function traveller(surface: Surfaces, textures:Textures, refresh: () => v
       group.removeFromParent();
       identity.dispose();
       cape.dispose();
+      skeleton.dispose();
       const owned = new Set<THREE.BufferGeometry | THREE.Material>();
       group.traverse(o => {
         if (o instanceof THREE.Mesh) { owned.add(o.geometry); owned.add(o.material); }
       });
-      owned.forEach(resource => resource.dispose());
+      owned.forEach(resource => { if (!models.shared.has(resource)) resource.dispose(); });
     },
   };
 }

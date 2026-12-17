@@ -6,8 +6,8 @@ export function dyes() {
 }
 type Dyes = ReturnType<typeof dyes>;
 
-/** Each articulated part uses one draw call. Use the existing palette
- * to distinguish the brass bindings, leather boots and woven clothing. */
+/** Use the existing palette to distinguish the brass bindings, leather
+ * boots and woven clothing within a single draw call. */
 export function travelClothes(textures:Textures, dye: Dyes) {
   const material=new THREE.MeshStandardMaterial({
     vertexColors:true,map:textures.get("linen"),normalMap:textures.get("linen-nr"),
@@ -45,13 +45,23 @@ export function travelClothes(textures:Textures, dye: Dyes) {
       .replace("#include <map_fragment>",`
         float brass=step(.7,vColor.r)*step(.32,vColor.g)*(1.-step(.4,vColor.b));
         float boot=step(.042,vColor.r)*(1.-step(.3,vColor.r))*step(vColor.g,vColor.r);
-        vec3 dyed=mix(texture2D(map,vMapUv).rgb,texture2D(hideColor,vMapUv).rgb,boot);
-        dyed=mix(dyed,texture2D(plateColor,vMapUv).rgb,brass);
+        // Both maps use the same local weave coordinates. Take gradients
+        // before selecting a fabric to keep filtering across fine seams.
+        vec2 dx=dFdx(vMapUv), dy=dFdy(vMapUv);
+        vec3 dyed, detail;
+        if(brass>0.) {
+          dyed=textureGrad(plateColor,vMapUv,dx,dy).rgb;
+          detail=textureGrad(plateRelief,vMapUv,dx,dy).rgb;
+        } else if(boot>0.) {
+          dyed=textureGrad(hideColor,vMapUv,dx,dy).rgb;
+          detail=textureGrad(hideRelief,vMapUv,dx,dy).rgb;
+        } else {
+          dyed=textureGrad(map,vMapUv,dx,dy).rgb;
+          detail=textureGrad(normalMap,vMapUv,dx,dy).rgb;
+        }
         diffuseColor.rgb*=clamp(dyed*3.1-.33,.17,2.);
       `)
       .replace("#include <roughnessmap_fragment>",`
-        vec3 detail=mix(texture2D(normalMap,vNormalMapUv).rgb,texture2D(hideRelief,vNormalMapUv).rgb,boot);
-        detail=mix(detail,texture2D(plateRelief,vNormalMapUv).rgb,brass);
         float roughnessFactor=clamp(roughness-.14*boot-.43*brass+.58*(detail.b-.7),.21,1.);
       `)
       .replace("#include <metalnessmap_fragment>",`

@@ -51,7 +51,15 @@ describe("3D summoner portraits", () => {
     stale(new Event("load"));
     expect(head.getObjectByName("summoner-portrait")).toBeUndefined();
     expect(images[1].src).toBe("/api/art?kind=profile&id=8&v=15.6.1");
+    const helmet=head.getObjectByName("summoner-helm") as THREE.Mesh;
+    const geometry=helmet.geometry;
+    const fallback=geometry.attributes.color.array.slice();
+    expect(geometry.drawRange.count).toBe(Infinity);
     images[1].onload!(new Event("load"));
+    expect(head.getObjectByName("summoner-helm")).toBe(helmet);
+    expect(helmet.geometry).toBe(geometry);
+    expect(geometry.drawRange.count).toBeLessThan(geometry.index!.count);
+    expect(geometry.attributes.color.array.some((v,i)=>v!==fallback[i])).toBe(true);
     gear.fit(0, 0, 0);
     const face = head.getObjectByName("summoner-portrait") as THREE.Mesh;
     const back = chest.getObjectByName("summoner-portrait") as THREE.Mesh;

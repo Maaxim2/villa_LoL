@@ -10,8 +10,10 @@ import { createMovement, directionDelta, GLIDE_HEIGHT, nearestLand, type Movemen
 import { followCamera } from "./camera";
 import { horizon } from "./sky";
 import { summoning } from "./summoning";
-import { traveller } from "./traveller";
+import { traveller, travellerModels } from "./traveller";
+import { primeOrnaments } from "./summoner";
 import { sceneryVisibility } from "./visibility";
+import { terrainOcclusion } from "./occlusion";
 import { streetShadows } from "./sunlight";
 import { motionStep } from "./renderBudget";
 import { reef, seabed } from "./seabed";
@@ -65,6 +67,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
   const finishes=sceneryFinishes(textures,shadows.apply);
   let restoreWorld:(()=>void) | undefined, restoreRoom:(()=>void) | undefined, restoreBed:(()=>void) | undefined;
   const outside = buildSurfaces(terrain,scene,galleon);
+  const buildings=terrainOcclusion(terrain,scene);
   const doors=findDoors(scene,outside), entrances=doorModels(doors);
   doors.push(lift);
   const doorsBySpace = new Map(doors.map(d => [doorSpace(d), d]));
@@ -96,8 +99,9 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
   const movement = createMovement(surface), rig = followCamera(surface);
   const stepTime=motionStep();
   const redraw = () => refresh(false);
-  const sky = horizon(textures), hero = traveller(surface,textures,redraw), spell = summoning(surface);
-  const crew = companions(surface,textures,redraw);
+  const models=travellerModels(textures);
+  const sky = horizon(textures), hero = traveller(surface,textures,models,redraw), spell = summoning(surface);
+  const crew = companions(surface,textures,models,redraw);
   let gesture: Gesture | undefined, partyChanged = false;
   let savedView: Pick<Pose,"yaw"|"pitch"|"distance"> | undefined;
   const group = new THREE.Group(), actors=inhabitants(textures);
@@ -414,6 +418,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     player.onFrame = undefined;
     scenery.restore();
     portals.restore();
+    buildings.restore();
   }
   function show(region: string) {
     if(!restoreWorld) {
@@ -428,9 +433,13 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
   }
   return {
     player, show, hide, idle, update, camera: rig.camera, skyPhoto:sky.photo, flock, shadowFocus:shadows.focus,
-    prime:textures.prime,
+    prime(renderer:THREE.WebGLRenderer) {
+      const ready=primeOrnaments();
+      return textures.prime(renderer) && ready;
+    },
     prepareScenery(shadowPass:boolean) {
       const p=movement.pose;
+      buildings.update(rig.camera,shadowPass);
       scenery.update(rig.camera,speaker ? {...p,x:speaker.x,z:speaker.z,bodyY:speaker.y} : p,shadowPass);
     },
     get lighting() { return speaker ? undefined : lighting; },
@@ -447,6 +456,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
       crew.dispose();
       restoreWorld?.();
       restoreBed?.();
+      buildings.restore();
       scenery.dispose();
       portals.dispose();
       scene.remove(streetLights);
@@ -454,6 +464,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
       textures.dispose();
       sky.dispose();
       hero.dispose();
+      models.dispose();
       bed?.dispose();
       for (const layer of [bed?.group,life?.effects]) layer?.traverse(o=>{
         if (o instanceof THREE.Mesh || o instanceof THREE.Points) {
