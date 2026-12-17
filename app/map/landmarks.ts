@@ -11,6 +11,8 @@ import { observatory } from "./piltover";
 import { alpineTown, demacia, districts, harbour, ionia, noxus } from "./cities";
 import type { Terrain } from "./terrain";
 import { secrets } from "./secrets";
+import { SHIP_SCALE } from "@/lib/deck";
+import { buildGalleon } from "./galleon";
 
 export interface Egg { id: string; title: string; text: string; x: number; y: number }
 
@@ -23,18 +25,6 @@ const box = (w: number, h: number, d: number, m: THREE.Material) => { const g = 
 const cyl = (r1: number, r2: number, h: number, m: THREE.Material, seg = 16) => { const g = new THREE.Mesh(new THREE.CylinderGeometry(r1, r2, h, seg), m); g.position.y = h / 2; return g; };
 const at = <T extends THREE.Object3D>(o: T, x: number, y: number, z: number) => { o.position.x += x; o.position.y += y; o.position.z += z; return o; };
 
-/** Window panes, lit at night. */
-function windows(lights: THREE.Mesh[], n: number, w: number, y: number, z: number, span: number, color = 0xffc97a) {
-  const g = new THREE.Group();
-  const m = new THREE.MeshStandardMaterial({ color: 0x1b1d22, emissive: color, emissiveIntensity: 0, roughness: 0.3 });
-  for (let i = 0; i < n; i++) {
-    const p = new THREE.Mesh(new THREE.PlaneGeometry(w, w * 1.5), m);
-    p.position.set(-span / 2 + (span * (i + 0.5)) / n, y, z);
-    g.add(p);
-  }
-  lights.push(g.children[0] as THREE.Mesh);
-  return g;
-}
 export interface Landmarks { hits: THREE.Mesh[]; nightLights: THREE.Mesh[]; galleon:THREE.Group }
 
 export function addLandmarks(scene: THREE.Scene, placeRaw: Place, terrain: Terrain): Landmarks {
@@ -52,7 +42,7 @@ export function addLandmarks(scene: THREE.Scene, placeRaw: Place, terrain: Terra
   };
   const starlight = new THREE.MeshStandardMaterial({ color:0xffebad, emissive:0xffebad, emissiveIntensity:.9 });
 
-  const white = M("whiteStone"), gold = M("gold"), dark = M("darkStone"), crimson = M("crimson");
+  const white = M("whiteStone"), gold = M("gold"), dark = M("darkStone");
   const stone = M("stone"), wood = M("wood");
   const violet = new THREE.MeshStandardMaterial({ color:0x8a46c0, emissive:0x2a0c3a, roughness:.15, metalness:.1 });
 
@@ -65,21 +55,6 @@ export function addLandmarks(scene: THREE.Scene, placeRaw: Place, terrain: Terra
   capital(ionia(nightLights), "ionia", 1, .27);
   capital(harbour(terrain,nightLights), "bilgewater", 1, 0);
   capital(alpineTown(terrain,nightLights), "targon", 1, 0);
-  {
-    const r = position(1100);
-    const gate = new THREE.Group();
-    const lacq = lam(0xb3261e);
-    for (const sx of [-7, 7]) gate.add(at(cyl(0.9, 1, 14, lacq, 10), sx, 0, 0));
-    const top = new THREE.Mesh(new THREE.BoxGeometry(24, 1.4, 2.4), lam(0x1c1716));
-    top.position.y = 14.6;
-    const tp = top.geometry.attributes.position as THREE.BufferAttribute;
-    for (let i = 0; i < tp.count; i++) if (Math.abs(tp.getX(i)) > 11) tp.setY(i, tp.getY(i) + 1.2);
-    top.geometry.computeVertexNormals();
-    gate.add(top);
-    gate.add(at(box(18, 1.1, 1.6, lacq), 0, 11, 0));
-    gate.scale.setScalar(2.1);
-    placeRaw(gate, r.x, r.y, 1.24);
-  }
 
   /* Targon: the star altar at the summit */
   {
@@ -153,78 +128,7 @@ export function addLandmarks(scene: THREE.Scene, placeRaw: Place, terrain: Terra
     }
     eggObj.mushrooms = g;
   }
-  // Galleon
-  {
-    const g = new THREE.Group();
-    // Taper the hull below the waterline and raise the stern.
-    const planks = new THREE.BoxGeometry(41,8,12,16,2,2);
-    const p = planks.attributes.position;
-    for(let i=0; i<p.count; i++) {
-      const u = p.getX(i)/20.5, v = (p.getY(i)+4)/8;
-      p.setY(i,p.getY(i)+Math.pow(u,4)*2.1*v);
-      p.setZ(i,p.getZ(i)*(.62+.38*v)*(1-Math.pow(u,4)*(u>0 ? .98 : .4)));
-    }
-    planks.computeVertexNormals();
-      const hull = at(new THREE.Mesh(planks,wood),0,1.1,0);
-      hull.name = "deck";
-      g.add(hull);
-    const lines:number[]=[];
-    for(const sign of [-1,1]){
-      for(const x of [-7,6]) {
-        const top=x<0?31:26;
-        for(const offset of [-4,0,4]) lines.push(x,top,0,x+offset,4.8,sign*5.45);
-        lines.push(x,top-2,0,x<0?-19:26,x<0?7:9,0);
-      }
-      for(const height of [3.8,5.1]){
-        const trim=[];
-        for(let i=0;i<=20;i++){
-          const u=i/10-1, a=u**4;
-          trim.push(new THREE.Vector3(u*20.5,height+a*2.1,sign*6.03*(1-(5.1-height)*.047)*(1-a*(u>0?.98:.4))));
-        }
-        g.add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(trim),24,.17,4),gold));
-      }
-    }
-    lines.push(-7,31,0,6,26,0);
-    const cords=new THREE.BufferGeometry();
-    cords.setAttribute("position",new THREE.Float32BufferAttribute(lines,3));
-    g.add(new THREE.LineSegments(cords,new THREE.LineBasicMaterial({color:0x49332b,transparent:true,opacity:.84})));
-    const bowsprit=at(cyl(.19,.32,11,wood,6),21,1.7,0);
-    bowsprit.rotation.z=-1.24;
-    g.add(bowsprit);
-      const cabin = at(box(7,3,8,wood),-14,4.7,0);
-      cabin.name = "deck";
-      g.add(cabin);
-    g.add(windows(nightLights,3,1.1,6.1,4.1,6).translateX(-14));
-    const canvas = lam(0xe4cfa1);
-    canvas.side = THREE.DoubleSide;
-    for (const x of [-7,6]) {
-      const tall = x<0 ? 1 : .82;
-        const mast = at(cyl(.35,.65,28*tall,wood,6),x,4,0);
-        mast.name = "deck";
-        g.add(mast);
-      for(const row of [0,1]) {
-        const w = 12.4-row*2, h = 9*tall;
-        const cloth = new THREE.PlaneGeometry(w,h,9,7);
-        const pos = cloth.attributes.position;
-        for(let i=0; i<pos.count; i++) {
-          const u = pos.getX(i)*2/w, v = pos.getY(i)*2/h;
-          pos.setZ(i,(1-v*v)*2.2 + (1-u*u)*.8);
-          pos.setX(i,pos.getX(i)*(1-v*.13));
-          pos.setY(i,pos.getY(i)-(1-u*u)*.66);
-        }
-        cloth.computeVertexNormals();
-        const sail = new THREE.Mesh(cloth,canvas);
-        sail.position.set(x,5+(10.6+10*row)*tall,.4);
-        sail.rotation.y = -.22;
-        g.add(sail);
-        const yard = box(w+.55,.45,.5,wood);
-        yard.rotation.y = sail.rotation.y;
-        g.add(at(yard,x,sail.position.y+h*.5,.4));
-      }
-    }
-    g.add(at(box(5,2,.22,crimson),-9.5,30,0));
-    eggObj.ship = g;
-  }
+  eggObj.ship=buildGalleon(nightLights);
   // Control ward
   {
     const g = new THREE.Group();
@@ -279,7 +183,7 @@ export function addLandmarks(scene: THREE.Scene, placeRaw: Place, terrain: Terra
   for (const e of EGGS) {
     const o = eggObj[e.id];
     if (!o) continue;
-    o.scale.setScalar(e.id === "ship" ? 2.3 : e.id === "dragon" || e.id === "baron" ? .68 : 1.55);
+    o.scale.setScalar(e.id === "ship" ? SHIP_SCALE : e.id === "dragon" || e.id === "baron" ? .68 : 1.55);
     placeRaw(o, e.x, e.y, e.id === "ship" ? .43 : 0);
     const hit = new THREE.Mesh(new THREE.SphereGeometry(e.id === "ship" ? 46 : 26, 8, 6), hitMat);
     hit.position.copy(o.position);

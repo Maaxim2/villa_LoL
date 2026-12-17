@@ -446,7 +446,10 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
         previous = time;
         if(outside) water.animate(elapsed);
       }
-      if(outside && (moving || changed)) traffic.animate(elapsed,active?.flock);
+      if(outside && (moving || changed || poseChanged)) {
+        traffic.animate(elapsed,active?.flock);
+        water.wake(active?.player.ship.boat);
+      }
       if(effects!==lastEffects) {
         renderer.shadowMap.needsUpdate=true;
         lastEffects=effects;

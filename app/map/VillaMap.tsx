@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BEACONS } from "./terrain";
 import { lands, position } from "./trail";
 import type { MapScene } from "./scene";
@@ -40,6 +40,8 @@ type Props = {
   onLand: (id: string) => void;
   onSpot: (id: string) => void;
   onEgg: (id: EggId) => void;
+  boarding: boolean;
+  onBoarded: () => void;
   hunt: TreasureHunt;
   onFollow: (id: string) => void;
   onAtlas: () => void;
@@ -50,7 +52,7 @@ const SEEN_KEY = "villa:mapSeen";
 const WALK_MS = 3200;
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
 
-export function VillaMap({ players, state, night: themeNight, selected, followed, focus, onHome, onLand, onSpot, onEgg, hunt, onFollow, onAtlas }: Props) {
+export function VillaMap({ players, state, night: themeNight, selected, followed, focus, onHome, onLand, onSpot, onEgg, boarding, onBoarded, hunt, onFollow, onAtlas }: Props) {
   const { teamMilestones: milestones, mapSpots: spots, regions } = state;
   const [light, setLight] = useState<"auto" | "day" | "night">("auto");
   useEffect(() => { try { const v = localStorage.getItem(LIGHT_KEY); if (v === "day" || v === "night") setLight(v); } catch { /* private mode */ } }, []);
@@ -119,6 +121,21 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
   };
   const [open, setOpen] = useState<string>();
   const down = useRef<{ x: number; y: number }>(undefined);
+  const summon = useCallback((destination:string)=>{
+    const scene=sceneRef.current;
+    if(!scene) return;
+    setOpen(undefined);
+    down.current=undefined;
+    setPreparing(true);
+    setExplorer(scene.summon(destination,()=>setPreparing(false)));
+  },[]);
+  // The discovery modal also opens from the 2D chart. Wait for the
+  // relief scene to be ready and consume the boarding request once.
+  useEffect(()=>{
+    if(!boarding || !ready || explorer) return;
+    summon("galleon");
+    onBoarded();
+  },[boarding,ready,explorer,summon,onBoarded]);
 
   const placed = useMemo(() => {
     const sorted = [...players].sort((a,b) => a.elo - b.elo);
@@ -453,12 +470,7 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
           changeLight={toggleLight} changeMotion={()=>setMotion(!motion)} leave={leave}/>}
         {ready && !explorer && <button className="vmap-summon" ref={summonButton}
           aria-label="Invoquer un personnage" title="Explorer à la troisième personne"
-          onClick={()=>{
-            setOpen(undefined);
-            down.current = undefined;
-            setPreparing(true);
-            setExplorer(sceneRef.current?.summon(selected,()=>setPreparing(false)));
-          }}>
+          onClick={()=>summon(selected)}>
           <SummonIcon/> Invoquer<span>un personnage</span>
         </button>}
         {ready && !explorer && <button className="vmap-expand" ref={expandButton} aria-pressed={expanded}

@@ -1,6 +1,7 @@
 import * as THREE from "three";
-import { DANCE_RANGE, MOTION_INTERVAL, type Companion, type Explorer, type Gesture, type Signal, type VoyagePose } from "@/lib/voyage";
+import { DANCE_RANGE, MOTION_INTERVAL, type Companion, type DeckPosition, type Explorer, type Gesture, type Signal, type VoyagePose } from "@/lib/voyage";
 import { model } from "../model";
+import { SHIP_SCALE } from "@/lib/deck";
 import { WORLD } from "../trail";
 import type { Door } from "./doorways";
 import { createMovement, directionDelta, HEIGHT, limits, type Pose } from "./movement";
@@ -19,6 +20,8 @@ export function sameCompanions(previous:Companion[], next:Companion[]) {
     const {pose:a,signal:r}=before;
     return a.x===b.x && a.y===b.y && a.z===b.z && a.facing===b.facing &&
       a.space===b.space && a.region===b.region && a.stance===b.stance &&
+      a.ship?.x===b.ship?.x && a.ship?.z===b.ship?.z && a.ship?.heading===b.ship?.heading && a.ship?.knots===b.ship?.knots &&
+      a.deck?.x===b.deck?.x && a.deck?.z===b.deck?.z && a.deck?.lift===b.deck?.lift && a.deck?.facing===b.deck?.facing &&
       r?.id===s?.id && r?.kind===s?.kind && r?.to===s?.to && r?.text===s?.text;
   });
 }
@@ -32,16 +35,26 @@ export function partyMembers(id: string | undefined, choices: Explorer[], peers:
   return choices.flatMap(profile => {
     const peer = online.get(profile.puuid);
     if (!peer || peer.puuid === id) return [];
-    const hidden = peer.signal?.kind === "invite" && dismissed[peer.puuid] === peer.signal.id;
+    const hidden = (peer.signal?.kind === "invite" || peer.signal?.kind === "highFive") && dismissed[peer.puuid] === peer.signal.id;
     return [{ ...peer, profile, signal: hidden ? undefined : peer.signal }];
   });
 }
 
 export const doorSpace = (door: Door) => door.lift ? "zaun" : `door-${Math.round(door.x * 10)}-${Math.round(door.z * 10)}`;
 export const gestureOf = (signal?: Signal): Gesture | undefined =>
-  signal?.kind === "wave" || signal?.kind === "cheer" || signal?.kind === "dance" ? signal.kind : undefined;
+  signal?.kind === "wave" || signal?.kind === "cheer" || signal?.kind === "dance" || signal?.kind==="clap" ? signal.kind : undefined;
 type Spot = Pick<VoyagePose, "x" | "y" | "z">;
 const overlaps = (a: Spot, b: Spot) => Math.hypot(a.x - b.x, a.z - b.z, a.y - b.y) < 3.6;
+
+export function unobstructed(a:Spot,b:Spot,surface:Surfaces,wet=false) {
+  const steps=Math.max(5,Math.ceil(Math.hypot(a.x-b.x,a.z-b.z)/1.4));
+  for(let i=1;i<steps;i++) {
+    const t=i/steps,h=a.y+4+(b.y-a.y)*t;
+    const s=surface(a.x+(b.x-a.x)*t,a.z+(b.z-a.z)*t,h,.3,wet);
+    if(s.floor>h || s.ceiling<h) return false;
+  }
+  return true;
+}
 
 /** Search beside the target, at the same level. Do not summon a walker on
  * the roof above a street or in the water beneath an elevated walkway. */
@@ -59,13 +72,7 @@ export function beside(target: VoyagePose, surface: Surfaces, occupied: Spot[] =
     if (!Number.isFinite(y) || (ground && (floor <= 0 || Math.abs(target.y - y) > 2.2))
       || y < floor || y + HEIGHT > ceiling) continue;
     // Both positions must be on the same side of any wall.
-    let open = true;
-    for (let i = 1; i < 5; i++) {
-      const h = target.y + 4 + (y - target.y) * i / 5;
-      const s = surface(target.x + (x - target.x) * i / 5, target.z + (z - target.z) * i / 5, h, .3, wet);
-      if (s.floor > h || s.ceiling < h) { open = false; break; }
-    }
-    if (open) return { x, y, z };
+    if (unobstructed(target,{x,y,z},surface,wet)) return { x, y, z };
   }
 }
 
@@ -83,23 +90,81 @@ function danceCircle() {
   return ring;
 }
 
+// Two streams leave the animated palms and meet halfway. Keep the effect
+// in world space so it also follows two passengers on a turning ship.
+function sparks() {
+  const mesh=new THREE.InstancedMesh(new THREE.OctahedronGeometry(1),
+    new THREE.MeshBasicMaterial({transparent:true,opacity:.93,depthWrite:false,blending:THREE.AdditiveBlending}),30);
+  const a=new THREE.Vector3(),b=new THREE.Vector3(),spark=new THREE.Object3D();
+  mesh.name="tope-la";
+  mesh.frustumCulled=mesh.visible=false;
+  mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  for(let i=0;i<mesh.count;i++) mesh.setColorAt(i,new THREE.Color(i%2 ? 0x6ffff7 : 0xffc367));
+  function draw(left:Actor["rig"],right:Actor["rig"],time:number) {
+    left.hand(a);
+    right.hand(b);
+    for(let i=0;i<mesh.count;i++) {
+      const arc=i<18,phase=(time*(arc?1.14:.94)+(i>>1)*(arc?1/9:1/6))%1;
+      const t=arc ? (i%2 ? 1-phase*.5 : phase*.5) : .5;
+      const angle=i*2.4+time*.53, radius=arc ? .16 : 1.75*phase;
+      const size=arc ? .095+.058*phase : .246*(1-phase);
+      spark.position.lerpVectors(a,b,t);
+      spark.position.x+=Math.cos(angle)*radius;
+      spark.position.z+=Math.sin(angle)*radius;
+      spark.position.y+=4*t*(1-t)*1.13+(arc ? .12*Math.sin(angle) : phase*(2.21+.89*Math.sin(i)));
+      spark.rotation.set(.27*Math.cos(angle),angle,.44*Math.sin(angle));
+      spark.scale.set(size,size*(arc?1.35:2.48),size);
+      spark.updateMatrix();
+      mesh.setMatrixAt(i,spark.matrix);
+    }
+    mesh.instanceMatrix.needsUpdate=true;
+  }
+  return {mesh,draw};
+}
+
 type Actor = {
   rig: ReturnType<typeof traveller>; pose: Pose; space: string; circle: THREE.Mesh;
   destination?: Spot; remaining: number;
+  walk?:{at:DeckPosition; target:DeckPosition; remaining:number};
 };
 const { damp } = THREE.MathUtils;
 
+// Interpolate footsteps in ship coordinates. The hull already smooths
+// its own motion, so only movement relative to the boards drives the gait.
+function deckStep(a:Actor,target:DeckPosition,dt:number) {
+  if(!a.walk || a.space!=="land") {
+    a.walk={at:{...target},target,remaining:0};
+    return 0;
+  }
+  const walk=a.walk,{at}=walk;
+  const dx=target.x-at.x,dz=target.z-at.z;
+  const gap=Math.hypot(dx,dz)*SHIP_SCALE;
+  if(walk.target.x!==target.x || walk.target.z!==target.z) {
+    walk.remaining=MOTION_INTERVAL/1000;
+    walk.target=target;
+  }
+  const step=gap<.01 || gap>25 || dt>=walk.remaining ? 1 : dt/walk.remaining;
+  at.x+=dx*step;
+  at.z+=dz*step;
+  at.lift=target.lift;
+  at.facing+=directionDelta(at.facing,target.facing)*damp(0,1,13,dt);
+  walk.remaining=step===1 ? 0 : walk.remaining-dt;
+  return gap>25 ? 0 : gap*step;
+}
+
 /** Remote poses are interpolated in the effects pass, between network
  * samples. No remote client can move the local character or block a door. */
-export function companions(surface: Surfaces, textures: Textures, models: TravellerModels, refresh: () => void) {
+export function companions(surface: Surfaces, textures: Textures, models: TravellerModels, refresh: () => void,
+  onDeck?:(position:DeckPosition)=>Spot & {facing:number},hero?:Actor["rig"]) {
   const layer = new THREE.Group(), point = new THREE.Vector3();
   const frustum=new THREE.Frustum(), view=new THREE.Matrix4();
   const bounds=new THREE.Sphere(new THREE.Vector3(),HEIGHT+3);
   const actors = new Map<string, Actor>();
   const circle = danceCircle();
   circle.visible = false;
-  layer.add(circle);
-  let members: PartyMember[] = [], version = "";
+  const flash=sparks();
+  layer.add(circle,flash.mesh);
+  let members: PartyMember[] = [], version = "", partner:string|undefined;
   const origin=new THREE.Vector3();
   let placedIn="";
   let changed = false;
@@ -109,8 +174,9 @@ export function companions(surface: Surfaces, textures: Textures, models: Travel
     actors.delete(id);
     changed = true;
   }
-  function sync(next: PartyMember[], dd: string) {
+  function sync(next: PartyMember[], dd: string, paired?:string) {
     members = next;
+    partner = paired;
     version = dd;
     placedIn="";
     for (const [id, a] of actors) {
@@ -122,18 +188,22 @@ export function companions(surface: Surfaces, textures: Textures, models: Travel
   function update(p: Pose, space: string, camera: THREE.Camera, dt: number, time: number,
     motion: boolean, speaking: boolean, gesture?: Gesture) {
     layer.visible = !speaking;
-    let moving = changed, duo = false;
+    let moving = changed, duo = false, tapping=false;
     changed = false;
     if (members.length) frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
     // Swivelling the camera does not change any of the spawn positions.
-    const reflow=placedIn!==space || origin.x!==p.x || origin.y!==p.y || origin.z!==p.z;
+    const reflow=placedIn!==space || origin.x!==p.x || origin.y!==p.y || origin.z!==p.z ||
+      members.some(m=>m.pose.deck && space==="land");
     const placed: Spot[] = reflow ? [p] : [];
     placedIn=space;
     origin.set(p.x,p.y,p.z);
     let spawned=false;
-    for (const { puuid, pose: to, signal, profile } of members) {
-      const distance = Math.hypot(p.x - to.x, p.y - to.y, p.z - to.z);
+    for (const { puuid, pose, signal, profile } of members) {
+      const riding=space==="land" && onDeck ? pose.deck : undefined;
       let a = actors.get(puuid);
+      const deckTravel=riding && a ? deckStep(a,riding,dt) : 0;
+      const to=riding && onDeck ? {...pose,...onDeck(a?.walk?.at??riding)} : pose;
+      const distance = Math.hypot(p.x - to.x, p.y - to.y, p.z - to.z);
       if (to.space !== space || distance > 185) {
         if (a) {
           moving ||= a.rig.group.visible;
@@ -159,6 +229,8 @@ export function companions(surface: Surfaces, textures: Textures, models: Travel
         layer.add(rig.group, a.circle);
       }
       const q = a.pose;
+      if(!riding) a.walk=undefined;
+      else if(!a.walk) deckStep(a,riding,dt);
       // Fast travel puts everyone at exactly the same coordinates. Fan out
       // co-located silhouettes without changing anybody's network position.
       const spot = !reflow && a.destination ? a.destination :
@@ -174,14 +246,14 @@ export function companions(surface: Surfaces, textures: Textures, models: Travel
         a.destination = spot;
         a.remaining = MOTION_INTERVAL / 1000;
       }
-      const step = snap || gap < .01 || dt >= a.remaining ? 1 : dt / a.remaining;
+      const step = snap || riding || gap < .01 || dt >= a.remaining ? 1 : dt / a.remaining;
       a.remaining = step === 1 ? 0 : a.remaining - dt;
-      const travel = snap ? 0 : step * Math.hypot(q.x - spot.x, q.z - spot.z);
-      q.vy = snap || !dt ? 0 : (spot.y - q.y) * step / dt;
+      const travel = riding ? deckTravel : snap ? 0 : step * Math.hypot(q.x - spot.x, q.z - spot.z);
+      q.vy = snap || riding || !dt ? 0 : (spot.y - q.y) * step / dt;
       q.x += (spot.x - q.x) * step;
       q.z += (spot.z - q.z) * step;
       q.bodyY = q.y += (spot.y - q.y) * step;
-      q.facing += snap || Math.abs(angle) < .002 ? angle : angle * damp(0, 1, 13, dt);
+      q.facing += snap || riding || Math.abs(angle) < .002 ? angle : angle * damp(0, 1, 13, dt);
       if (snap) q.speed = 0;
       else if (dt) q.speed = damp(q.speed, Math.min(42, travel / dt), 22, dt);
       if (q.speed < .04) q.speed = 0;
@@ -201,8 +273,17 @@ export function companions(surface: Surfaces, textures: Textures, models: Travel
         a.rig.group.visible=visible;
         moving=true;
       }
-      const reaction = gestureOf(signal);
-      const posing = visible && a.rig.animate(q, dt, time, camera, motion, reaction);
+      const together=partner===puuid && gesture==="clap" && p.grounded && q.grounded && distance<=DANCE_RANGE &&
+        Math.abs(p.y-q.y)<4 && pose.ship?.knots===undefined && unobstructed(p,q,surface);
+      const reaction = together ? "clap" : gestureOf(signal);
+      const posing = visible && a.rig.animate(q, dt, time, camera, motion, reaction,pose.ship?.knots!==undefined);
+      if(together && visible && hero) {
+        const facing=Math.atan2(q.x-p.x,p.z-q.z);
+        hero.body.rotation.y=.3-facing;
+        a.rig.body.rotation.y=.3-facing+Math.PI;
+        flash.draw(hero,a.rig,time);
+        tapping=true;
+      }
       moving ||= snap || gap > .001 || q.speed > 0 || Math.abs(angle) > .001 || posing;
       const pair = gesture === "dance" && reaction === "dance" && distance < DANCE_RANGE && q.grounded && p.grounded;
       if (a.circle.visible !== (pair && visible)) moving = true;
@@ -213,7 +294,8 @@ export function companions(surface: Surfaces, textures: Textures, models: Travel
       }
       duo ||= pair;
     }
-    if (circle.visible !== duo) moving = true;
+    if (circle.visible !== duo || flash.mesh.visible!==tapping) moving = true;
+    flash.mesh.visible=tapping;
     circle.visible = duo;
     if (duo) {
       circle.position.set(p.x - WORLD.w / 2, p.bodyY, p.z - WORLD.h / 2);
@@ -245,6 +327,9 @@ export function companions(surface: Surfaces, textures: Textures, models: Travel
       layer.removeFromParent();
       circle.material.dispose();
       circle.geometry.dispose();
+      flash.mesh.material.dispose();
+      flash.mesh.geometry.dispose();
+      flash.mesh.dispose();
     },
   };
 }

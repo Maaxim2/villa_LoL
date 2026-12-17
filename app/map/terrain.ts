@@ -1,5 +1,6 @@
 /** Heights in atlas pixels. Positive heights are dry, depth drives reef colour. */
 import { anchors, lands, WORLD } from "./trail";
+import { riverBed, streams } from "./headwaters";
 
 export const CELL = 4;
 // Extra water and the far side of the northern peak are visible when orbiting.
@@ -182,6 +183,14 @@ export function buildTerrain(): Terrain {
     const x = (i%GRID.w)*CELL-PAD, z = Math.floor(i/GRID.w)*CELL-PAD;
     const bank = Math.min(1,(-height[i]-26)/42);
     height[i] += bank*bank * (11 + noise(x/69,z/58)*10 + noise(x/19,z/28)*3.2);
+  }
+  for(const s of streams) {
+    for(let j=Math.floor((s.z-s.radius-12+PAD)/CELL); j*CELL-PAD<=s.z+s.lip+s.reach+8; j++) {
+      for(let i=Math.floor((s.x-s.radius-24+PAD)/CELL); i*CELL-PAD<=s.x+s.radius+24; i++) {
+        const k=j*GRID.w+i;
+        height[k]=riverBed(s,i*CELL-PAD,j*CELL-PAD,height[k]);
+      }
+    }
   }
   return { height, zone };
 }

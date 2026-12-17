@@ -197,7 +197,37 @@ describe("third-person texture library",()=>{
 });
 
 describe("tailored residents",()=>{
-  it.each(residents)("replaces the fallback for $name while keeping feet, depth, UVs and dialogue framing",r=>{
+  it("keeps all six contact shadows tied to Urgot's shoes as he turns before and after the image loads",()=>{
+    const book=explorationTextures(false,vi.fn()), actors=inhabitants(book);
+    const n={...residents.find(r=>r.id==="Urgot")!,y:12}, p=createMovement(flat).pose;
+    for(const angle of [0,1.1,-2.3]) {
+      Object.assign(p,{x:n.x+11*Math.sin(angle),z:n.z+11*Math.cos(angle),y:n.y});
+      actors.update([n],p,flat,angle,0);
+      const actor=actors.group.getObjectByName(n.name)!;
+      actor.updateWorldMatrix(true,true);
+      const shade=actor.children[1] as THREE.Mesh<THREE.PlaneGeometry,THREE.ShaderMaterial>;
+      const soles:THREE.Vector2[]=shade.material.uniforms.soles.value;
+      const extent=shade.geometry.parameters.width*.5;
+      const feet=soles.map(s=>new THREE.Vector3(s.x*extent,0,-s.y*extent).add(actor.position));
+      expect(feet).toHaveLength(6);
+      const v=new THREE.Vector3();
+      actor.children[0].traverse(mesh=>{
+        if(!(mesh instanceof THREE.Mesh)) return;
+        const points=mesh.geometry.attributes.position;
+        for(let i=0;i<points.count;i++) {
+          v.fromBufferAttribute(points,i).applyMatrix4(mesh.matrixWorld);
+          if(v.y>n.y+.001) continue;
+          const index=feet.findIndex(centre=>v.distanceTo(centre)<.01);
+          if(index>=0) feet.splice(index,1);
+        }
+      });
+      expect(feet).toHaveLength(0);
+      book.get("npc/Urgot").userData.ready=true;
+    }
+    book.dispose();
+  });
+
+  it.each(residents)("loads $name while keeping feet, depth, UVs and dialogue framing",r=>{
     const book=explorationTextures(false,vi.fn()), actors=inhabitants(book);
     const n={...r,y:12}, p=createMovement(flat).pose;
     Object.assign(p,approach(n),{y:12,bodyY:12});
@@ -208,7 +238,8 @@ describe("tailored residents",()=>{
     expect(actors.casters[0]).toBe(body);
     sheet.userData.ready=true;
     actors.update([n],p,flat,.5,.1);
-    expect(body.children[0]).not.toBe(placeholder);
+    if(r.id==="Urgot") expect(body.children[0]).toBe(placeholder);
+    else expect(body.children[0]).not.toBe(placeholder);
     const meshes:THREE.Mesh<THREE.BufferGeometry,THREE.MeshStandardMaterial>[]=[];
     body.traverse(o=>{ if(o instanceof THREE.Mesh) meshes.push(o); });
     expect(meshes.length).toBeLessThan(35);
@@ -237,8 +268,39 @@ describe("tailored residents",()=>{
     }
     expect(rear && transition).toBe(true);
     expect(feet).toBe(r.id!=="Veigar");
+    if(r.id==="Urgot") {
+      const rotor=body.getObjectByName("rotor")!, grinder=body.getObjectByName("grinder")!;
+      const mask=body.getObjectByName("respirator")!;
+      const pipes=meshes.find(m=>m.parent===mask.parent && m.material.name.endsWith("/chem"))!;
+      const points=pipes.geometry.getAttribute("position");
+      const before=points.clone(),inverse=mask.matrix.clone().invert();
+      const muzzle=rotor.rotation.z,teeth=grinder.rotation.z;
+      actors.update([n],p,flat,2.1,.1,n,n.angle);
+      expect(rotor.rotation.z).not.toBeCloseTo(muzzle,4);
+      expect(grinder.rotation.z-teeth).toBeGreaterThan(.09);
+      // The inlet stays inside the mask as it nods. The sockets at the
+      // hip and the return pipes behind the torso must not follow it.
+      const pose=mask.matrix.clone().multiply(inverse);
+      let moving=0,anchored=0,drift=0;
+      const v=new THREE.Vector3(),expected=new THREE.Vector3();
+      for(let i=0;i<points.count;i++) {
+        expected.fromBufferAttribute(before,i);
+        v.fromBufferAttribute(points,i);
+        if(expected.z>0 && expected.y>1.6) {
+          moving=Math.max(moving,expected.distanceTo(v));
+          expected.applyMatrix4(pose);
+        } else if(expected.z<0 || expected.y<1.22) anchored++;
+        else continue;
+        drift=Math.max(drift,v.distanceTo(expected));
+      }
+      expect(moving).toBeGreaterThan(.001);
+      expect(anchored).toBeGreaterThan(0);
+      expect(drift).toBeLessThan(1e-6);
+    }
     const rig=followCamera(flat);
-    for(const [w,h] of [[1320,808],[390,844],[844,390]]) {
+    const screens=[[1320,808],[390,844],[844,390]];
+    if(r.id==="Urgot") screens.push([1024,768],[900,600],[720,540],[320,640]);
+    for(const [w,h] of screens) {
       rig.resize(w,h);
       rig.update(p,0,false,true,n);
       actors.update([n],p,flat,1,.1,n,rig.bearing);
@@ -251,20 +313,28 @@ describe("tailored residents",()=>{
       const top=new THREE.Vector3(n.x-WORLD.w/2,bounds.max.y,n.z-WORLD.h/2).project(rig.camera);
       expect(top.y).toBeGreaterThan(.31);
       expect(top.y).toBeLessThan(1);
-      expect(top.x).toBeCloseTo(h===390?-.47:0);
-      if(w===390 && (r.id==="Veigar" || r.id==="Leona")) {
+      const short=h<=540 && w/h>=4/3, wide=w/h>=1.5 && r.id==="Urgot";
+      expect(top.x).toBeCloseTo(short ? -.47 : wide ? -.334 : 0);
+      if(r.id==="Urgot" || w===390 && (r.id==="Veigar" || r.id==="Leona")) {
         const view=new THREE.Matrix4().multiplyMatrices(rig.camera.projectionMatrix,rig.camera.matrixWorldInverse);
-        const point=new THREE.Vector3();
-        let reach=0;
+        const point=new THREE.Vector3(), frame=new THREE.Box3();
         for(const mesh of meshes) {
           const matrix=new THREE.Matrix4().multiplyMatrices(view,mesh.matrixWorld);
           const p=mesh.geometry.attributes.position;
           for(let i=0;i<p.count;i++) {
             point.fromBufferAttribute(p,i).applyMatrix4(matrix);
-            reach=Math.max(reach,Math.abs(point.x));
+            frame.expandByPoint(point);
           }
         }
-        expect(reach).toBeLessThan(1);
+        expect(frame.min.x).toBeGreaterThan(-1);
+        expect(frame.max.x).toBeLessThan(1);
+        if(r.id==="Urgot") {
+          // Project every vertex: the gun, the outstretched knees and the
+          // nearest pair of shoes all have different depths in this view.
+          expect(frame.max.y).toBeLessThan(1);
+          expect(frame.max.x).toBeLessThan(short ? .01 : wide ? .33 : 1);
+          expect(frame.min.y).toBeGreaterThan(short || wide ? -1 : -1+460/h);
+        }
       }
     }
     actors.update([],p,flat,2,.1);

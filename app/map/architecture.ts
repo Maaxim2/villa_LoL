@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { mat } from "./materials";
 import { addLantern } from "./lanterns";
+import { pagodaRoof, pagodaTrim } from "./pagoda";
 
 /** A library of unit meshes. Each type of masonry, roof or metalwork is
  * instanced across a district, including its recessed windows and cornices. */
@@ -16,19 +17,6 @@ function arch() {
   shape.lineTo(-.39, 0);
   shape.closePath();
   return new THREE.ExtrudeGeometry(shape, { depth:1, bevelEnabled:false, curveSegments:7 }).translate(0,-.5,-.5);
-}
-
-function eaves() {
-  // A square, concave roof with lifted corners, following four hip rafters.
-  const g = new THREE.PlaneGeometry(1,1,16,16);
-  const p = g.attributes.position;
-  for (let i=0; i<p.count; i++) {
-    const x = p.getX(i), z = -p.getY(i);
-    const r = Math.max(Math.abs(x),Math.abs(z))*2;
-    p.setXYZ(i,x,(1-r)**2 + .34*(4*x*z)**4 - .5,z);
-  }
-  g.computeVertexNormals();
-  return g;
 }
 
 function vault() {
@@ -50,7 +38,8 @@ function buildingParts() {
     wheel: new THREE.TorusGeometry(.45,.05,6,32),
     jewel: new THREE.OctahedronGeometry(.5),
     arch: arch(),
-    eaves: eaves(),
+    eaves: pagodaRoof(),
+    roofTrim: pagodaTrim(),
     roof: new THREE.CylinderGeometry(.12,.707,1,4).rotateY(Math.PI/4),
   };
 }
@@ -159,6 +148,7 @@ export const atelier = (nightLights: THREE.Mesh[]) => {
       courses(part,parts[part]);
       const mesh = new THREE.InstancedMesh(parts[part],m,transforms.length);
       mesh.name = part;
+      if(part==="roofTrim") mesh.userData.decorative=true;
       mesh.userData.finish = material;
       transforms.forEach((tr,i)=>mesh.setMatrixAt(i,tr));
       mesh.castShadow = mesh.receiveShadow = !m.emissiveIntensity || m.emissive.getHex()===0;

@@ -1,6 +1,6 @@
 import { kvGet, presenceStore } from "./store";
 import type { State } from "./types";
-import { guestExplorers, NEARBY_RANGE, separation, VISIT_TTL, type Companion, type Visit } from "./voyage";
+import { canHighFive, guestExplorers, NEARBY_RANGE, separation, VISIT_TTL, type Companion, type Visit } from "./voyage";
 
 type Frame = Visit & { at: number };
 const prefix = "villa:voyage:";
@@ -87,9 +87,17 @@ export async function publishVisit(visit: Visit, now = Date.now()) {
     const age = Math.max(0, now - at);
     if (!pose || age >= VISIT_TTL || me === visit.me || !ids.includes(me)) continue;
     const peer: Companion = { puuid: me, pose };
-    if (signal && signal.remaining > age &&
-        (signal.kind === "invite" ? signal.to === visit.me : separation(visit.pose, pose) <= NEARBY_RANGE)) {
-      peer.signal = { ...signal, remaining: signal.remaining - age };
+    if (signal && signal.remaining > age) {
+      // Only a live, reciprocal request can trigger a paired animation.
+      // A late response cannot answer the next offer to the same person.
+      const local=visit.signal;
+      const deliver=signal.kind==="invite" ? signal.to===visit.me :
+        signal.kind==="highFive" || signal.kind==="clap" ?
+          signal.to===visit.me && canHighFive(visit.pose,pose) &&
+          (signal.kind==="highFive" || (local?.kind==="highFive" || local?.kind==="clap") &&
+            local.id===signal.id && local.to===me) :
+          separation(visit.pose,pose)<=NEARBY_RANGE;
+      if(deliver) peer.signal = { ...signal, remaining: signal.remaining - age };
     }
     peers.push(peer);
   }

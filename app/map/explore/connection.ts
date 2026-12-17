@@ -6,7 +6,7 @@ const headers = { "Content-Type": "application/json" };
 const randomId = () => Array.from(crypto.getRandomValues(new Uint8Array(12)), n => n.toString(16).padStart(2, "0")).join("");
 
 function moved(a: VoyagePose | undefined, b: VoyagePose) {
-  return !a || a.space !== b.space || a.stance !== b.stance ||
+  return !a || a.space !== b.space || a.stance !== b.stance || a.ship?.knots!==b.ship?.knots ||
     Math.hypot(a.x - b.x, a.y - b.y, a.z - b.z) > .04 || Math.abs(a.facing - b.facing) > .02;
 }
 
@@ -93,11 +93,11 @@ export function connectVoyage(me: string, locate: () => VoyagePose,
   window.addEventListener("pageshow", resume);
   resume();
   return {
-    send(kind: Signal["kind"], text?: string, to?: string) {
+    send(kind: Signal["kind"], text?: string, to?: string, replyTo?:string) {
       const remaining = signals[kind].duration;
       until = performance.now() + remaining;
       speechOrigin = kind === "say" ? locate() : undefined;
-      active = { id: randomId(), kind, text, to, remaining };
+      active = { id: replyTo ?? randomId(), kind, text, to, remaining };
       if (pending) urgent = true;
       else schedule(0);
       return active;

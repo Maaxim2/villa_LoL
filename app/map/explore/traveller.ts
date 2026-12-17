@@ -264,7 +264,7 @@ export function traveller(surface: Surfaces, textures:Textures, models:Traveller
   const group = new THREE.Group();
   group.add(root,...trails.map(t=>t.mesh));
   let flight = 0, air = 0, swim = 0;
-  function animate(p: Pose, dt: number, time: number, camera: THREE.Camera, motion: boolean, gesture?: Gesture) {
+  function animate(p: Pose, dt: number, time: number, camera: THREE.Camera, motion: boolean, gesture?: Gesture, piloting=false) {
     if (p.age === 0) {
       flight = 0;
       air = swim = Number(p.swimming);
@@ -295,13 +295,25 @@ export function traveller(surface: Surfaces, textures:Textures, models:Traveller
     }
     // Poses start from the current gait on each frame. The hands stay on
     // the glider while airborne, and swimming keeps priority over a dance.
-    if (gesture && air < .05) {
+    if (piloting) {
+      chest.rotation.x=-.11;
+      for (const {upper,forearm,side} of legs) {
+        upper.rotation.set(.85,0,side*.13);
+        forearm.rotation.set(.88,0,-side*.1);
+      }
+    } else if (gesture && air < .05) {
       const t = motion ? time : .45;
       if (gesture === "wave") {
         const { upper, forearm } = legs[1];
         upper.rotation.set(.15, 0, 2.37);
         forearm.rotation.set(.13, 0, .66 + .53 * Math.sin(t * 9));
         head.rotation.z -= .11;
+      } else if (gesture === "clap") {
+        const { upper, forearm } = legs[1];
+        chest.rotation.y=.17;
+        head.rotation.x=-.14;
+        upper.rotation.set(1.71,0,.06);
+        forearm.rotation.set(.82+.09*Math.sin(t*7),0,-.29);
       } else if (gesture === "cheer") {
         for (const { upper, forearm, side } of legs) {
           upper.rotation.set(1.09, 0, side * .14);
@@ -333,6 +345,7 @@ export function traveller(surface: Surfaces, textures:Textures, models:Traveller
   }
   return {
     group, body:root, animate,
+    hand(out:THREE.Vector3) { return legs[1].forearm.localToWorld(out.set(0,-.35,0)); },
     customise(profile: Explorer | undefined, version: string) {
       cowl.visible = !profile;
       identity.set(profile, version);

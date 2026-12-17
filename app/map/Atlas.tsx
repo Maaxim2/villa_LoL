@@ -81,8 +81,10 @@ function groupPins(players: MapPlayer[], followed: MapPlayer | undefined, zoom: 
 
 export function Atlas({ state: s, me, busy, go, send, chooseProfile, players, night }: Props) {
   const [relief, setRelief] = useState(false);
+  const [boarding, setBoarding] = useState(false);
   const [focus, setFocus] = useState<{ x: number; y: number; encounter?:boolean }>();
   const switchView = (use3d: boolean) => {
+    if (!use3d) setBoarding(false);
     setFocus(undefined);
     setZoom(1);
     setRelief(use3d);
@@ -248,6 +250,7 @@ export function Atlas({ state: s, me, busy, go, send, chooseProfile, players, ni
             {relief ? (
               <div className="chart relief-chart">
                 <VillaMap players={players} state={s} selected={land.id} night={night} followed={observed?.puuid}
+                  boarding={boarding} onBoarded={()=>setBoarding(false)}
                   hunt={{ profile: mine?.gameName, players, chooseProfile, busy, found: treasures, rewards: T,
                     claim: async (treasure, visit, answer) => (await send("findTreasure", { treasure, visit, answer }))?.treasureResult }}
                   focus={focus} onHome={clearFocus} onLand={visitLand} onSpot={showRoute} onEgg={id => { if (!busy) void find(id); }}
@@ -430,6 +433,14 @@ export function Atlas({ state: s, me, busy, go, send, chooseProfile, players, ni
       </Modal>}
       {panel === "egg" && egg && <Modal title={secrets[egg.id].title} close={close}>
         <p>{secrets[egg.id].text}</p><strong role="status">{egg.text}</strong>
+        {egg.id==="ship" && <>
+          <p>Prends la barre ou rejoins tes amis sur le pont.</p>
+          <button className="btn gold" onClick={()=>{
+            close();
+            if(!relief) switchView(true);
+            setBoarding(true);
+          }}><Icon name="anchor" size={18}/> Monter sur le galion</button>
+        </>}
       </Modal>}
       {panel === "hunt" && <Modal title="Chasse régionale" close={close}>
         <p>Pour ta prochaine partie comptée, déplace ton bonus de capture ×{s.rules.regionBonus} vers une région hors de la route. Ton pion reste à {s.regions[col?.region ?? lands[0].id].name}.</p>

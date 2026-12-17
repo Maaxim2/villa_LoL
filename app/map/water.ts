@@ -1,14 +1,13 @@
 import * as THREE from "three";
-import { GRID, SPAN, groundY, mulberry32, noise, type Terrain } from "./terrain";
+import { GRID, SPAN, mulberry32, type Terrain } from "./terrain";
+import { course, discharge, spring, streams } from "./headwaters";
 import { WORLD } from "./trail";
 import { localLighting, screenRays } from "./rayTracing";
 import type { LocalLightUniforms } from "./travellerShadow";
 import { horizonColor, lightPosition, skySample } from "./explore/sky";
+import type { Navigation } from "./explore/sailing";
 
-export const streams = [
-  [352,427,21], [437,410,19], [595,676,17], [807,724,19],
-  [888,642,24], [1292,646,22], [1330,260,32],
-] as const;
+export { streams } from "./headwaters";
 
 // Periodic, bilinearly filtered noise. The frequencies and directions are
 // independent, so ripples travel across the swell without sliding the shore.
@@ -208,6 +207,59 @@ function waterUniforms() {
   return { elapsed:{value:0}, night:{value:0}, randomField:{value:currents()} };
 }
 
+/** Both sides of the bow wave and the aerated wash behind the rudder
+ * share the sea's noise and light. The outside wake fans out in a turn. */
+function shipWake(scene:THREE.Scene,uniforms:ReturnType<typeof waterUniforms>) {
+  const surface=new THREE.PlaneGeometry(208,170).rotateX(-Math.PI/2).translate(-54,.34,0);
+  const strength={value:0},turn={value:0};
+  const foam=new THREE.Mesh(surface,new THREE.ShaderMaterial({
+    uniforms:{...uniforms,strength,turn},transparent:true,depthWrite:false,
+    vertexShader:`
+      varying vec2 at;
+      void main(){
+        at=vec2(46.-position.x,position.z);
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      ${field}
+      varying vec2 at;
+      uniform float strength,turn;
+      void main(){
+        float aft=at.x;
+        float trail=smoothstep(42.,192.,aft);
+        float side=at.y+turn*trail*24.;
+        float speed=.37+strength*.63;
+        vec2 current=vec2(aft-elapsed*speed*30.,side);
+        float wave=swell(current*vec2(.086,.2));
+        float chop=swell(current*.53+wave*3.2)*.64+swell(current*1.52-elapsed*1.4)*.36;
+        float dist=abs(side)+(wave-.5)*5.+(chop-.5)*3.;
+        float peak=3.+min(13.,aft*.52)+max(0.,aft-25.)*(.142+strength*.094);
+        float gap=abs(dist-peak);
+        float crest=1.-smoothstep(.2,3.8+aft*.046,gap);
+        float ripple=.5+.5*sin(aft*.53-dist*.91+wave*4.-elapsed*3.6);
+        float fan=(1.-smoothstep(0.,18.,gap))*smoothstep(12.,32.,aft)*ripple;
+        float churn=smoothstep(62.,89.,aft)*(1.-smoothstep(2.,11.+trail*15.,dist));
+        float fade=smoothstep(-1.,8.,aft)*(1.-smoothstep(48.+strength*46.,128.+strength*73.,aft));
+        float froth=(.74*crest+.42*fan+.69*churn)*fade;
+        float flecks=smoothstep(.35,.8,chop)*.92+.19;
+        vec3 mist=mix(vec3(.35,.88,.95),vec3(.97,1.,1.),chop);
+        gl_FragColor=vec4(mist*(1.-night*.55),min(.9,froth*flecks*strength*1.48));
+        #include <colorspace_fragment>
+      }`
+  }));
+  foam.name="sillage";
+  foam.visible=false;
+  scene.add(foam);
+  return (boat?:Navigation)=>{
+    foam.visible=!!boat && Math.abs(boat.knots)>.1;
+    if(!boat || !foam.visible) return;
+    foam.position.set(boat.x-WORLD.w/2,0,boat.z-WORLD.h/2);
+    foam.rotation.y=Math.PI/2-boat.heading+(boat.knots<0?Math.PI:0);
+    strength.value=Math.sqrt(Math.min(1,Math.abs(boat.knots)/24));
+    turn.value=boat.rudder;
+  };
+}
+
 export function runningWater(scene:THREE.Scene,t:Terrain, coast:THREE.Texture, depth:THREE.DepthTexture, lights:LocalLightUniforms) {
   const uniforms = waterUniforms();
   const { sea, depths } = ocean(t,uniforms,coast,depth,lights);
@@ -216,62 +268,142 @@ export function runningWater(scene:THREE.Scene,t:Terrain, coast:THREE.Texture, d
   const fall = new THREE.ShaderMaterial({
     uniforms, side:THREE.DoubleSide, transparent:true, depthWrite:false,
     vertexShader:`
-      varying vec2 channel;
+      uniform float elapsed;
+      attribute vec4 flow;
+      varying vec4 channel;
+      varying vec3 world;
+      varying float across;
       void main(){
-        channel = vec2(uv.x,1.-uv.y);
-        gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+        across=uv.x;
+        channel=flow;
+        world=position;
+        float ripples=sin(flow.y*4.8-elapsed*6.2+uv.x*22.)*.06;
+        world.y+=ripples*(1.-smoothstep(.0,.08,flow.x));
+        world.y+=(.18+.08*sin(elapsed*6.))* (1.-smoothstep(.0,3.8,flow.z));
+        // Break the curtain into slightly staggered, windblown strands.
+        float falling=smoothstep(.0,.65,flow.x);
+        float curl=sin(uv.x*27.+.7*position.x)+.31*sin(uv.x*61.+elapsed+flow.y);
+        world.z+=(curl*.91-2.7*pow(abs(uv.x*2.-1.),3.))*falling;
+        world.x+=.34*sin(flow.y*14.-elapsed*8.+uv.x*8.)*falling;
+        gl_Position=projectionMatrix*modelViewMatrix*vec4(world,1.);
       }`,
     fragmentShader:`
       ${field}
-      varying vec2 channel;
+      varying vec4 channel;
+      varying vec3 world;
+      varying float across;
       void main() {
-        vec2 uv=channel;
-        // A parcel of water accelerates from the crest. Advection follows
-        // equal time, so lower streaks stretch instead of changing direction.
-        float travel = sqrt(uv.y+.025)*1.16 - elapsed*.85;
-        float u = uv.x + .019*swell(vec2(uv.x*4.,travel*5.));
-        float ribbon = swell(vec2(u*19.,travel*6.));
-        float details = swell(vec2(u*54.,travel*15.));
-        float ribbons = ribbon*.58+details*.42;
-        float foot = smoothstep(.68,1.,uv.y);
-        float edge = smoothstep(.0,.13,min(uv.x,1.-uv.x));
-        vec3 flow = mix(vec3(.009,.17,.265),vec3(.42,.94,1.),smoothstep(.05,.72,ribbons));
-        flow = mix(flow,vec3(.91,.99,1.),smoothstep(.48,.84,ribbons+foot*.24));
-        float opacity = smoothstep(.0,.16,uv.y)*edge*(.45+ribbons*.64+foot*.3);
-        gl_FragColor=vec4(flow*mix(vec3(1.),vec3(.55,.79,1.),night),opacity);
+        float drop=max(0.,channel.x), brink=smoothstep(-.21,.09,channel.x);
+        float edge=min(across,1.-across);
+        float travel=channel.y-elapsed;
+        // Quiet headwater with a radial upwelling and reflected sky.
+        vec2 st=world.xz*.78+vec2(.09,-.22)*elapsed;
+        float ripple=swell(st*1.8)*.48+swell(st*.57+vec2(.3,.4)*elapsed)*.52;
+        float ring=sin(channel.z*3.2-elapsed*4.+ripple*4.)*.5+.5;
+        float froth=(.25+.81*ring)*(1.-smoothstep(.58,5.6,channel.z));
+        froth+=.47*smoothstep(.83,1.,ring)*(1.-smoothstep(2.,9.,channel.z))*ripple;
+        float nearBank=1.-smoothstep(.0,.23,edge);
+        float fresnel=pow(1.-abs(normalize(cameraPosition-world).y),3.);
+        vec3 spring=mix(vec3(.003,.071,.112),vec3(.046,.51,.44),ripple*.58+nearBank*.37);
+        spring=mix(spring,vec3(.51,.81,.94),fresnel*.68+smoothstep(.73,.97,ripple)*.48);
+        spring+=vec3(.32,.68,.67)*froth;
+        // Use flight time for advection. A fixed interval stretches as
+        // water falls faster, unlike a texture sliding down a flat ramp.
+        float eddy=swell(vec2(across*12.,travel*8.6));
+        float u=across+.025*(swell(vec2(across*6.,travel*2.))-.5)+.013*drop*(eddy-.5);
+        float folds=swell(vec2(u*15.,travel*2.8));
+        float vein=swell(vec2(u*48.,travel*5.+folds*.63));
+        float grain=swell(vec2(u*105.,travel*23.+eddy));
+        float beads=swell(vec2(u*154.,travel*71.)+folds*3.);
+        float rip=swell(vec2(u*26.,channel.y*.43));
+        float tongue=.31*folds+.26*vein+.17*grain+.16*rip+.1*eddy;
+        float foot=smoothstep(.57,1.,drop);
+        float lace=smoothstep(.49,.81,tongue+.16*foot+.07*nearBank+.18*(beads-.5));
+        vec3 curtain=mix(vec3(.016,.16,.245),vec3(.31,.77,.89),smoothstep(.2,.62,tongue));
+        curtain=mix(curtain,vec3(.94,1.,1.),min(1.,lace+.25*foot));
+        float rapid=channel.w*(1.-brink)*smoothstep(.42,.82,tongue+.11*nearBank);
+        vec3 col=mix(spring,curtain,brink)+vec3(.43,.58,.6)*rapid;
+        float veil=smoothstep(.0,.085,edge+.057*(grain-.52))
+          *smoothstep(.085+.25*foot,.38+.18*foot,tongue+.09*drop*(beads-.5));
+        float alpha=mix(.76-.25*nearBank+.16*fresnel,veil*(.69+lace*.34)+foot*.15,brink);
+        gl_FragColor=vec4(col*mix(vec3(1.),vec3(.31,.53,.76),night),min(1.,alpha));
         #include <colorspace_fragment>
       }`,
   });
   fall.forceSinglePass = true;
   const rand = mulberry32(43);
   const spray:number[] = [], motion:number[] = [];
-  for(const [x,y,width] of streams) {
-    const rows = 50, cols = width*2;
-    const g = new THREE.PlaneGeometry(1,1,cols,rows);
-    const pos = g.attributes.position;
-    for(let i=0;i<=cols;i++) {
-      const u=i/cols;
-      const X = (d:number) => x + width*u + Math.sin(.14*d)*1.5;
-      const height = (d:number) => groundY(t,X(d),y+d);
-      let end=0;
-      while(end<90 && height(end)>0) end++;
-      for(let j=0;j<20;j++) {
-        spray.push(X(end)-WORLD.w/2,.7,y+end+2-WORLD.h/2);
-        motion.push(rand(),(rand()-.5)*8,rand()*8+2,rand()*11+.6);
-      }
-      // Work uphill from the plunge pool. Keep the surface above ridges
-      // between terrain samples and let it clear ledges in a continuous sheet.
-      let surface=0;
-      for(let j=rows;j>=0;j--) {
-        const v=j/rows, d=-34+(end+36)*v;
-        const x0=X(d), z0=y+d+1.5;
-        const lip=Math.max(height(d), groundY(t,x0-1,z0), groundY(t,x0+1,z0));
-        const rough=(noise(u*8,v*6)*.46+1.85)*Math.min(1,(rows-j)*.3);
-        surface=j===rows ? 0 : Math.max(lip+rough, surface+.035);
-        pos.setXYZ(j*(cols+1)+i,x0-WORLD.w/2,surface,z0-WORLD.h/2);
+  const foam=new THREE.InstancedMesh(new THREE.CircleGeometry(1,38),new THREE.ShaderMaterial({
+    uniforms, transparent:true, depthWrite:false, side:THREE.DoubleSide,
+    vertexShader:`
+      varying vec2 at;
+      void main() {
+        at=uv*2.-1.;
+        gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+      }`,
+    fragmentShader:`
+      ${field}
+      varying vec2 at;
+      void main() {
+        float r=length(at);
+        vec2 rad=at/max(.001,r);
+        float breakup=swell(21.*at-2.7*elapsed*rad)*.45+swell(9.*at-elapsed*rad)*.55;
+        float wave=.5+.5*sin(r*34.-elapsed*5.4+5.*breakup);
+        float fizz=smoothstep(.36,.86,breakup+.23*wave);
+        float a=(1.-smoothstep(.12,1.,r))*(fizz+.68*(1.-smoothstep(.28,.65,r)));
+        gl_FragColor=vec4(mix(vec3(.64,.95,.99),vec3(.18,.38,.58),night),min(1.,a));
+        #include <colorspace_fragment>
+      }`,
+  }),streams.length);
+  foam.material.forceSinglePass=true;
+  foam.name="plungePools";
+  scene.add(foam);
+  for(const [index,s] of streams.entries()) {
+    // One continuous grid from the flooded bowl to the surface of the
+    // sea. Overscan the stream banks so the terrain cuts the shoreline.
+    const rows=68,cols=36,edge=32;
+    const lip=course(s,s.lip),source=spring(s);
+    const {seconds,descent}=discharge(s);
+    const g=new THREE.PlaneGeometry(1,1,cols,rows);
+    const pos=g.attributes.position, flow=new THREE.BufferAttribute(new Float32Array(pos.count*4),4);
+    for(let j=0;j<=rows;j++) {
+      const d=j<=edge ? (s.lip+s.radius+2)*j/edge-s.radius-2 : s.lip+s.reach*(j-edge)/(rows-edge);
+      const {x,level,half,fall}=course(s,d);
+      const v=(d-s.lip)/s.lip;
+      const travel=(v<0 ? v*s.lip/s.reach*(1-v*1.14) : fall)*seconds+index*7.31;
+      for(let i=0;i<=cols;i++) {
+        const k=j*(cols+1)+i,u=i/cols;
+        const extent=half+1.5*(1-THREE.MathUtils.smoothstep(v,-.2,.11));
+        const X=x+(2*u-1)*extent;
+        pos.setXYZ(k,X-WORLD.w/2,level,s.z+d-WORLD.h/2);
+        flow.setXYZW(k,v<0?v:fall,travel,Math.hypot(X-source.x,s.z+d-source.z),THREE.MathUtils.smoothstep(v,-.83,-.06));
       }
     }
-    scene.add(new THREE.Mesh(g,fall));
+    g.setAttribute("flow",flow);
+    const sheet=new THREE.Mesh(g,fall);
+    sheet.name="waterfall";
+    scene.add(sheet);
+    const end=s.lip+s.reach, impact=course(s,end);
+    const px=impact.x-WORLD.w/2,pz=s.z+end-WORLD.h/2;
+    foam.setMatrixAt(index,new THREE.Matrix4().makeRotationX(-Math.PI/2)
+      .scale(new THREE.Vector3(s.width*1.19,s.width*.87,1)).setPosition(px,.17,pz+2));
+    // Short, radial jets disturb the surface where groundwater emerges.
+    for(let i=0;i<42;i++) {
+      const a=rand()*Math.PI*2,r=rand()*1.14,reach=.6+rand()*1.26;
+      spray.push(source.x-WORLD.w/2+r*Math.cos(a),source.level+.09,source.z-WORLD.h/2+r*Math.sin(a));
+      motion.push(rand()*.88,Math.cos(a)*reach,.18+rand()**2*.72,Math.sin(a)*reach);
+    }
+    // A few detached rivulets and droplets in front of the main curtain.
+    // A negative seed selects free fall in the shared particle pass.
+    for(let j=0;j<s.width*18;j++) {
+      const offset=(rand()*2-1)*lip.half;
+      spray.push(lip.x+offset-WORLD.w/2,lip.level,s.z+s.lip-WORLD.h/2);
+      motion.push(-seconds,impact.x-lip.x+offset*.22+(rand()-.5)*3,descent,s.reach+rand()**2*4);
+    }
+    for(let j=0;j<s.width*31;j++) {
+      spray.push(px+(rand()-.5)*impact.half*1.9,.26,pz+(rand()-.5)*3);
+      motion.push(rand(),(rand()-.5)*13,rand()**2*7+.7,rand()*12-1);
+    }
   }
   const mist = new THREE.BufferGeometry();
   mist.setAttribute("position",new THREE.Float32BufferAttribute(spray,3));
@@ -283,21 +415,28 @@ export function runningWater(scene:THREE.Scene,t:Terrain, coast:THREE.Texture, d
       attribute vec4 motion;
       varying float opacity;
       void main(){
-        float phase = fract(motion.x+elapsed*(2.5-.114*motion.z));
-        vec3 p = position + vec3(phase*motion.y,4.*motion.z*phase*(1.-phase),phase*motion.w);
-        opacity = (1.-phase*phase)*.72;
+        float haze=step(.90,motion.x);
+        bool falling=motion.x<0.;
+        float rate=falling ? -1./motion.x : (2.5-.114*motion.z)*mix(1.,.36,haze);
+        float phase=fract((falling ? position.x*7.33 : motion.x*71.)+elapsed*rate);
+        float rise=falling ? -phase*(motion.z+19.62*motion.x*motion.x*phase) : 4.*motion.z*phase*(1.-phase);
+        vec3 p = position + vec3(phase*motion.y,rise,phase*motion.w);
+        opacity = falling ? smoothstep(.16,.91,phase)*.69 : mix((1.-phase*phase)*.72,.092*sin(phase*3.14159),haze);
         gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.);
-        gl_PointSize = clamp(1.+projectionMatrix[1][1]*570./gl_Position.w,1.4,8.);
+        gl_PointSize = clamp(1.+projectionMatrix[1][1]*mix(falling?96.:175.,3200.,haze)/gl_Position.w,1.3,mix(6.,91.,haze));
       }`,
     fragmentShader:`
       varying float opacity;
+      uniform float night;
       void main(){
-        gl_FragColor=vec4(.76,.97,1.,opacity*(1.-smoothstep(.1,.5,length(gl_PointCoord-.5))));
+        gl_FragColor=vec4(mix(vec3(.76,.97,1.),vec3(.26,.46,.64),night),
+          opacity*(1.-smoothstep(.05,.5,length(gl_PointCoord-.5))));
         #include <colorspace_fragment>
       }`,
   });
   scene.add(new THREE.Points(mist,drops));
   return {
+    wake:shipWake(scene,uniforms),
     setSky(photo:THREE.Texture) {
       sea.material.uniforms.cloudPhoto.value=photo;
       sea.material.uniforms.waveField.value=slopes??=waveSlopes();

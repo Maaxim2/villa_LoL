@@ -26,12 +26,12 @@ export function explorationTextures(small:boolean, refresh:(geometryChanged:bool
     if(!detail) texture.colorSpace=THREE.SRGBColorSpace;
     if(typeof Image==="undefined") return texture;
 
-    // Neutral albedo / flat normal while decoding, also usable offline if
-    // a scan fails. Costumes keep their sculpted fallback until ready.
+    // Flat normal and neutral albedo while decoding. Urgot uses the same
+    // rig offline, so match the base skin tone before his cool tint.
     const canvas=document.createElement("canvas");
     canvas.width=canvas.height=1;
     const context=canvas.getContext("2d")!;
-    context.fillStyle=detail?"#8080b4":"#b2b2b2";
+    context.fillStyle=detail ? "#8080b4" : name==="npc/Urgot" ? "#a08a7b" : "#b2b2b2";
     context.fillRect(0,0,1,1);
     texture.image=canvas;
     texture.needsUpdate=true;

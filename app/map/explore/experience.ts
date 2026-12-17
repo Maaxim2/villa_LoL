@@ -1,6 +1,6 @@
 import * as THREE from "three";
 import { TREASURE_IDS, TREASURE_SITES, inReach, type TreasureId, type TreasureVisit } from "@/lib/treasures";
-import type { Explorer, Gesture, VoyagePose } from "@/lib/voyage";
+import { canHighFive, type Explorer, type Gesture, type VoyagePose } from "@/lib/voyage";
 import { CELL, GRID, PAD, type Terrain } from "../terrain";
 import { lands, WORLD } from "../trail";
 import { gullCount } from "../traffic";
@@ -30,13 +30,16 @@ import { quayside } from "./quayside";
 import { undergrowth } from "./undergrowth";
 import { seabirds } from "./wildlife";
 import { treasureModels, treasureSolids } from "./treasureModels";
-import { beside, companions, doorSpace, type PartyMember } from "./companions";
+import { beside, companions, doorSpace, unobstructed, type PartyMember } from "./companions";
+import { sailing, type Sailing } from "./sailing";
 
 export type Exploration = Pick<Movement, "pose" | "input" | "look" | "zoom" | "stop"> & {
   arrive(region: string): void;
   visit(door:Door):void;
   meet(resident:Resident):void;
   interact():void;
+  readonly ship:Sailing;
+  disembark():void;
   readonly neighbour?:Neighbour;
   readonly treasure?:TreasureId;
   visitPosition(night:boolean):TreasureVisit;
@@ -44,7 +47,8 @@ export type Exploration = Pick<Movement, "pose" | "input" | "look" | "zoom" | "s
   location(): VoyagePose;
   entrance(target: VoyagePose): Door | undefined;
   join(target: VoyagePose): boolean;
-  setParty(me: Explorer | undefined, members: PartyMember[], version: string, gesture?: Gesture): void;
+  canTap(target: VoyagePose): boolean;
+  setParty(me: Explorer | undefined, members: PartyMember[], version: string, gesture?: Gesture, partner?:string): void;
   marker(id: string): { x: number; y: number; duo: boolean } | undefined;
   portrait(): void;
   readonly posing: boolean;
@@ -96,12 +100,13 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
   let current=street;
   const surface:Surfaces = (...args) => current(...args);
   const scenery = sceneryVisibility(scene,small);
-  const movement = createMovement(surface), rig = followCamera(surface);
+  const movement = createMovement(surface), rig = followCamera(surface,outside);
+  const ship=sailing(galleon,outside,movement);
   const stepTime=motionStep();
   const redraw = () => refresh(false);
   const models=travellerModels(textures);
   const sky = horizon(textures), hero = traveller(surface,textures,models,redraw), spell = summoning(surface);
-  const crew = companions(surface,textures,models,redraw);
+  const crew = companions(surface,textures,models,redraw,ship.onDeck,hero);
   let gesture: Gesture | undefined, partyChanged = false;
   let savedView: Pick<Pose,"yaw"|"pitch"|"distance"> | undefined;
   const group = new THREE.Group(), actors=inhabitants(textures);
@@ -118,7 +123,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
   }
   const space = () => inside ? doorSpace(inside) : movement.pose.swimming ? "sea" : "land";
   const flock=seabirds(textures,gullCount);
-  const lamps=lanternsIn(scene), nearbyLights=new THREE.Group();
+  const lamps=[...lanternsIn(scene),...ship.lights], nearbyLights=new THREE.Group();
   const lighting=travellerLighting(hero.body,nearbyLights,small,actors.casters);
   const pools=Array.from({length:small?3:5},()=>new THREE.PointLight(0xffffff,0,35,2));
   const streetLights=new THREE.Group();
@@ -179,9 +184,9 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     player.onTravel?.();
   }
   const player: Exploration = {
-    pose:movement.pose, input:movement.input,
-    look(yaw,pitch) { movement.look(yaw,pitch); settled = false; },
-    zoom(factor) { movement.zoom(factor); settled = false; },
+    pose:movement.pose, input:movement.input, ship,
+    look(yaw,pitch) { (ship.piloting ? ship : movement).look(yaw,pitch); settled = false; },
+    zoom(factor) { (ship.piloting ? ship : movement).zoom(factor); settled = false; },
     stop() { movement.stop(); settled = false; },
     get suspended() { return suspended; },
     set suspended(value) {
@@ -198,6 +203,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
       return terrain.height[i] > 0 ? lands[terrain.zone[i]].id : nearestLand(x,z).id;
     },
     arrive(region) {
+      ship.moor();
       closeRoom();
       if (region==="zaun") return enter(lift);
       if (region==="reef") {
@@ -205,21 +211,30 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
         movement.place(reef.x,reef.z,reef.yaw,reef.pitch,"sea",reef.y);
       } else {
         submerge(false);
-        movement.summon(region);
+        if(region==="galleon") ship.board();
+        else movement.summon(region);
       }
       restart();
     },
     landmarks:doors.filter(d=>d.principal),
-    get door() { return nearestDoor(doors,movement.pose); },
+    get door() { return ship.piloting?undefined:nearestDoor(doors,movement.pose); },
     get inside() { return inside; },
-    get neighbour() { return nearby(people,movement.pose,room?.surface??archipelago); },
+    get neighbour() { return ship.piloting?undefined:nearby(people,movement.pose,room?.surface??archipelago); },
     location() {
       const {x,y,z,facing,grounded,swimming,flying}=movement.pose;
-      return { x, y, z, facing: Math.atan2(Math.sin(facing), Math.cos(facing)), region: player.region(), space: space(),
+      return { x, y, z, facing: Math.atan2(Math.sin(facing), Math.cos(facing)), region: player.region(), space: space(), ...ship.position(),
         stance: swimming ? "swim" : flying ? "flight" : grounded ? "ground" : "air" };
     },
     entrance(target) { return doorsBySpace.get(target.space); },
+    canTap(target) {
+      const peer=target.deck ? {...target,...ship.onDeck(target.deck)} : target;
+      return canHighFive(player.location(),peer) && unobstructed(movement.pose,peer,surface);
+    },
     join(target) {
+      if(target.deck) {
+        if(!ship.piloting) player.arrive("galleon");
+        return true;
+      }
       const wet = target.space==="sea";
       const building = !wet && target.space!=="land";
       const door = player.entrance(target);
@@ -228,6 +243,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
         const w = door.lift ? 70 : door.principal ? 37 : 25, d = door.lift ? 114 : door.principal ? 54 : 38;
         if (Math.abs(target.x-WORLD.w/2)>w || Math.abs(target.z-WORLD.h/2)>d) return false;
       }
+      ship.moor();
       if (inside!==door) {
         closeRoom();
         if (door) {
@@ -249,9 +265,12 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
       restart();
       return true;
     },
-    setParty(me,members,version,reaction) {
+    setParty(me,members,version,reaction,partner) {
       hero.customise(me,version);
-      crew.sync(members,version);
+      const driving=ship.piloting;
+      ship.sync(me?.puuid,members);
+      if(driving!==ship.piloting) reset=true;
+      crew.sync(members,version,partner);
       gesture=reaction;
       settled=false;
       partyChanged=true;
@@ -259,6 +278,11 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     marker(id) { return crew.marker(id,rig.camera); },
     get posing() { return !!savedView; },
     portrait() {
+      if(ship.piloting) {
+        ship.switchView();
+        reset=true;
+        return;
+      }
       const p=movement.pose;
       if (savedView) {
         Object.assign(p,savedView);
@@ -277,7 +301,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     },
     get treasure() {
       const p=movement.pose;
-      if ((!p.grounded && !p.swimming) || submerged!==p.swimming) return;
+      if (ship.piloting || (!p.grounded && !p.swimming) || submerged!==p.swimming) return;
       const pos=player.visitPosition(false);
       return TREASURE_IDS.find(id=>{
         if (found.includes(id) || !inReach(id,pos)) return false;
@@ -312,18 +336,24 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
       reset=true;
     },
     meet(resident) {
+      ship.moor();
       if (room && (!inside?.lift || !resident.underground)) closeRoom();
       submerge(false);
       if (resident.underground && !room) enter(lift);
       const n=people.find(p=>p.id===resident.id)!;
       const {x,z,yaw}=approach(n);
       const y=current(x,z,n.head,1.15).floor;
-      movement.place(x,z,yaw,.044,room ? "room" : "shore",y);
+      // The foundry's approach is offset to reveal the gun past the
+      // traveller. Look further towards the centre on a narrow phone.
+      const mech=n.id==="Urgot";
+      const portrait=mech ? 1-THREE.MathUtils.smoothstep(rig.camera.aspect,.44,.88) : 0;
+      movement.place(x,z,yaw+.419*portrait,mech ? .185+.064*portrait : .044,room ? "room" : "shore",y);
       movement.pose.facing=Math.atan2(n.x-x,z-n.z);
-      movement.pose.distance=n.id==="Urgot" ? 21 : 18;
+      movement.pose.distance=mech ? 21 : 18;
       restart();
     },
     visit(door) {
+      ship.moor();
       closeRoom();
       submerge(false);
       const {x,y,z}=door.approach;
@@ -331,7 +361,22 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
       movement.pose.distance=19;
       restart();
     },
+    disembark() {
+      if(!ship.action() || ship.action()==="board") return;
+      ship.disembark();
+      restart();
+    },
     interact() {
+      const action=ship.action();
+      if(action) {
+        if(savedView) player.portrait();
+        if(action==="board") ship.board();
+        if(action==="steer") ship.steer();
+        if(action==="release") ship.moor();
+        if(action==="disembark") ship.disembark();
+        restart();
+        return;
+      }
       if (inside) {
         player.visit(inside);
         return;
@@ -345,7 +390,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
   // between ambient frames, especially when reduced motion is enabled.
   function idle(time: number, animate: boolean) {
     const i = movement.input;
-    if (reset || resized || !settled || i.forward || i.right || i.jump || i.held || i.turn || i.tilt || i.descend || i.dive) return false;
+    if (reset || resized || !settled || ship.moving || i.forward || i.right || i.jump || i.held || i.turn || i.tilt || i.descend || i.dive) return false;
     if (!animate) {
       previous = time;
       stepTime(0);
@@ -362,8 +407,12 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     const {canDive,blockedAbove}=p;
     if (animate) clock += dt;
     if (room && "descend" in room) room.descend(p,animate);
-    if (!speaker) movement.advance(dt);
-    let changed = rig.update(p,dt,animate,reset,speaker);
+    let sailing=false;
+    if (!speaker) {
+      if(room) movement.advance(dt);
+      else sailing=ship.update(dt,clock);
+    }
+    let changed = rig.update(p,dt,animate,reset,speaker,ship.piloting?ship:undefined);
     const wet = p.swimming && rig.camera.position.y<0;
     changed ||= wet!==submerged;
     submerge(wet);
@@ -375,7 +424,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
       else verges.update(rig.camera);
     }
     resized = false;
-    const posing = hero.animate(p,dt,clock,rig.camera,animate,gesture);
+    const posing = hero.animate(p,dt,clock,rig.camera,animate,gesture,ship.piloting);
     lighting.update(!submerged ? room?.lamps ?? lamps : undefined, room ? .55 : night ? 1 : .065);
     if(!room && !submerged) {
       // Cast warm light onto the actual boards and masonry even with
@@ -391,7 +440,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     }
     if (submerged) life!.update(p,clock,night,rig.camera);
     else {
-      spell.update(p,clock,animate && !inside?.lift);
+      spell.update(p,clock,animate && !inside?.lift && !ship.piloting);
       actors.update(people,p,room?.surface??archipelago,clock,animate && !reset ? dt : 0,speaker,rig.bearing);
       if (room) room.update(clock,night,scene.environment,!!speaker);
       else sky.update(rig.camera,night,clock);
@@ -399,14 +448,15 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     treasures.update(p,rig.camera,clock,found,!!speaker || player.posing,night);
     const social = crew.update(p,space(),rig.camera,dt,clock,animate,!!speaker,gesture) || partyChanged;
     partyChanged=false;
-    if (changed || social || moving || canDive!==p.canDive || blockedAbove!==p.blockedAbove) player.onFrame?.(p);
+    if (changed || social || sailing || moving || canDive!==p.canDive || blockedAbove!==p.blockedAbove) player.onFrame?.(p);
     reset = false;
     settled = (p.grounded || (p.water && p.y<=GLIDE_HEIGHT)) && !changed && !moving && !posing && !social && !p.vx && !p.vz && !p.vy;
-    return { changed, moving: moving || posing || social };
+    return { changed, moving: moving || posing || social || sailing };
   }
   function hide() {
     player.speaker=undefined;
     player.setParty(undefined,[], "");
+    ship.reset();
     closeRoom();
     entrances.visible=false;
     submerge(false);
@@ -421,6 +471,9 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     buildings.restore();
   }
   function show(region: string) {
+    // The overview also animates this hull, at the secret's map position.
+    // Restore its sailing transform before resolving a direct deck arrival.
+    ship.reset();
     if(!restoreWorld) {
       const restore=finishes.dress(scene), ship=finishes.dress(vessels);
       restoreWorld=()=>{ship();restore();};

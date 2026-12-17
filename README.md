@@ -74,6 +74,8 @@ profil. Dans une villa vide, quatre personnages d’essai sont disponibles sans 
 - Tu peux saluer, applaudir et envoyer un message de 72 caractères aux joueurs à proximité.
   Le message reste visible huit secondes. Pour faire apparaître les cercles d’étoiles, placez-vous
   côte à côte au sol. L’un choisit **Danser** et l’autre **Danser ensemble**.
+- Pour vous taper dans la main, placez-vous à quelques pas l’un de l’autre, sans obstacle.
+  Sélectionne ton ami puis **Tope là !**. Il a dix secondes pour répondre ou décliner le geste.
 - **Jouer en solo** masque ta présence. Le navigateur conserve ce choix pour les profils inscrits.
   Quitter l’exploration ou masquer l’onglet libère ton personnage. Si la connexion se coupe,
   ta position expire au bout de douze secondes. Chacun garde ses gains et son propre carnet.
@@ -83,12 +85,36 @@ plusieurs instances, utilise la configuration Neon ou Upstash de la villa. Les �
 par `/api/voyage`, séparément du classement. Comme ailleurs dans la villa, le choix du profil repose
 sur la confiance entre les participants.
 
+### Piloter le galion de Bilgewater
+
+Dans **Relief 3D**, invoque ton personnage. Ouvre la mini-carte avec **M**, choisis
+**Monter sur le galion**, puis **Prendre la barre**. Tu peux aussi approcher la coque
+en planant et appuyer sur **E**, ou embarquer directement depuis la fiche du galion
+sur l’atlas. La proue est orientée vers la passe qui mène au large.
+
+| Action | Clavier | Écran tactile |
+| --- | --- | --- |
+| Avancer ou reculer | Z ou W / S | Joystick vers le haut ou le bas |
+| Virer | Q ou A / D | Joystick à gauche ou à droite |
+| Mettre toutes les voiles | Maintenir Maj en avançant | Joystick à fond |
+| Freiner | Maintenir Espace | Maintenir l’ancre |
+| Alterner vue extérieure et vue de proue | V | Bouton de vue |
+| Prendre ou lâcher la barre | E | Bouton de la barre |
+| Quitter le pont en planeur | F | Débarquer |
+
+Le navire garde son élan. Si le passage est bloqué, recule ou pivote sur place.
+Pour embarquer en cours de route, ouvre **Joueurs** puis **Rejoindre** à côté du nom
+du capitaine. Tu peux marcher sur le pont pendant qu’il navigue. Quand il lâche la barre,
+le galion s’immobilise et un autre joueur peut prendre le relais.
+
 ### Se déplacer et rencontrer les habitants
 
 Pour descendre dans les **bas-fonds de Zaun**, suis l’aqueduc de Piltover jusqu’à l’enseigne verte
 de l’ascenseur. Appuie sur **E** ou **Descendre**. Tu peux aussi choisir **Descendre à Zaun** dans
 le voyage rapide. Veigar t’attend au marché, près des fioles violettes. Traverse le canal pour
-trouver Urgot devant la fonderie. **Remonter** te ramène devant l’ascenseur à Piltover.
+trouver Urgot devant la fonderie. Tu peux aussi appuyer sur **M**, choisir **Urgot** puis
+appuyer sur **E** pour le voir en entier pendant le dialogue. **Remonter** te ramène
+devant l’ascenseur à Piltover.
 
 Miss Fortune se trouve sur les quais de Bilgewater, Yone dans les jardins d’Ionia, Leona sur le
 sentier de Targon et Udyr au col enneigé, plus au nord. Approche-toi et appuie sur **E** ou sur

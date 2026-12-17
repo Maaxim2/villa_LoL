@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { model } from "./model";
+import { trimSails } from "./galleon";
+import { secrets } from "./secrets";
 import { WORLD } from "./trail";
 import type { seabirds } from "./explore/wildlife";
 
@@ -7,7 +9,7 @@ const tau=2*Math.PI;
 const X=WORLD.w/2,Z=WORLD.h/2;
 
 export const channels = [
-  [[347,847],[390,824],[525,841],[542,873],[470,879],[388,857]],
+  [[347,847],[390,824],[443,840],[483,870],[438,878],[388,857]],
   [[1087,385],[1198,339],[1353,348],[1338,378],[1184,391]],
   [[1037,783],[1100,765],[1092,833],[984,876],[883,864],[966,854],[1025,828]],
 ].map(path=>new THREE.CatmullRomCurve3(path.map(([x,z])=>new THREE.Vector3(x-X,0,z-Z)),true));
@@ -166,9 +168,13 @@ export function harbourTraffic(effects:THREE.Scene, galleon:THREE.Group){
   effects.add(vessels);
   const at=new THREE.Vector3(), tangent=new THREE.Vector3();
   function animate(time:number,flock?:ReturnType<typeof seabirds>) {
-    // The discoverable vessel remains at anchor inside its picking volume.
-    galleon.position.y=.46+Math.sin(time*1.8)*.89;
-    galleon.rotation.set(.053*Math.sin(time*1.87),.43+.036*Math.sin(time*.54),.032*Math.sin(time*1.27),"YXZ");
+    // Exploration owns the ship transform. Restore the atlas's fixed
+    // secret and its picking volume as soon as the traveller leaves.
+    if(!flock) {
+      galleon.position.set(secrets.ship.x-X,.46+Math.sin(time*1.8)*.89,secrets.ship.y-Z);
+      galleon.rotation.set(.053*Math.sin(time*1.87),.43+.036*Math.sin(time*.54),.032*Math.sin(time*1.27),"YXZ");
+      trimSails(galleon,time,0);
+    }
     for(let i=0;i<fleet.length;i++){
       const {ship,path,foam}=fleet[i];
       const u=(time*(10+2*i)/path.getLength()+.15+i*.26)%1;
