@@ -6,11 +6,16 @@ export const capes = [
   {id:"rampart", name:"Remparts du Sud", region:"demacia", x:834, z:1182, angle:-1.38, pitch:-.12},
   {id:"brazier", name:"Col des Cendres", region:"noxus", x:897, z:-451, angle:1.65, pitch:-.14},
   {id:"orrery", name:"Cap des Horlogers", region:"piltover", x:1688, z:920, angle:-1.63, pitch:-.1},
-  {id:"spire", name:"Aiguilles de Givre", region:"targon", x:1665, z:-199, angle:.22, pitch:-.18},
+  {id:"spire", name:"Aiguilles de Givre", region:"targon", x:1633, z:130, angle:-1.53, pitch:-.18},
 ] as const;
 
+export function capePoint(site:typeof capes[number], side:number, along:number) {
+  const sin=Math.sin(site.angle), cos=Math.cos(site.angle);
+  return {x:site.x+sin*along+cos*side, z:site.z+cos*along-sin*side};
+}
+
 export function approachCape(site:typeof capes[number]) {
-  return {x:site.x+Math.sin(site.angle)*62,z:site.z+Math.cos(site.angle)*62};
+  return capePoint(site,0,62);
 }
 
 export function clearing(site:typeof capes[number], x:number, z:number) {

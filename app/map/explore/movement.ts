@@ -1,7 +1,7 @@
 import { MathUtils } from "three";
 import { lands } from "../trail";
 import { bridges } from "../terrain";
-import { limits } from "../../../lib/geography";
+import { capitals, limits } from "../../../lib/geography";
 import { approachCape, capes } from "../capes";
 import type { Surfaces } from "./surfaces";
 
@@ -22,12 +22,12 @@ function onBridge(id: keyof typeof bridges, t:number, pitch:number): Arrival {
   return [x+t*(x2-x),z+t*(z2-z),Math.atan2(x2-x,z-z2),pitch];
 }
 const arrivals: Record<string, Arrival> = {
-  bilgewater: [274, 862, 0, -.045],
-  ionia: [289, 417, .82, -.32],
-  demacia: onBridge("demacia",.51,-.14),
-  noxus: [735, 300 + 25*Math.cos(.88), 1.24, -.09],
-  piltover: onBridge("piltover",.53,-.193),
-  targon: [1317,235,-.01,-.33],
+  bilgewater: [capitals.bilgewater.x+47, capitals.bilgewater.z+120, 0, -.045],
+  ionia: [capitals.ionia.x+24, capitals.ionia.z+88, -.27, -.26],
+  demacia: [capitals.demacia.x-69, capitals.demacia.z+115, .35, -.31],
+  noxus: [capitals.noxus.x-21, capitals.noxus.z+115, .18, -.19],
+  piltover: onBridge("industrial",.57,-.193),
+  targon: [capitals.targon.x+2, capitals.targon.z+61, -.01, -.33],
 };
 
 export function nearestLand(x: number, z: number) {

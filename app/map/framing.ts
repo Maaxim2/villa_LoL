@@ -62,8 +62,8 @@ export function frameAtlas(width: number, height: number, summit: number) {
   const ratio = width / height;
   const pitch = Math.atan(Math.min(1.95, Math.max(.59, 2.45 / (ratio * ratio))));
   const sin = Math.sin(pitch), cos = Math.cos(pitch);
-  const projectedHeight = WORLD.h*sin + summit*cos;
-  const unitsPerPixel = Math.max((WORLD.w+40)/width, (projectedHeight+52)/height);
+  const projectedHeight = (WORLD.h+2*OFFSHORE)*sin + summit*cos;
+  const unitsPerPixel = Math.max((WORLD.w+2*OFFSHORE+36)/width, (projectedHeight+48)/height);
   const centreHeight = 75;
   // Raising the camera target shifts the coast. Compensate on the ground plane.
   const centreZ = (centreHeight - summit/2) * cos/sin;

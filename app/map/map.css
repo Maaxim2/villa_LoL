@@ -40,12 +40,19 @@
 .vmap-mark .tag[aria-pressed=true] svg { color:inherit; }
 .vmap-mark:is(.rank,.beacon,.event) .tag { transform: translate(-50%,-100%); font: 600 12px var(--f-ui); padding: 4px 7px; }
 .vmap-mark.event .tag small { display: none; }
-.vmap-mark.rank .tag { flex-direction: column; font-size: 11px; gap: 2px; }
+.vmap-mark.rank .tag { flex-direction: column; font-size: 11px; gap: 2px; height: 52px; max-width: 86px; }
+.vmap-mark.resident .tag {
+  transform: translate(-50%,-50%); border-radius: 30px; padding: 4px 14px 4px 4px;
+  border-color: #eabe79; background: #041526f5; color: #fff3da; gap: 9px;
+}
+.vmap-mark.resident .voyage-cameo { width: 36px; }
+.vmap-mark.resident .tag:is(:hover,:focus-visible) { background: #124255; border-color: #fff3c1; }
 .vmap-layer:not(.layer-region) .vmap-mark.region,
+.vmap-layer:not(.layer-resident) .vmap-mark.resident,
 .vmap-layer:not(.layer-rank) .vmap-mark.rank,
 .vmap-layer:not(.layer-event) .vmap-mark:is(.event:not(.encounter), .beacon),
 .vmap-layer:not(.layer-event,.layer-region) .encounter, .layer-region .encounter.crowded,
-.vmap-layer:is(.layer-none,.layer-event,.layer-rank) .vmap-pin, .vmap-layer.layer-none .trail { display: none; }
+.vmap-layer:not(.layer-region) .vmap-pin, .vmap-layer:is(.layer-none,.layer-resident) .trail { display: none; }
 .vmap-pin { position: absolute; left: 0; top: 0; padding: 0; border: 0; background: none; pointer-events: auto; cursor: pointer; will-change: transform; }
 .vmap-pin .stem { position: absolute; left: -1px; bottom: 0; width: 2px; height: 30px; background: linear-gradient(#e4d4a8, #6f5f3c); box-shadow: 0 0 2px rgba(0, 0, 0, 0.6); }
 .vmap-pin .stem::after { content: ""; position: absolute; left: -5px; bottom: -3px; width: 12px; height: 6px; border-radius: 50%; background: rgba(0, 0, 0, 0.45); filter: blur(1.5px); }
@@ -105,7 +112,9 @@
   .vmap-mark .tag svg, .vmap-mark.event .tag span { display: none; }
   .vmap-mark.event .tag small { display: block; font-size: 11px; }
   .vmap-mark.event .tag { padding: 6px; border-radius: 12px; }
-  .vmap-mark.rank .tag { padding: 3px; }
+  .vmap-mark.rank .tag { padding: 3px; max-width: 62px; }
+  .vmap-mark.resident .tag { padding: 3px 8px 3px 3px; gap: 5px; }
+  .vmap-mark.resident .voyage-cameo { width: 26px; }
   .vmap-mark.beacon { display: none; }
   .vmap-pin .head { width: 25px; height: 25px; left: -12px; bottom: 21px; }
   .vmap-pin .name { display: none; }

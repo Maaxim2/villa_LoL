@@ -1,8 +1,9 @@
 import type * as THREE from "three";
 import { atelier, tau, type Atelier } from "./architecture";
-import { bridges, bridgeDeck, groundY, harbourFront, mulberry32, type Terrain } from "./terrain";
-import { lands } from "./trail";
+import { bridges, groundY, harbourFront, mulberry32, type Terrain } from "./terrain";
+import { illustratedLands, lands, squares } from "./trail";
 import { roofHeight, soffitHeight } from "./pagoda";
+import { houses, refuges } from "./districts";
 
 function palace({put,drum,arcade,cupola,building}:Atelier, x:number,z:number,r:number,h:number,spire:boolean) {
   building("demacia",x,17.6,z,r,{principal:!spire});
@@ -42,11 +43,34 @@ export function demacia(lights:THREE.Mesh[]) {
     put("wall","limestone",-39,h-17,54+i*1.6,19,17,2);
     for(const s of [-1,1]) put("wall","ivory",-39+10*s,h-20,54+i*1.6,1.6,23,2);
   }
+  // Descend from the parapet into the courtyard behind the colonnade.
+  for(let i=1;i<=13;i++) {
+    const h=37.2-1.5*i;
+    put("wall","ivory",-39,17,42.85-i*1.65,12,h-17,1.68);
+  }
+  // Processional way at the foot of the staircase. Leave the central
+  // lane open all the way to the loggia.
+  for(let i=0;i<8;i++) {
+    const z=94+i*4.5;
+    put("wall","limestone",-39,-1,z,18,1.15,4.4);
+    for (const side of [-1,1]) put("wall","gold",-39+side*8,.15,z,.26,.08,4.4);
+  }
+  for(const side of [-1,1]) for(const z of [98,120]) {
+    const x=-39+side*12;
+    drum("limestone",x,-8,z,2.4,11);
+    drum("gold",x,3,z,1.7,.7);
+    drum("ivory",x,3.7,z,.82,18);
+    put("spire","gold",x,21.7,z,2.6,4.4,2.6);
+    put("wall","gold",x+side*3.1,19,z,9,.52,.62);
+    put("wall","navy",x+side*4.2,8,z,5.4,11,.42);
+    put("wall","gold",x+side*4.2,8,z,5.5,.55,.49);
+    put("jewel","gold",x+side*4.2,11,z+.25,2.7,6,.68);
+  }
   for(const [x,z,r,h] of [[-60,-29,7,54],[-28,-28,12,93],[7,-29,10,122],[32,-14,8,83],
-    [-46,2,8,75],[-13,0,9,90],[52,5,7,65],[-62,32,6,46],[62,33,6,54],[-23,26,6,53]]) {
+    [-46,2,8,75],[-13,0,9,90],[52,5,7,65],[-62,32,6,46],[62,33,6,54],[-21,18,5,53]]) {
     palace(town,x,z,r,h,true);
   }
-  palace(town,12,18,23,63,false);
+  palace(town,12,11,23,63,false);
   for(const s of [-1,1]) {
     palace(town,81*s,36,4,36,true);
     for(let i=0;i<4;i++) {
@@ -64,7 +88,19 @@ export function demacia(lights:THREE.Mesh[]) {
 }
 
 export function noxus(lights:THREE.Mesh[]) {
-  const { put, drum, arcade, building, finish } = atelier(lights);
+  const { put, drum, arcade, lantern, building, finish } = atelier(lights);
+  for(let i=0;i<15;i++) {
+    const z=52+i*4;
+    put("wall","slate",0,-1,z,19,1.17,3.91);
+    if(i%5!==2) continue;
+    for(const x of [-12,12]) {
+      put("taper","slate",x,-4,z,6,10,6);
+      drum("iron",x,5,z,2.85,1.2);
+      put("flare","iron",x,6,z,6,1.8,6);
+      lantern("fire",x,7.8,z,2.6,.6);
+      for (let j=-1;j<2;j++) put("jewel","fire",x+j*1.6,8,z,1.8,j ? 3 : 5,2);
+    }
+  }
   for(const [x,z,r,h] of [[0,-16,16,125],[-20,-8,9,96],[19,-22,8,107],[0,9,18,81],
     [-45,-12,10,72],[46,-15,11,62],[-70,10,9,46],[69,10,10,59],[-25,27,9,54],[25,27,9,56]]) {
     building("noxus",x,0,z,r*1.22);
@@ -180,6 +216,13 @@ export function ionia(lights:THREE.Mesh[]) {
   town.put("wall","gold",0,17.3,51.25,2.9,3.8,.4);
   town.put("wall","plum",0,17.6,51.49,2.36,3.2,.4);
   town.put("jewel","gold",0,18,51.86,1.6,2.4,.74);
+  for (const x of [-11,11]) for(const z of [65,82]) {
+    town.drum("stone",x,-3,z,1.8,4.4);
+    town.drum("red",x,1.4,z,.64,5.6);
+    town.lantern("amber",x,7,z,1.32,2.75);
+    town.put("eaves","plum",x,9.75,z,5.5,2.1,5.5);
+    town.drum("gold",x,11.8,z,.36,.91);
+  }
   for(let j=0;j<4;j++) {
     town.put("arch","timber",34+j*12,-23,18,12,28,8);
     town.put("wall","red",34+j*12,5,18,12,1.8,9);
@@ -188,14 +231,120 @@ export function ionia(lights:THREE.Mesh[]) {
   return town.finish();
 }
 
+// The top five treads form a landing level with the hillside. Both the
+// trading port and the western harbour use the same local waterline.
+function quayStairs(town:Atelier,x:number,front:number,landing:number,base=0) {
+  const { put, drum } = town;
+  const rise = (landing-8)/18;
+  for(let i=0;i<23;i++){
+    const z=front-3-i*2;
+    const h = 8+Math.min(i,18)*rise;
+    put("wall","stone",x,-base-3,z,14,h+3,2.06);
+    put("wall","brick",x,-base+h,z,14.4,.62,2.12);
+    if(i%4===0) for(const side of [-1,1]){
+      drum("timber",x+side*7,-base+h-1,z,1.08,6.6);
+      if (i===20) town.lantern("amber",x+side*7,-base+h+5.6,z,1.1,2.45);
+      else drum("brass",x+side*7,-base+h+5.6,z,1.1,.62);
+    }
+  }
+  for(const side of [-1,1]) {
+    put("wall","timber",x+side*7,-base+12.7+9*rise,front-21,1.28,1.08,18*Math.hypot(2,rise),0,Math.atan(rise/2));
+    put("wall","timber",x+side*7,-base+landing+4.7,front-42,1.28,1.08,7);
+  }
+}
+
+// Share the lower city's instancing batches. A cluster of houses on a far
+// headland costs no extra scene traversal per window or per storey.
+function village(town:Atelier,t:Terrain) {
+  const { put, drum, arcade, cupola, building } = town;
+  for(const {region,x,z,yaw,size:r} of houses) {
+    const y=groundY(t,x,z), h=r>12 ? 24 : 15;
+    if(region==="piltover" || region==="demacia") {
+      const clock=region==="piltover";
+      building(region,x,y,z,r);
+      drum(clock?"brick":"limestone",x,y-23,z,r,23+h);
+      for(const a of [0,h-2]) drum(clock?"brass":"ivory",x,y+a,z,r*1.1,1.8);
+      arcade(x,y+h,z,r*.92,r,clock?"brick":"ivory","amber",8);
+      if(clock) cupola(x,y+h+r,z,r*1.16,r>10?"glass":"navy");
+      else {
+        put("spire","navy",x,y+h+r,z,r*2.35,r*2.1,r*2.35);
+        drum("gold",x,y+h+r*2.82,z,.7,9);
+        put("wall","navy",x+3.8,y+h+r*2.82+4,z,7.6,4,.45);
+      }
+      continue;
+    }
+
+    const shrine=region==="ionia", foundry=region==="noxus", alpine=region==="targon";
+    const frame=shrine?"red":foundry?"iron":alpine?"limestone":"timber";
+    const walls=shrine?"timber":foundry?"slate":alpine?"stone":"brick";
+    const eave=shrine?"plum":foundry?"iron":alpine?"navy":"tile";
+    const cos=Math.cos(yaw), sin=Math.sin(yaw);
+    building(region,x,y,z,r,{halfDepth:r*.76,yaw});
+    put("wall",walls,x,y-24,z,2*r,h+24,1.52*r,yaw);
+    for(const level of [0,h-1]) put("wall",frame,x,y+level,z,r*2.15,1.45,r*1.65,yaw);
+    for(const side of [-1,1]) {
+      for(const dx of [-.9,-.47,.47,.9]) {
+        const u=x+r*(dx*cos+side*.78*sin), v=z+r*(side*.78*cos-dx*sin);
+        put("wall",frame,u,y,v,1.2,h,1.6,yaw);
+        if(Math.abs(dx)>.5) continue;
+        const offset=Math.sign(dx)*r*.21;
+        put("wall",foundry?"fire":"amber",u+offset*cos,y+4,v-offset*sin,r*.28,h-7,.56,yaw);
+      }
+      put("wall",frame,x+side*r*.8*cos,y+h*.68,z-side*r*.8*sin,1,h*.5,r*1.56,yaw);
+    }
+    put(shrine?"eaves":"roof",eave,x,y+h,z,r*2.42,r,2*r,yaw);
+    if(alpine) put("roof","ivory",x,y+h+1.6,z,r*2.45,r,2.1*r,yaw);
+    if(shrine) {
+      for(const side of [-1,1]) {
+        const u=x+r*(side*cos+sin), v=z+r*(cos-side*sin);
+        drum("gold",u,y+h-5,v,.2,7);
+        town.lantern("fire",u,y+h-6,v,1.26,3.8);
+      }
+    } else {
+      const u=x+.63*r*cos, v=z-.63*r*sin, chimney=foundry ? r*2.13 : r;
+      put("wall",walls,u,y+h,v,3.7,chimney,3.7,yaw);
+      put("wall",frame,u,y+h+chimney-1,v,4.6,2,4.6,yaw);
+      if(foundry) put("wall","fire",u,y+h+chimney,v,3,1.25,3,yaw);
+    }
+  }
+}
+
 /** Hillside quarters link the monuments to their roads and waterfronts. */
 export function districts(t: Terrain, lights: THREE.Mesh[]) {
   const town = atelier(lights);
   const { put, drum, arcade, cupola } = town;
   const height = (x:number,z:number) => groundY(t,x,z);
+  village(town,t);
+  // The eastern pass is watched from a battlement with an open central arch.
+  const {x:gate,z:pass}=squares.remparts;
+  const top=height(gate,pass);
+  for(let i=-2;i<=2;i++) {
+    const x=gate+i*14;
+    put("arch","ivory",x,top-5,pass-17,14,24,7);
+    put("wall","limestone",x,top+19,pass-17,14,2,9);
+    put("wall","gold",x,top+17.6,pass-13,14,1.3,1);
+    for (const dx of [-5,0,5]) put("wall","ivory",x+dx,top+21,pass-13,2.4,2.8,1.8);
+  }
+  // Lantern temple between the two valleys. Keep the square clear in front.
+  const shrineY=height(334,330);
+  shrine(town,334,shrineY,330,32,1);
+  town.building("ionia",334,shrineY+3,330,11,{halfDepth:11});
+  // The old port still trades with the islands of the inner sea.
+  const oldPort=illustratedLands[0];
+  for(let i=0;i<17;i++) {
+    const x=246+i*5;
+    const z=oldPort.y+harbourFront(x-oldPort.x);
+    put("wall","timber",x,6,z,6,2.4,15,x>293?.54:0);
+    if(i%3===0 && Math.abs(x-274)>5) {
+      drum("timber",x,-42,z+5,1.5,53);
+      drum("brass",x,10,z+5,1.6,1.5);
+    }
+  }
+  const front=oldPort.y+harbourFront(274-oldPort.x);
+  quayStairs(town,274,front,height(274,front-49));
+  for(let i=0;i<9;i++) put("wall","timber",274,5.9,front+6+i*3,11,2.4,2.95);
 
-  // The lower city wraps around the observatory. Follow the contour lines,
-  // leaving the landing of the aqueduct and the waterfall unobstructed.
+  // The old aqueduct and its glasshouses at the western end of Piltover.
   for (const [x,z,r,h] of [[1127,498,12,22],[1154,481,10,26],[1161,562,13,16],[1181,589,9,25],
     [1205,603,14,13],[1231,619,10,16],[1263,621,13,12],[1332,600,9,26],[1366,577,11,26],
     [1382,536,17,27],[1404,516,8,48],[1367,501,13,31],[1343,479,9,23],[1192,462,12,18]]) {
@@ -220,8 +369,7 @@ export function districts(t: Terrain, lights: THREE.Mesh[]) {
     put("wall","gold",1124+i*12,65,539,12,1,1);
   }
   // Tie the bridge into the raised aqueduct, with a walkable landing.
-  const [ax,az,bx,bz] = bridges.piltover;
-  const deck = bridgeDeck(t,ax,az,bx,bz);
+  const [ax,az,bx,bz,,deck] = bridges.piltover;
   for (let i=0; i<5; i++) {
     const x = 1104+i*3;
     const z = az + (x-ax)*(bz-az)/(bx-ax);
@@ -229,10 +377,36 @@ export function districts(t: Terrain, lights: THREE.Mesh[]) {
     put("wall","brick",x,deck,z,3.2,h,11.8,.169);
     put("wall","brass",x,deck+h-.38,z,3.25,.4,11.8,.169);
   }
-  // White terraces climbing from the western bridge towards the palace.
+  // The second crossing reaches the lift above Zaun.
+  const [,,east,south,,landing]=bridges.industrial;
+  for(let i=0;i<11;i++) {
+    const top=landing+(65.6-landing)*(i+1)/11;
+    put("wall","brick",east-8+i*2,15,south,2.1,top-15,12);
+    put("wall","brass",east-8+i*2,top-.38,south,2.1,.38,12);
+  }
+  for(let i=0;i<4;i++) {
+    const x=east+19+i*12;
+    put("arch","brick",x,10,south,12,54,17);
+    put("wall","brass",x,64,south,12,1.6,18);
+    put("wall","gold",x,65,south+8,12,1.4,1);
+  }
+  // From the lift, climb the remaining storey to the brass promenade.
+  const observatory=height(lands[4].x,lands[4].y)+23.5*1.1;
+  for(let i=0;i<8;i++) {
+    const top=65.6+(observatory-65.6)*(i+1)/8;
+    put("wall","brick",east+50+i*2,15,south,2.1,top-15,12);
+    put("wall","brass",east+50+i*2,top-.38,south,2.1,.38,12);
+  }
+  // White terraces climbing from the western bridge to its hilltop keep.
+  drum("limestone",718,45,592,24,40);
+  drum("ivory",718,84,592,25,1.7);
+  town.building("demacia",718,85,592,10);
+  drum("limestone",718,85,592,10,19);
+  arcade(718,104,592,10,12,"ivory","amber",8);
+  cupola(718,116,592,12,"navy");
   for(let i=0;i<56;i++){
-    const x=585+i*2, z=604+Math.sin(i*.074)*13;
-    const y=56+i*.54;
+    const x=588+i*2, z=604-12*Math.sin(Math.min(i*.067,Math.PI/2));
+    const y=bridges.demacia[5]+i*.45;
     put("wall","limestone",x,y-32,z,2.35,32,14);
     for(const s of [-1,1]) put("wall","ivory",x,y-6,z+s*7,2.45,8,1.35);
     if(i%8===0) {
@@ -240,7 +414,7 @@ export function districts(t: Terrain, lights: THREE.Mesh[]) {
       town.lantern("amber",x,y+4,z+7,1,2.7);
     }
   }
-  for(const [x,z,r] of [[609,591,5],[648,622,6],[695,654,6],[720,644,8],[801,614,6],[835,604,5],[851,561,6]]) {
+  for(const [x,z,r] of [[615,571,5],[648,622,6],[695,654,6],[720,644,8],[801,614,6],[835,604,5],[851,561,6]]) {
     const y=height(x,z);
     town.building("demacia",x,y,z,r);
     drum("limestone",x,y-21,z,r,39);
@@ -283,12 +457,12 @@ export function harbour(t:Terrain,lights:THREE.Mesh[]) {
   const base = groundY(t,centre.x,centre.y);
   const floor = (x:number,z:number) => groundY(t,centre.x+x,centre.y+z)-base;
   const rng = mulberry32(49);
-  const houses = [[-77,26,34,2],[-39,23,29,1],[9,9,38,2],[57,8,27,1],[98,1,39,2],
+  const houses = [[-77,26,34,2],[-39,23,29,1],[9,9,38,2],[54,8,27,1],[98,-6,39,2],
     [-90,-11,31,2],[-51,-14,35,3],[-10,-29,36,2],[31,-28,31,1],[67,-37,32,2],
-    [-69,-49,36,2],[-13,-67,32,2],[26,-57,29,1],[110,-19,21,2]];
+    [-69,-49,36,2],[-13,-67,32,2],[26,-57,29,1],[110,-34,21,2]];
   for(const [x,z,w,n] of houses) {
     const y = floor(x,z);
-    town.building("bilgewater",x,y,z,w*.5,{halfDepth:w*.455,principal:x===57});
+    town.building("bilgewater",x,y,z,w*.5,{halfDepth:w*.455,principal:x===54});
     put("wall","stone",x,y-24,z,w,26,w*.7);
     for(let i=0;i<n;i++) {
       const sill = y+2+13*i;
@@ -316,7 +490,7 @@ export function harbour(t:Terrain,lights:THREE.Mesh[]) {
     put("wall","brass",x,eave+w*.49,z,w*.29,1.7,1.45);
     put("wall","brick",x+w*.31,eave,z-w*.17,3,w*.48,3);
     if(z>0) for(let j=0;j<7;j++) {
-      if (x===57 && Math.abs(j-3)<2) continue;
+      if (x===54 && Math.abs(j-3)<2) continue;
       const X=x+(j-3)*w*.12;
       put("wall",j%2?"red":"ivory",X,y+9,z+w*.51,w*.122,.8,11,0,.24);
       put("wall",j%2?"red":"ivory",X,y+7,z+w*.51+5,w*.122,2,.75);
@@ -361,25 +535,7 @@ export function harbour(t:Terrain,lights:THREE.Mesh[]) {
       put("wall","timber",x,-base+5.9,z,10,2.4,2.62);
       if(i%5===3) for(const side of [-5,5]) post(x+side,z,i===count-1);
     }
-    // The top five treads form a landing level with the hillside. Continuing
-    // the previous slope to the end left a drop higher than the traveller.
-    const landing = floor(x,quay(x)-49)+base;
-    const rise = (landing-8)/18;
-    for(let i=0;i<23;i++){
-      const z=quay(x)-3-i*2;
-      const h = 8+Math.min(i,18)*rise;
-      put("wall","stone",x,-base-3,z,14,h+3,2.06);
-      put("wall","brick",x,-base+h,z,14.4,.62,2.12);
-      if(i%4===0) for(const side of [-1,1]){
-        drum("timber",x+side*7,-base+h-1,z,1.08,6.6);
-        if (i===20) town.lantern("amber",x+side*7,-base+h+5.6,z,1.1,2.45);
-        else drum("brass",x+side*7,-base+h+5.6,z,1.1,.62);
-      }
-    }
-    for(const side of [-1,1]) {
-      put("wall","timber",x+side*7,-base+12.7+9*rise,quay(x)-21,1.28,1.08,18*Math.hypot(2,rise),0,Math.atan(rise/2));
-      put("wall","timber",x+side*7,-base+landing+4.7,quay(x)-42,1.28,1.08,7);
-    }
+    quayStairs(town,x,quay(x),floor(x,quay(x)-49)+base,base);
     for(const dx of [-13,-9,10]) {
       const z=quay(x+dx);
       drum("timber",x+dx,-base+8.4,z,1.99,4.35);
@@ -407,12 +563,18 @@ export function alpineTown(t:Terrain, lights:THREE.Mesh[]) {
   const base = groundY(t,centre.x,centre.y);
   // Snow-covered hamlets on three stepped terraces with vaulted galleries.
   const {put,drum,arcade} = town;
-  for(const [x,z,rise] of [[-98,54,23],[-36,-9,24],[55,38,19]]) {
+  for(const {dx:x,dz:z,rise,principal} of refuges) {
     const y = groundY(t,centre.x+x,centre.y+z)-base;
+    // The upper shrine stands a full terrace above the pilgrim trail.
+    // Meet the porch just below the gold sill, then follow the slope down.
+    if (principal) for(let j=0;j<16;j++) {
+      const top=y+5.5-(j+1)*1.32;
+      put("wall","limestone",x-3,top-12,z+16.9+j*1.55,9.8,12,1.58);
+    }
     for (let i=-3;i<=3;i++) {
       const X=x+i*10,Z=z+i*1.7;
       const level=y+4-Math.abs(i)*2.6;
-      town.building("targon",X,level+1.5,Z-2,4.5,{halfDepth:5.7,yaw:-.17,principal:x===55 && i===0});
+      town.building("targon",X,level+1.5,Z-2,4.5,{halfDepth:5.7,yaw:-.17,principal:principal && i===0});
       put("arch","limestone",X,level-59,Z,11,59,15,-.17);
       put("wall","ivory",X,level,Z,11,1.5,17,-.17);
       // Extend the front porch past the eaves. The halves between houses

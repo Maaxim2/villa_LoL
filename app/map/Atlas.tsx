@@ -6,8 +6,8 @@ import type { ActionState, PublicState } from "@/lib/state";
 import { Icon, type IconName, RankEmblem } from "../hextech";
 import dynamic from "next/dynamic";
 import type { MapPlayer } from "./VillaMap";
-import { lands, pathUntil, percent, position } from "./trail";
-import { secrets } from "./secrets";
+import { illustrated, lands, pathUntil, percent, position } from "./trail";
+import { illustratedSecrets as secrets } from "./secrets";
 import { EncounterMarker, EncounterSeal } from "./Encounter";
 
 const VillaMap = dynamic(() => import("./VillaMap").then(m => m.VillaMap), { ssr: false });
@@ -71,7 +71,7 @@ const destination = (name: string) => name.replace("Piltover et Zaun", "Piltover
 function groupPins(players: MapPlayer[], followed: MapPlayer | undefined, zoom: number) {
   const groups: { at: ReturnType<typeof position>; members: MapPlayer[] }[] = [];
   for (const p of [...players].sort((a, b) => Number(b === followed) - Number(a === followed))) {
-    const at = position(p.elo);
+    const at = illustrated.position(p.elo);
     const near = groups.find((g) => Math.hypot(g.at.x - at.x, g.at.y - at.y) < 92 / zoom);
     if (near) near.members.push(p);
     else groups.push({ at, members: [p] });
@@ -172,7 +172,7 @@ export function Atlas({ state: s, me, busy, go, send, chooseProfile, players, ni
       url.searchParams.set("region",id);
       window.history.replaceState(window.history.state,"",url);
     }
-    if (zoom > 1) zoomTo(zoom, destination);
+    if (zoom > 1) zoomTo(zoom, illustrated.lands.find(l => l.id === id));
   };
   const clearFocus = () => {
     setFocus(undefined);
@@ -187,7 +187,7 @@ export function Atlas({ state: s, me, busy, go, send, chooseProfile, players, ni
     select(undefined);
     const p = players.find((q) => q.puuid === id);
     if (p && relief) setFocus(position(p.elo));
-    if (p && zoom > 1) zoomTo(zoom, position(p.elo));
+    if (p && zoom > 1) zoomTo(zoom, illustrated.position(p.elo));
     close();
   };
   const visitLand = (id: string) => {
@@ -278,7 +278,7 @@ export function Atlas({ state: s, me, busy, go, send, chooseProfile, players, ni
                     <polyline points={pathUntil(s.elo.summit)} stroke="#ffe2a1" strokeDasharray="4 14" strokeWidth="5" />
                     <polyline points={pathUntil(elo)} stroke="#6bffea" strokeWidth="6" />
                   </svg>
-                  {!stops && lands.map((l) => (
+                  {!stops && illustrated.lands.map((l) => (
                     <button className={`land${l.id === land.id ? " selected" : ""}`} key={l.id} style={percent(l)}
                       onClick={() => visitLand(l.id)} aria-pressed={l.id === land.id}>
                       <span className="land-pin"><Icon name={l.icon} size={22} /></span>
@@ -286,12 +286,12 @@ export function Atlas({ state: s, me, busy, go, send, chooseProfile, players, ni
                     </button>
                   ))}
                   {stops && s.mapSpots.map((sp) => sp.champ ? (
-                    <button className="encounter-hit" key={sp.id} style={percent(position(sp.elo))}
+                    <button className="encounter-hit" key={sp.id} style={percent(illustrated.position(sp.elo))}
                       onClick={()=>showRoute(sp.id)} aria-label={`Rencontre · ${champ(sp.champ)} · ${sp.elo} Elo`}>
                       <EncounterMarker spot={sp} label={champ(sp.champ)} done={!!observed?.seen?.includes(sp.id)} />
                     </button>
                   ) : (
-                    <button key={sp.id} className={`atlas-stop${sp.elo <= elo ? " reached" : ""}`} style={percent(position(sp.elo))}
+                    <button key={sp.id} className={`atlas-stop${sp.elo <= elo ? " reached" : ""}`} style={percent(illustrated.position(sp.elo))}
                       onClick={() => showRoute(sp.id)} title={sp.name} aria-label={sp.name}><Icon name={spotIcon(sp)} size={16} /></button>
                   ))}
                   {!stops && groupPins(players, observed, zoom).map(({ at, members }) => {
@@ -327,7 +327,7 @@ export function Atlas({ state: s, me, busy, go, send, chooseProfile, players, ni
           </div>
           <aside className="atlas-side">
             <section className="land-card">
-              <div className="land-cover" style={{ backgroundPosition: `${land.x / 1536 * 100}% ${land.y / 1024 * 100}%` }}>
+              <div className="land-cover" style={{ backgroundPosition: `${illustrated.lands[index].x / 1536 * 100}% ${illustrated.lands[index].y / 1024 * 100}%` }}>
                 <div className="land-pager">
                   <button aria-label="Région précédente" onClick={() => chooseLand(lands[(index + lands.length - 1) % lands.length].id)}>‹</button>
                   <span>Région 0{index + 1} / 0{lands.length}</span>

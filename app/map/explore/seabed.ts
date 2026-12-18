@@ -2,7 +2,7 @@ import * as THREE from "three";
 import { atelier, tau } from "../architecture";
 import { model } from "../model";
 import { CELL, GRID, PAD, SPAN, mulberry32, noise, type Terrain } from "../terrain";
-import { WORLD } from "../trail";
+import { lands, WORLD } from "../trail";
 import { buildSurfaces, terrainHeight } from "./surfaces";
 import { sceneryVisibility } from "./visibility";
 import type { Pose } from "./movement";
@@ -202,8 +202,8 @@ function coralGarden(t:Terrain,small:boolean) {
     colony(cx+u*Math.cos(a)+v*Math.sin(a),cz-u*Math.sin(a)+v*Math.cos(a),3+rand()*7);
   }
   // Dense pockets on either side of the two navigable landing channels.
-  for (const x of [259,286,306,330]) for (let j=0;j<6;j++) {
-    colony(x+rand()*5,841+j*8,3+rand()*4.1);
+  for (const dx of [32,59,79,103]) for (let j=0;j<6;j++) {
+    colony(lands[0].x+dx+rand()*5,lands[0].y+99+j*8,3+rand()*4.1);
   }
   for (let k=0;k<species.length;k++) {
     const {geometry,material}=species[k];

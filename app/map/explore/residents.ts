@@ -1,10 +1,14 @@
 import { WORLD } from "../trail";
+import { capitals, type Capital } from "../../../lib/geography";
+import { capePoint, capes } from "../capes";
+import { lift } from "./lift";
 import type { Pose } from "./movement";
 import type { Surfaces } from "./surfaces";
 
 export type Champion = "MissFortune" | "Yone" | "Urgot" | "Veigar" | "Leona" | "Udyr";
 export type Resident = {
   id: Champion;
+  region: Capital;
   name: string;
   place: string;
   tint: string;
@@ -15,52 +19,63 @@ export type Resident = {
   greeting: string; question: string; answer: string;
 };
 
+function roadside(region:Capital) {
+  const site=capes.find(site=>site.region===region)!;
+  return {region, ...capePoint(site,4,34), angle:site.angle, head:Infinity};
+}
+
 export const residents: Resident[] = [
   {
     id:"MissFortune", name:"Miss Fortune", place:"Quais de Bilgewater", tint:"#ff956c",
-    x:277.1, z:839, head:17, angle:0, radius:1.55, height:9.1,
+    region:"bilgewater", x:capitals.bilgewater.x+50.1, z:capitals.bilgewater.z+97,
+    head:17, angle:0, radius:1.55, height:9.1,
     greeting:"Tu sens cette odeur de cuivre ? Trois caisses de Piltover sont tombées à la mer. Le manifeste dit qu’elles étaient vides.",
     question:"Et tu le crois ?",
     answer:"Une caisse vide, ça flotte. Ouvre la bouteille sur le ponton. Son message te servira sous l’arche du récif englouti.",
   },
   {
-    id:"Yone", name:"Yone", place:"Jardins d’Ionia", tint:"#ff867f",
-    x:324, z:400, head:71, angle:-.25, radius:1.45, height:9.6,
+    id:"Yone", name:"Yone", place:"Portes du Vent · Ionia", tint:"#ff867f",
+    ...roadside("ionia"), radius:1.45, height:9.6,
     greeting:"Quand le vent s’arrête, un pétale continue de tourner au pied du temple. Il revient toujours au même endroit.",
     question:"Qu’est-ce qui le retient ?",
-    answer:"Un souvenir. Dans le Temple des pétales, fais sonner la cloche près du bassin. Commence par le son le plus grave.",
+    answer:"Un souvenir. Au sud, dans le Temple des pétales, fais sonner la cloche près du bassin. Commence par le son le plus grave.",
   },
   {
-    id:"Urgot", name:"Urgot", place:"Fonderie de Zaun", tint:"#a9ef72",
+    id:"Urgot", name:"Urgot", region:"piltover", place:"Fonderie de Zaun", tint:"#a9ef72",
     x:WORLD.w/2+9, z:WORLD.h/2-70, head:16, angle:-.24, radius:7.3, height:12.4, underground:true,
     greeting:"En haut, les horloges donnent l’heure. Ici, on compte les coups de la pompe. Quand elle se tait, tout le quartier retient son souffle.",
     question:"Qui la fait tourner ?",
     answer:"Ceux qui vivent sous les passerelles. Monte l’escalier à l’est du marché. Cette lueur violette, là-haut, ce n’est pas la pompe.",
   },
   {
-    id:"Veigar", name:"Veigar", place:"Marché de Zaun", tint:"#d8a2ff",
-    x:WORLD.w/2-22, z:WORLD.h/2+6, head:14, angle:1.14, radius:1.45, height:6.7, underground:true,
-    greeting:"Ne touche pas à la fiole violette ! Elle contient la nuit entière. Enfin… celle de mardi.",
+    id:"Veigar", name:"Veigar", place:"Col des Cendres · Noxus", tint:"#d8a2ff",
+    ...roadside("noxus"), radius:1.45, height:6.7,
+    greeting:"J’ai gravi ce col pour capturer la nuit entière dans une fiole. Enfin… celle de mardi.",
     question:"Pourquoi mardi ?",
-    answer:"Parce que mercredi, ils ont rallumé les lampes du marché. Et maintenant j’ai oublié la fiole en haut de la passerelle !",
+    answer:"Mercredi, j’avais déjà perdu la fiole sur une passerelle du marché de Zaun. Si tu vois une lueur violette là-haut, c’est à moi !",
   },
   {
     id:"Leona", name:"Leona", place:"Sentier de Targon", tint:"#ffcf69",
-    x:1326, z:229, head:86, angle:-.54, radius:1.85, height:9.65,
+    region:"targon", x:capitals.targon.x+11, z:capitals.targon.z+55, head:99, angle:-.54, radius:1.85, height:9.65,
     greeting:"Au lever du jour, les vitres du sanctuaire s’allument une à une. C’est le signal du départ pour les pèlerins.",
     question:"Et ceux qui montent de nuit ?",
     answer:"Ils suivent l’étoile au nord du sentier. De jour, elle se tait. Attends que la lune se lève pour la toucher.",
   },
   {
-    id:"Udyr", name:"Udyr", place:"Col des neiges", tint:"#8ceffa",
-    x:1342, z:154, head:130, angle:.3, radius:2.05, height:10.2,
-    greeting:"Cette neige me rappelle le Freljord. Regarde les traces qui montent du col. Deux pistes, mais un seul voyageur.",
+    id:"Udyr", name:"Udyr", place:"Bois de Demacia", tint:"#8ceffa",
+    ...roadside("demacia"), radius:2.05, height:10.2,
+    greeting:"Regarde ces traces qui sortent des bois. Deux pistes, mais un seul voyageur.",
     question:"Tu n’étais pas seul ?",
-    answer:"L’ours marche avec moi. Il a senti une étoile tomber dans la neige, en contrebas du col, vers le sud.",
+    answer:"L’ours marche avec moi. Il a suivi une drôle de piste jusqu’au palais, au sud-ouest. Des pattes palmées, juste devant le trône…",
   },
 ];
 
 export type Neighbour = Resident & { y: number };
+
+// Zaun has its own local coordinates. Mark the lift on the surface maps.
+export function residentPin(n:Resident) {
+  return n.underground ? lift : n;
+}
 
 export function locateResidents(underground:boolean, surface:Surfaces):Neighbour[] {
   return residents.filter(r=>!!r.underground===underground).map(r=>({

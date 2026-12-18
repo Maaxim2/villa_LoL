@@ -6,7 +6,10 @@ import { travellerShadow } from "../app/map/travellerShadow";
 import { lightPosition } from "../app/map/explore/sky";
 import { addLandmarks } from "../app/map/landmarks";
 import { bridges, buildTerrain, CELL, GRID, PAD } from "../app/map/terrain";
-import { lands, WORLD } from "../app/map/trail";
+import { lands, summit, WORLD } from "../app/map/trail";
+import { roads } from "../app/map/districts";
+import { capitals } from "../lib/geography";
+import { doorSpace } from "../app/map/explore/companions";
 import { approachCape, capes } from "../app/map/capes";
 import { chartPosition } from "../app/map/explore/chart";
 import { immersionAt } from "../app/map/swell";
@@ -19,8 +22,8 @@ import { interior } from "../app/map/explore/rooms";
 import { reef, seabed } from "../app/map/explore/seabed";
 import { createExploration } from "../app/map/explore/experience";
 import { clearWater } from "../app/map/explore/sailing";
-import { lift } from "../app/map/explore/lift";
-import { locateResidents, nearby, occupied, residents } from "../app/map/explore/residents";
+import { lift, liftStation } from "../app/map/explore/lift";
+import { locateResidents, nearby, occupied, residentPin, residents } from "../app/map/explore/residents";
 import { treasureSolids } from "../app/map/explore/treasureModels";
 import { undercity } from "../app/map/explore/zaun";
 import { TREASURE_IDS, inReach, type TreasureId } from "../lib/treasures";
@@ -106,7 +109,7 @@ describe("third-person exploration", () => {
     expect(attributes.position.count).toBeLessThan(terrain.height.length*.6);
   });
 
-  it.each(capes)("extends $region from the old city to the walking approach at $name",site=>{
+  it.each(capes)("connects the capital of $region to the walking approach at $name",site=>{
     const city=lands.find(l=>l.id===site.region)!;
     const {x,z}=approachCape(site);
     const cell=(x:number,z:number)=>Math.round((z+PAD)/CELL)*GRID.w+Math.round((x+PAD)/CELL);
@@ -143,7 +146,7 @@ describe("third-person exploration", () => {
     advance(m, 1.3);
     m.input.forward = -1;
     advance(m, 5);
-    expect(m.pose.z).toBeGreaterThan(848);
+    expect(m.pose.z).toBeGreaterThan(capitals.bilgewater.z+106);
     expect(m.pose.y).toBeCloseTo(8.3,1);
     expect(m.pose.grounded).toBe(true);
     const x = 363 + 225*.5, z = 692 - 88*.5;
@@ -155,21 +158,18 @@ describe("third-person exploration", () => {
     expect(below.ceiling).toBeLessThan(above.floor);
   });
 
-  it.each(Object.values(bridges))("walks both ways across the bridge at x=%s", (ax,az,bx,bz) => {
-    const m = createMovement(surface), p = m.pose;
-    m.summon("bilgewater");
-    const x = ax+(bx-ax)*.1, z = az+(bz-az)*.1;
-    const y = surface(x,z,Infinity).floor;
-    Object.assign(p,{x,z,y,bodyY:y,yaw:Math.atan2(bx-ax,az-bz)});
-    const distance = Math.hypot(bx-ax,bz-az)*.8;
-    m.input.forward = 1;
-    advance(m,distance/18);
-    expect(Math.hypot(p.x-x,p.z-z)).toBeGreaterThan(distance-3);
-    expect(p.grounded).toBe(true);
-    m.input.forward = -1;
-    advance(m,distance/18+.08);
-    expect(Math.hypot(p.x-x,p.z-z)).toBeLessThan(3);
-    expect(p.grounded).toBe(true);
+  it.each(Object.values(bridges))("walks onto and across the bridge at x=%s from either bank", (ax,az,bx,bz) => {
+    const length=Math.hypot(bx-ax,bz-az);
+    for (const sign of [1,-1]) {
+      const m=createMovement(surface), p=m.pose;
+      const dx=sign*(bx-ax)/length, dz=sign*(bz-az)/length;
+      const x=(sign===1 ? ax : bx)-dx*24, z=(sign===1 ? az : bz)-dz*24;
+      m.place(x,z,Math.atan2(dx,-dz),0);
+      m.input.forward=1;
+      advance(m,(length+48)/18);
+      expect((p.x-x)*dx+(p.z-z)*dz).toBeGreaterThan(length+42);
+      expect(p.grounded).toBe(true);
+    }
   });
 
   it("reaches the raised aqueduct and can return down its stairs", () => {
@@ -178,7 +178,7 @@ describe("third-person exploration", () => {
     const start = m.pose.x;
     m.input.forward = 1;
     advance(m, 8);
-    expect(m.pose.x).toBeGreaterThan(1140);
+    expect(m.pose.x).toBeGreaterThan(lift.x);
     expect(m.pose.y).toBeCloseTo(65.6,1);
     m.input.forward = -1;
     advance(m, 8.15);
@@ -258,7 +258,7 @@ describe("third-person exploration", () => {
     expect(m.pose.y).toBeCloseTo(start);
     m.input.held = m.input.jump = true;
     advance(m, 8);
-    expect(m.pose.y).toBeGreaterThan(surface(1315, 22, Infinity).floor);
+    expect(m.pose.y).toBeGreaterThan(surface(summit.x,summit.z,Infinity).floor);
     m.input.forward = 1;
     m.input.sprint = true;
     advance(m, (m.pose.z-limits.north)/94+1);
@@ -286,10 +286,12 @@ describe("third-person exploration", () => {
     advance(m,7);
     m.input.sprint = true;
     m.input.forward = 1;
-    advance(m,2.9);
+    const dx=summit.x-m.pose.x, dz=summit.z-m.pose.z;
+    m.pose.yaw=Math.atan2(dx,-dz);
+    advance(m,Math.hypot(dx,dz)/94);
     m.stop();
     advance(m,10);
-    expect(m.pose.z).toBeLessThan(-25);
+    expect(Math.hypot(m.pose.x-summit.x,m.pose.z-summit.z)).toBeLessThan(30);
     expect(m.pose.grounded).toBe(true);
     expect(m.pose.y).toBeGreaterThan(10);
   });
@@ -297,7 +299,7 @@ describe("third-person exploration", () => {
   it("slides along a façade and keeps the camera in front of it", () => {
     const wall = (_x:number,z:number) => ({floor:z>=871 ? 64 : 12, land:12, ceiling:Infinity});
     const m = createMovement(wall);
-    m.summon("bilgewater");
+    m.place(274,862,0,-.045);
     m.input.forward = -1;
     m.input.right = 1;
     advance(m,1.4);
@@ -323,7 +325,7 @@ describe("third-person exploration", () => {
       return head>roof ? {floor:45,land,ceiling:Infinity} : {floor:land,land,ceiling:roof};
     };
     const m = createMovement(passage);
-    m.summon("bilgewater");
+    m.place(274,862,0,-.045);
     Object.assign(m.pose,{floor:12,y:12,bodyY:12}); // start inside the gallery
     m.look(0,1.1);
     const rig = followCamera(passage);
@@ -346,7 +348,7 @@ describe("third-person exploration", () => {
       return {land,floor:land,ceiling:Infinity};
     };
     const m = createMovement(hill);
-    m.summon("bilgewater");
+    m.place(274,862,0,-.045);
     m.input.forward = 1;
     m.input.held = m.input.jump = m.input.sprint = true;
     advance(m,.45);
@@ -422,7 +424,7 @@ describe("exploration lighting", () => {
 
   it("projects the animated body from each nearby light and resets the passes outside exploration",()=>{
     const body=new THREE.Scene(),hero=travellerLighting(body,new THREE.Group(),false);
-    body.position.set(274-WORLD.w/2,8.3,862-WORLD.h/2);
+    body.position.set(capitals.bilgewater.x+47-WORLD.w/2,8.3,capitals.bilgewater.z+120-WORLD.h/2);
     hero.update(lanternsIn(scene),1);
     const camera=new THREE.PerspectiveCamera();
     camera.position.set(7,15,2);
@@ -526,10 +528,11 @@ describe("diving and swimming", () => {
 
   it("distinguishes the underside of a pier from its deck and keeps the camera under the water", () => {
     const m=createMovement(surface),p=m.pose,rig=followCamera(surface);
-    const under=surface(274,851,-12,1,true);
+    const x=capitals.bilgewater.x+47, z=capitals.bilgewater.z+109;
+    const under=surface(x,z,-12,1,true);
     expect(under.floor).toBeLessThan(-20);
     expect(under.ceiling).toBeCloseTo(5.9,1);
-    m.place(274,851,0,1.15,"sea",-21);
+    m.place(x,z,0,1.15,"sea",-21);
     rig.resize(390,844);
     rig.update(p,0,false,true);
     expect(rig.camera.position.y).toBeLessThan(0);
@@ -592,6 +595,77 @@ describe("diving and swimming", () => {
 
 describe("accessible buildings", () => {
   const doors=findDoors(scene,surface);
+  it("keeps the marked streets passable both ways, including the last stretch to the old pier",()=>{
+    const models=doorModels(doors);
+    models.add(liftStation());
+    scene.add(models);
+    const street=buildSurfaces(terrain,scene,galleon);
+    scene.remove(models);
+    const m=createMovement(occupied(street,[...locateResidents(false,surface),...treasureSolids("coast")]));
+    for (const road of roads) for (const path of [road,[...road].reverse()]) {
+      const [[x,z],...turns]=path;
+      m.place(x,z,0,0,"shore",terrainHeight(terrain,x,z));
+      m.input.forward=1;
+      for (const [tx,tz] of turns) {
+        const distance=()=>Math.hypot(tx-m.pose.x,tz-m.pose.z);
+        for(let i=0;i<780 && distance()>1.3;i++) {
+          m.pose.yaw=Math.atan2(tx-m.pose.x,m.pose.z-tz);
+          m.advance(1/40);
+        }
+        expect(distance(),`street to ${tx}, ${tz}`).toBeLessThan(1.5);
+        expect(m.pose.water).toBe(false);
+      }
+    }
+  });
+  it("can walk from each arrival to the main entrance and back via the streets and stairs",()=>{
+    const turns:Partial<Record<keyof typeof capitals,[number,number][]>>={
+      demacia:[[596,1333],[603,1301],[613,1307],[610,1324]],
+      piltover:[[1779,681],[1783,701],[1793,712],[1834,712]],
+      targon:[[1821,-297],[1854,-304]],
+    };
+    const tour=createExploration(terrain,scene,new THREE.Scene(),true,galleon);
+    try {
+      const p=tour.show("bilgewater");
+      tour.resize(1280,720);
+      let time=0;
+      const frame=()=>tour.update(time+=25,false,false,false);
+      for (const {id} of lands) {
+        p.arrive(id);
+        frame();
+        const {x,z}=p.pose;
+        const door=p.landmarks.find(d=>d.region===id)!;
+        const walk=([tx,tz]:[number,number])=>{
+          const distance=()=>Math.hypot(tx-p.pose.x,tz-p.pose.z);
+          p.pose.yaw=Math.atan2(tx-p.pose.x,p.pose.z-tz);
+          p.input.forward=1;
+          for(let i=0;i<500 && distance()>1.3;i++) frame();
+          p.stop();
+          for(let i=0;i<14;i++) frame();
+          expect(distance(),`${id} heading to ${tx}, ${tz}`).toBeLessThan(1.5);
+        };
+        const path=turns[id]??[];
+        path.forEach(walk);
+        walk([door.approach.x,door.approach.z]);
+        expect(p.door).toBe(door);
+        expect(p.neighbour).toBeUndefined();
+        [...path].reverse().forEach(walk);
+        walk([x,z]);
+      }
+    } finally { tour.hide(); tour.dispose(); }
+  });
+  it.each(lands)("keeps inhabited districts beyond the centre of $id with joinable door addresses",({id,x,y})=>{
+    const entrances=doors.filter(d=>d.region===id);
+    const distance=(d:typeof doors[number])=>Math.hypot(d.x-x,d.z-y);
+    expect(distance(entrances.find(d=>d.principal)!)).toBeLessThan(120);
+    expect(entrances.filter(d=>distance(d)>250).length).toBeGreaterThanOrEqual(4);
+    for(const door of entrances) {
+      const {x,z}=door.approach;
+      const k=Math.round((z+PAD)/CELL)*GRID.w+Math.round((x+PAD)/CELL);
+      expect(lands[terrain.zone[k]].id).toBe(id);
+      const pose={x:WORLD.w/2,z:WORLD.h/2,y:6,facing:0,space:doorSpace(door),region:id,stance:"ground"};
+      expect(parseVisit({me:"A",session:"inside-a-house",seq:1,pose})?.pose).toEqual(pose);
+    }
+  });
   it("uses the hanging lights of the current hall, including the floor offset, when travelling",()=>{
     const body=new THREE.Scene(), hero=travellerLighting(body,new THREE.Group(),false);
     for (const door of doors.filter(d=>d.principal)) {
@@ -1024,19 +1098,33 @@ describe("Zaun and the six residents", () => {
       p.arrive("bilgewater");
       p.input.forward=1;
       for (let i=0;i<35;i++) tour.update(8000+i*100,false,true,false);
-      expect(p.pose.z).toBeLessThan(815);
+      expect(p.pose.z).toBeLessThan(capitals.bilgewater.z+73);
     } finally { tour.hide(); tour.dispose(); }
   });
 
+  it("starts directly at each resident from the relief, including the underground foundry",()=>{
+    const tour=createExploration(terrain,scene,new THREE.Scene(),true,galleon);
+    try {
+      for(const resident of residents) {
+        expect(residentPin(resident)).toBe(resident.underground ? lift : resident);
+        const p=tour.show(resident.id);
+        expect(p.neighbour?.id).toBe(resident.id);
+        expect(p.region()).toBe(resident.region);
+        tour.hide();
+      }
+    } finally { tour.dispose(); }
+  });
   it("meets all six in their own region, frames them in both orientations and restores the traveller", () => {
     const tour=createExploration(terrain,scene,new THREE.Scene(),true,galleon);
     try {
       const p=tour.show("reef");
       expect(residents.map(n=>n.name)).toEqual(["Miss Fortune","Yone","Urgot","Veigar","Leona","Udyr"]);
+      expect(residents.map(n=>n.region).sort()).toEqual(lands.map(l=>l.id).sort());
       for (const resident of residents) {
         p.meet(resident);
         const n=p.neighbour!;
         expect(n?.id).toBe(resident.id);
+        expect(p.region()).toBe(resident.region);
         expect(p.pose.indoors).toBe(!!n.underground);
         expect(p.pose.swimming).toBe(false);
         expect(Math.abs(p.pose.y-n.y)).toBeLessThan(2.5);
@@ -1085,8 +1173,8 @@ describe("Zaun and the six residents", () => {
       };
       expect(march(0,68,20,0,7.65).z).toBeLessThan(-66);
       expect(nearby(people,p,city.surface)?.id).toBe("Urgot");
-      expect(march(-22,19,6,0,1.3).z).toBeGreaterThan(8);
-      expect(nearby(people,p,city.surface)?.id).toBe("Veigar");
+      expect(march(-22,19,6,0,1.3).z).toBeLessThan(0);
+      expect(nearby(people,p,city.surface)).toBeUndefined();
       expect(march(31,27,6,0,4.07).y).toBe(24);
       expect(march(31,-45.5,24,-Math.PI/2,3.5).x).toBeLessThan(-30);
       const [vial]=treasureSolids("zaun");
