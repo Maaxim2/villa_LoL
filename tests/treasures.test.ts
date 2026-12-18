@@ -84,7 +84,7 @@ describe("3D treasures", () => {
     expect(collect(p, "star")).toEqual({ status: "found", rank: "Or", build: 2, impose: 1, mode: 0, xp: 30 });
   });
 
-  it("persists only confirmed gains via the locked action route and resolves a crossed map stop", async () => {
+  it("persists only confirmed gains via the locked action route and queues a crossed stop before collection starts", async () => {
     const s = defaultState();
     s.players = [player()];
     collectionOf(s.players[0]).xp = xpForElo(894);
@@ -101,7 +101,8 @@ describe("3D treasures", () => {
     const result = await ok.json();
     expect(result.treasureResult).toMatchObject({ status: "found", xp: 30, build: 1, mode: 0 });
     expect(result.players[0].collection).toMatchObject({ elo: 900, treasures: ["bottle"] });
-    expect(result.mode.key).toBe("contracts");
+    expect(result.mode).toBeUndefined();
+    expect(result.players[0].collection.pendingSpots).toEqual(["taverne"]);
     expect(kvSet).toHaveBeenCalledWith("villa:state", s);
     const again = await request({ me: "A" });
     expect((await again.json()).treasureResult).toEqual({ status: "already" });

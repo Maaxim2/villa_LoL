@@ -1,3 +1,4 @@
+import { planFor, type GamePlan } from "./game-plan";
 import type { KillEvent } from "./riot";
 import { cardRankGain, TIERS, type CardRankGain } from "./card-rank";
 export { MAX_TIER, TIERS } from "./card-rank";
@@ -30,11 +31,11 @@ export const MAX_ODDS = 0.9;
 /**
  * Places on the map road. Each player records the stop once. Modes are shared:
  * - "champion": you meet a champion of the region; your next game, whatever you play,
- *   you must build that champion's most played build (bonus XP if respected);
+ *   you can try that champion's most played build instead of your own;
  * - "mode": the first arrival triggers one activity for the whole villa.
  */
 export const MAP_SPOTS = [
-  { id: "taverne", elo: 900, region: "bilgewater", kind: "mode", mode: "contracts", name: "Taverne des contrebandiers" },
+  { id: "taverne", elo: 900, region: "bilgewater", kind: "mode", mode: "heist", name: "Taverne des contrebandiers" },
   { id: "quais", elo: 1000, region: "bilgewater", kind: "champion", name: "Rencontre sur les quais" },
   { id: "temple", elo: 1150, region: "ionia", kind: "mode", mode: "theme", name: "Temple des lanternes" },
   { id: "remparts", elo: 1450, region: "demacia", kind: "champion", name: "Rencontre aux remparts" },
@@ -63,12 +64,12 @@ export function spotChampion(state: Pick<State, "config">, spot: Pick<MapSpot, "
 
 /** XP per game event. Build and role goals share one reward slot. */
 export const XP = { game: 100, win: 80, kill: 5, assist: 5, combatCap: 90, capture: 25, build: 80, mvp: 40, goal: 20 };
-/** XP for each challenge point (contract, theme, draft...): 1 point = +5 Elo. */
+/** XP for each challenge point (heist, theme, draft...): 1 point = +5 Elo. */
 export const XP_PER_POINT = 25;
 
 /**
- * Champion fatigue: playing the same champion again and again wears it out. Among your last
- * `window` games that counted, only the participation reward decreases.
+ * Champion fatigue: playing the same champion again and again wears it out. Only consecutive
+ * games that counted reduce the participation reward.
  * Not for fixed-pool players (LePalouf), nor for a champion you did not choose (chest, reverse
  * draft, imposition, theme loan).
  */
@@ -86,7 +87,11 @@ export function fatigueOf(state: Pick<State, "matches">, pl: Player, champ: stri
     .filter((x) => x.t && x.t.counted !== false)
     .sort((a, b) => b.start - a.start)
     .slice(0, FATIGUE.window);
-  const games = recent.filter((x) => same(x.t!.champion, champ)).length;
+  let games = 0;
+  for (const x of recent) {
+    if (!same(x.t!.champion, champ)) break;
+    games++;
+  }
   return { games, mult: FATIGUE.mult[Math.min(games, FATIGUE.mult.length - 1)] };
 }
 
@@ -124,38 +129,18 @@ export function captureTarget(pl: Player, victim: string, champions: string[] = 
   return { champ: victim };
 }
 
-/**
- * Fatigue of every champion a player played lately, for the fatigue panel: how many of the
- * last games were on it, the multiplier of the next game on it, and the games on other
- * champions needed before it is fresh again.
- */
+/** Only the last champion can be tired. Switching once resets the streak. */
 export function fatigueList(state: Pick<State, "matches">, pl: Player) {
   if (!rotationPossible(pl)) return [];
-  const recent = state.matches
-    .map((m) => ({ start: m.start, t: m.tracked.find((t) => t.puuid === pl.puuid) }))
-    .filter((x) => x.t && x.t.counted !== false)
-    .sort((a, b) => b.start - a.start)
-    .slice(0, FATIGUE.window)
-    .map((x) => x.t!.champion);
-  const out: { champ: string; games: number; mult: number; restIn: number }[] = [];
-  recent.forEach((champ, i) => {
-    if (out.some((o) => same(o.champ, champ))) return;
-    const games = recent.filter((c) => same(c, champ)).length;
-    const mult = FATIGUE.mult[Math.min(games, FATIGUE.mult.length - 1)];
-    // The newest game on it (index i) leaves the window after window - i games on other champions.
-    if (mult < 1) out.push({ champ, games, mult, restIn: FATIGUE.window - i });
-  });
-  return out;
+  const champ = [...state.matches].sort((a, b) => b.start - a.start)
+    .map(m => m.tracked.find(t => t.puuid === pl.puuid && t.counted !== false))
+    .find(Boolean)?.champion;
+  return champ ? [{ champ, ...fatigueOf(state, pl, champ), restIn: 1 }] : [];
 }
 
-/** Was this champion given to the player for the game (chest, reverse draft, imposition, theme loan)? */
-export function isGivenChamp(state: State, pl: Player, champ: string, start: number) {
-  if (pl.roulette && start >= pl.roulette.createdAt && same(pl.roulette.key, champ)) return true;
-  const dp = state.draft?.picks[pl.puuid];
-  if (dp?.champ && dp.at != null && start >= dp.at && same(dp.champ, champ)) return true;
-  if ((state.imposed ?? []).some((x) => x.target === pl.puuid && x.champ && start >= x.at && same(x.champ, champ))) return true;
-  const loan = state.theme?.loans?.[pl.puuid];
-  return !!loan && start >= state.theme!.createdAt && same(loan, champ);
+/** A deferred chest or order must never authorize a champion or cancel fatigue. */
+export function isGivenChamp(state: State, pl: Player, champ: string, start: number, plan = planFor(state, pl, start)) {
+  return same(plan.champ, champ);
 }
 
 /** Champion level (1 to 7) from the XP earned while playing it. */
@@ -242,37 +227,118 @@ export const isPoolPlayer = (pl: Player) => !!pl.pool?.length;
 /** Champions a player may play in a game starting at `start` and still progress. */
 export function allowedChamps(state: State, pl: Player, start: number): string[] {
   const out = (pl.collection?.cards ?? []).map((c) => c.champ);
-  if (pl.roulette && start >= pl.roulette.createdAt) out.push(pl.roulette.key);
-  const dp = state.draft?.picks[pl.puuid];
-  if (dp?.champ && dp.at != null && start >= dp.at) out.push(dp.champ);
-  for (const x of state.imposed ?? []) if (x.target === pl.puuid && x.champ && start >= x.at) out.push(x.champ);
-  const loan = state.theme?.loans?.[pl.puuid];
-  if (loan && start >= state.theme!.createdAt) out.push(loan);
+  const champ = planFor(state, pl, start).champ;
+  if (champ && !out.some(c => same(c, champ))) out.push(champ);
   return out;
 }
 
-/**
- * A theme was drawn: every collector who owns no card that fits it gets a random fitting
- * champion lent for the themed game, so the theme never locks them out of progressing.
- */
-export function themeLoans(state: State, fits: string[], rnd = Math.random): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!state.collectionOn || !fits.length) return out;
-  const fitSet = new Set(fits.map((c) => c.toLowerCase()));
-  for (const pl of state.players) {
-    if (isPoolPlayer(pl)) continue;
-    const cards = pl.collection?.cards ?? [];
-    if (cards.some((c) => fitSet.has(c.champ.toLowerCase()))) continue;
-    out[pl.puuid] = fits[Math.floor(rnd() * fits.length)];
+/** An augmenting path can free a scarce champion for someone with fewer choices. */
+function matchChampions(players: Player[], choices: (p: Player) => string[]) {
+  const match = new Map<string, Player>();
+  const assign = (p: Player, visited: Set<string>): boolean => {
+    for (const champ of choices(p)) {
+      if (visited.has(champ)) continue;
+      visited.add(champ);
+      const other = match.get(champ);
+      if (other && !assign(other, visited)) continue;
+      match.set(champ, p);
+      return true;
+    }
+    return false;
+  };
+  const missing = players.filter(p => !assign(p, new Set()));
+  return { match, missing };
+}
+
+/** A personal draw, imposition or draft must leave the other fixed pools
+ * playable simultaneously, even when two of them share the same champions. */
+export function reservedChampions(state: State, target: string) {
+  const taken = new Set<string>();
+  const fixed: Player[] = [];
+  for (const p of state.players) {
+    if (p.puuid === target) continue;
+    const champ = planFor(state, p).champ;
+    if (champ) taken.add(champ);
+    else if (isPoolPlayer(p)) fixed.push(p);
   }
-  return out;
+  const available = (p: Player) => p.pool!.filter(c => !taken.has(c));
+  const { match } = matchChampions(fixed, available);
+  const reserved = [...taken];
+  // Only a champion in the current lineup can be indispensable.
+  for (const champ of match.keys()) {
+    const alternative = matchChampions(fixed, p => available(p).filter(c => c !== champ));
+    if (alternative.match.size < match.size) reserved.push(champ);
+  }
+  return reserved;
+}
+
+/** Find distinct champions, keeping as many owned cards as possible. */
+export function themeAssignment(state: State, fits: string[], rnd = Math.random) {
+  const possible = new Map<string, string[]>();
+  const collectors = state.players.filter(p => !isPoolPlayer(p));
+  const fixed = state.players.filter(isPoolPlayer);
+  const fitting = new Set(fits.map(champKey));
+  for (const p of fixed) {
+    possible.set(p.puuid, [...p.pool!].sort((a, b) => Number(fitting.has(champKey(a))) - Number(fitting.has(champKey(b)))));
+  }
+  for (const p of collectors) {
+    possible.set(p.puuid, fits.filter(c => !state.collectionOn || cardOf(p, c)));
+  }
+  const { match, missing } = matchChampions([...fixed, ...collectors], p => possible.get(p.puuid)!);
+  if (missing.some(isPoolPlayer)) return;
+  const free = fits.filter(c => !match.has(c));
+  if (free.length < missing.length) return;
+  const loans: Record<string, string> = {};
+  for (const p of missing) {
+    const champ = free.splice(Math.floor(rnd() * free.length), 1)[0];
+    loans[p.puuid] = champ;
+    match.set(champ, p);
+  }
+  return { loans, recommended: Object.fromEntries([...match].map(([champ, p]) => [p.puuid, champ])) };
+}
+
+export function themeLoans(state: State, fits: string[], rnd = Math.random): Record<string, string> {
+  if (!state.collectionOn) return {};
+  return themeAssignment(state, fits, rnd)?.loans ?? {};
 }
 
 /** Does this game count for the player (points, XP, captures)? */
-export function gameCounts(state: State, pl: Player, champ: string, start: number) {
-  if (!state.collectionOn) return true;
-  if (isPoolPlayer(pl)) return pl.pool!.some((c) => same(c, champ)) || isGivenChamp(state, pl, champ, start);
-  return allowedChamps(state, pl, start).some((c) => same(c, champ));
+export function gameCounts(state: State, pl: Player, champ: string, start: number, plan = planFor(state, pl, start)) {
+  if (!state.collectionOn || isGivenChamp(state, pl, champ, start, plan)) return true;
+  return isPoolPlayer(pl) ? pl.pool!.some(c => same(c, champ)) : !!cardOf(pl, champ);
+}
+
+/** Historic gifts can be recovered from captures recorded before the counter existed. */
+export function giftsSent(state: State, p: Player) {
+  return p.collection?.giftsSent ?? Math.max(0, state.matches.reduce((total, match) =>
+    total + (match.tracked.find(t => t.puuid === p.puuid)?.captures?.filter(c => c.result === "gift").length ?? 0),
+  0) - (p.collection?.gifts?.length ?? 0));
+}
+
+export function collectionSize(state: State, p: Player) {
+  return (p.collection?.cards.length ?? 0) + (p.collection?.gifts?.length ?? 0) + giftsSent(state, p);
+}
+
+/** A solo game cannot borrow a champion from a group challenge. Evaluate
+ * eligibility first with the loans, then exclude them if the party is too small. */
+export function matchPlans(state: State, tracked: PartSummary[], start: number) {
+  const players = new Map(state.players.map(pl => [pl.puuid, pl]));
+  const plans = new Map<string, GamePlan>();
+  const counted = new Set<string>();
+  const prepare = (groupPlayable: boolean) => {
+    counted.clear();
+    for (const p of tracked) {
+      const pl = players.get(p.puuid)!;
+      const plan = planFor(state, pl, start, groupPlayable);
+      plans.set(p.puuid, plan);
+      if (gameCounts(state, pl, p.champion, start, plan)) counted.add(p.puuid);
+    }
+  };
+  prepare(true);
+  const allies = tracked.filter(p => counted.has(p.puuid));
+  const grouped = counted.size >= 2 && allies.every(p => p.teamId === allies[0].teamId);
+  if (!grouped && [...plans.values()].some(p => p.reserved)) prepare(false);
+  return { plans, counts: (id: string) => counted.has(id), grouped };
 }
 
 /* ------------------------------------------------------------------ */
@@ -475,12 +541,14 @@ export interface CollectionInput {
   kills?: KillEvent[];
   /** Capture rolls already drawn live by the overlay, per player. */
   presets?: Record<string, CaptureRoll[]>;
-  /** XP won through the challenges of this game (contracts, theme, bingo...), per player. */
+  /** XP won through the challenges of this game (heist, theme, draft...), per player. */
   bonusXp?: Record<string, number>;
   /** Every champion id (Data Dragon), for the wild captures. */
   champions?: string[];
   /** Players whose champion was given for this game (chest, draft, imposition, loan): no fatigue. */
   given?: Set<string>;
+  /** Frozen before any chest, draft or imposition is consumed. */
+  plans?: Map<string, GamePlan>;
 }
 
 /**
@@ -499,6 +567,7 @@ export function applyCollection(
 ) {
   const rewards = new Map<string, { label: string; xp: number }[]>();
   const cardRanks = new Map<string, CardRankGain>();
+  const consumed = new Set<string>();
   const captures = new Map<string, NonNullable<TrackedGame["captures"]>>();
   if (!state.collectionOn) return { rewards, cardRanks, captures };
   const byPuuid = new Map(state.players.map((p) => [p.puuid, p]));
@@ -511,7 +580,8 @@ export function applyCollection(
     const mods = modsOf.get(p.puuid) ?? {};
     const parts: { label: string; xp: number }[] = [];
     const earn = (label: string, xp: number) => { if (xp > 0) parts.push({ label, xp }); };
-    const given = input.given?.has(p.puuid) ?? isGivenChamp(state, pl, p.champion, m.start);
+    const plan = input.plans?.get(p.puuid) ?? planFor(state, pl, m.start);
+    const given = input.given?.has(p.puuid) ?? isGivenChamp(state, pl, p.champion, m.start, plan);
     const mult = given ? 1 : fatigueOf(state, pl, p.champion, m.start).mult;
     earn(mult < 1 ? "Participation avec fatigue" : "Participation", Math.round(XP.game * mult));
     if (mult < 1) notes.push(`[fatigue] ${p.champion} est fatigué pour ${pl.gameName} (${eloGain(XP.game * (mult - 1))} Elo de participation)`);
@@ -520,14 +590,28 @@ export function applyCollection(
     earn("Défis", input.bonusXp?.[p.puuid] ?? 0);
 
     const card = cardOf(pl, p.champion);
-    const okBuild = card?.builds.some((b) => buildRespected(b, p.items ?? [], m.duration, p.keystone));
-    const goals = isPoolPlayer(pl) ? goalResults(p, m.duration).filter((r) => r.ok) : [];
-    if (okBuild) {
-      earn("Stuff de la carte", XP.build);
-      notes.push(`[build] ${pl.gameName} a respecté le stuff de sa carte ${p.champion} (+${eloGain(XP.build)} Elo)`);
+    const respected = (b: NonNullable<GamePlan["loanBuild"]>) => buildRespected(b, p.items ?? [], m.duration, p.keystone);
+    const cardOk = card?.builds.some(respected);
+    const loanOk = given && plan.loanBuild && respected(plan.loanBuild);
+    const encounterOk = plan.encounter?.build && respected(plan.encounter.build);
+    // Only the best equipment reward is paid, including for fixed-pool players.
+    if (encounterOk) {
+      earn("Rencontre", ENCOUNTER_XP);
+      notes.push(`[map] ${pl.gameName} a réussi la rencontre avec ${plan.encounter!.from ?? "le champion de la carte"} (+${eloGain(ENCOUNTER_XP)} Elo)`);
+    } else if (cardOk || loanOk) {
+      earn(cardOk ? "Stuff de la carte" : "Stuff du prêt", XP.build);
+      notes.push(`[build] ${pl.gameName} a respecté le stuff ${cardOk ? "de sa carte" : "temporaire de"} ${p.champion} (+${eloGain(XP.build)} Elo)`);
     } else if (isPoolPlayer(pl)) {
+      const goals = goalResults(p, m.duration).filter((r) => r.ok);
       earn("Objectifs de rôle", goals.length * XP.goal);
       notes.push(`[goal] Objectifs de ${pl.gameName} : ${goals.length}/4${goals.length ? ` (${goals.map((r) => r.label).join(", ")})` : ""}`);
+    }
+    if (plan.encounter) consumed.add(plan.encounter.id);
+    if (plan.order) {
+      const x = plan.order;
+      const ok = (!x.champ || same(p.champion, x.champ)) && (!x.role || p.position === x.role) && (!x.build || respected(x.build));
+      notes.push(`[impose] ${pl.gameName} ${ok ? "a respecté" : "n'a pas respecté"} la consigne de ${byPuuid.get(x.by)?.gameName ?? "la villa"}`);
+      consumed.add(x.id);
     }
 
     if (c.hunt && c.hunt.at <= m.start) {
@@ -576,16 +660,6 @@ export function applyCollection(
       }
     }
 
-    // A single map encounter can be played per game. Its reward also counts for mastery.
-    for (const x of state.imposed ?? []) {
-      if (x.target !== p.puuid || m.start < x.at) continue;
-      const ok = (!x.champ || same(p.champion, x.champ)) && (!x.role || p.position === x.role)
-        && (!x.build || buildRespected(x.build, p.items ?? [], m.duration, p.keystone));
-      const isMap = x.reason === "map";
-      if (isMap && ok) earn("Rencontre", ENCOUNTER_XP);
-      const what = isMap ? `le stuff de ${x.from ?? "la rencontre"}` : "ce qu'on lui a imposé";
-      notes.push(`[impose] ${pl.gameName} ${ok ? "a respecté" : "n'a pas respecté"} ${what}${isMap && ok ? ` (+${eloGain(ENCOUNTER_XP)} Elo)` : ""}`);
-    }
     rewards.set(p.puuid, parts);
     const xp = parts.reduce((sum, part) => sum + part.xp, 0);
 
@@ -594,7 +668,7 @@ export function applyCollection(
     if (played) {
       const before = champLevel(played.xp).level;
       played.games = (played.games ?? 0) + 1;
-      const gain = cardRankGain(played, { win: p.win, kills: p.kills, assists: p.assists, build: !!okBuild });
+      const gain = cardRankGain(played, { win: p.win, kills: p.kills, assists: p.assists, build: !!(cardOk || loanOk || encounterOk) });
       played.wins = gain.wins;
       played.rankMarks = gain.total;
       played.tier = gain.tier;
@@ -624,7 +698,7 @@ export function applyCollection(
   }
 
   if (state.imposed?.length) {
-    state.imposed = state.imposed.filter((x) => m.start < x.at || !rewards.has(x.target));
+    state.imposed = state.imposed.filter((x) => !consumed.has(x.id));
     if (!state.imposed.length) state.imposed = undefined;
   }
   return { rewards, cardRanks, captures };

@@ -35,7 +35,7 @@ export async function POST(req: NextRequest) {
   if (!pl) return cors(NextResponse.json({ error: "Joueur inconnu : choisis-le dans les réglages de l'overlay" }, { status: 404 }));
   const { version, champs } = await getChampions();
   const ids = champs.map((c) => c.id);
-  const view = body.data ? liveView(state, pl, body.data, ids) : undefined;
+  const view = body.data ? liveView(state, pl, body.data, ids, received) : undefined;
   if (!view) return cors(NextResponse.json({ error: "Invocateur introuvable dans la partie" }, { status: 409 }));
 
   view.ddVersion = version;
@@ -84,7 +84,7 @@ export async function GET(req: NextRequest) {
     await Promise.all(state.players.map((p) => kvGet<LiveView>(liveKey(p.puuid, state.weekend?.id))));
   const live = views
     .filter((v): v is LiveView => !!v && Date.now() - v.at < STALE_MS)
-    // Secret contracts stay secret.
+    // Only the owner sees an unfinished private objective from a previous save.
     .map((v) => (v.puuid === me ? v : { ...v, quests: v.quests.filter((q) => q.kind !== "contrat") }));
   return cors(NextResponse.json({ live, players: state.players.map((p) => ({ puuid: p.puuid, gameName: p.gameName })) }));
 }

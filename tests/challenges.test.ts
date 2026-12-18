@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { contractDef, poolContracts, processMatch, rouletteDraw, POINTS } from "../lib/challenges";
+import { contractDef, LEGACY_CONTRACT_POINTS } from "../lib/legacy-contracts";
+import { processMatch, rouletteDraw, POINTS } from "../lib/challenges";
 import { defaultState } from "../lib/state";
-import { drawContract, canStartActivity } from "../lib/activities";
+import { canStartActivity } from "../lib/activities";
 import type { ChampInfo, MatchSummary, PartSummary, State } from "../lib/types";
 
 const base: PartSummary = {
@@ -60,16 +61,9 @@ describe("processMatch", () => {
     expect(canStartActivity(s, "theme")).toBe(true);
   });
 
-  it("requires a real assist and draws a different replacement contract", () => {
+  it("keeps the original success rule for an unfinished legacy challenge", () => {
     const p = part({ kills: 0, assists: 0 });
     expect(contractDef("pacifist")?.test(p, match("a", [p]))).toBe(false);
-    const pl = setup().players[0];
-    pl.pool = ["Urgot"];
-    drawContract(pl);
-    const key = pl.contract!.key;
-    drawContract(pl);
-    expect(pl.contract!.key).not.toBe(key);
-    expect(pl.contract!.key).toMatch(/^sig:Urgot:/);
   });
 
   it("counts games on a linked account for the main player", () => {
@@ -165,27 +159,27 @@ describe("processMatch", () => {
 describe("fixed champion pool", () => {
   const pool = ["Veigar", "Urgot"];
 
-  it("draws roulette and contracts only from the pool", () => {
+  it("draws roulette only from the pool", () => {
     for (let i = 0; i < 20; i++) {
       const r = rouletteDraw(["Teemo", "Garen"], pool);
       expect(pool).toContain(r.key);
       expect(r.role).toBeTruthy();
     }
-    expect(poolContracts(pool).every((c) => /^(Veigar|Urgot) : /.test(c.label))).toBe(true);
   });
 
-  it("checks champion and role for the pool roulette, and champion for contracts", () => {
+  it("scores the champion regardless of role and preserves the last legacy draw", () => {
     const s = setup();
     s.players[0].pool = pool;
     s.players[0].roulette = { key: "Urgot", role: "TOP", createdAt: 0 };
     s.players[0].contract = { key: "sig:Urgot:towers", createdAt: 0 };
     processMatch(s, match("p1", [part({ puuid: "a", champion: "Urgot", position: "TOP", turrets: 2 })]), info);
-    expect(pts(s, "a")).toBe(POINTS.win + POINTS.roulettePlayed + POINTS.rouletteWin + POINTS.contract);
+    expect(pts(s, "a")).toBe(POINTS.win + POINTS.roulettePlayed + POINTS.rouletteWin + LEGACY_CONTRACT_POINTS);
+    expect(s.players[0].rerolls).toBe(3);
 
     s.players[0].roulette = { key: "Urgot", role: "TOP", createdAt: 0 };
     s.players[0].contract = { key: "sig:Veigar:nuke", createdAt: 0 };
     processMatch(s, match("p2", [part({ puuid: "a", champion: "Urgot", position: "MIDDLE", damage: 40000 })]), info);
-    expect(pts(s, "a")).toBe(2 * POINTS.win + POINTS.roulettePlayed + POINTS.rouletteWin + POINTS.contract);
+    expect(pts(s, "a")).toBe(2 * (POINTS.win + POINTS.roulettePlayed + POINTS.rouletteWin) + LEGACY_CONTRACT_POINTS);
     expect(contractDef("sig:Veigar:nuke")!.label).toContain("Veigar");
   });
 
@@ -283,9 +277,10 @@ describe("chest re-rolls and pre-game draw", () => {
   it("clears the pre-game draw once a game is played after it", () => {
     const s = setup();
     s.activity = { key: "theme", createdAt: 7000 };
+    s.theme = { key: "mages", createdAt: 7000 };
     processMatch(s, match("before", [part({ puuid: "a" })], 6000), info);
     expect(s.activity).toBeDefined();
-    processMatch(s, match("after", [part({ puuid: "a" })], 8000), info);
+    processMatch(s, match("after", [part({ puuid: "a" }), part({ puuid: "b" })], 8000), info);
     expect(s.activity).toBeUndefined();
   });
 

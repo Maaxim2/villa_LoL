@@ -1,4 +1,4 @@
-const KIND = { roulette: "Coffre", contrat: "Contrat secret", bingo: "Bingo", theme: "Thème", impose: "Imposé" };
+const KIND = { roulette: "Coffre", heist: "Casse", draft: "Draft", contrat: "Ancien défi", theme: "Thème", impose: "Imposé", encounter: "Rencontre" };
 const $ = (id) => document.getElementById(id);
 const queue = [];
 let busy = false;

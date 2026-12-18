@@ -1,9 +1,9 @@
 import { getBuilds } from "./builds";
-import { canStartActivity, startActivity } from "./activities";
-import { ACTIVITIES } from "./challenges";
-import { champKey, collectionOf, isPoolPlayer, MAP_SPOTS, newCard, resolvedMapModes, spotChampion, TEAM_MILESTONES, teamDex, type CaptureRoll } from "./collection";
+import { buildLookup, fillLoanBuilds } from "./loans";
+import { canStartActivity, pendingModes, startActivity } from "./activities";
+import { ACTIVITIES, pick } from "./challenges";
+import { cardOf, champKey, collectionOf, isPoolPlayer, MAP_SPOTS, newCard, resolvedMapModes, spotChampion, TEAM_MILESTONES, teamDex, type CaptureRoll } from "./collection";
 import { getChampions } from "./ddragon";
-import { pick } from "./challenges";
 import { kvGet } from "./store";
 import { starterCandidates, starterOf, starterRole } from "./starters";
 import type { State } from "./types";
@@ -68,8 +68,9 @@ export async function pendingCaptures(state: State, me?: string) {
 }
 
 /** Draw the builds owed for new cards and rank milestones. Players spend plans manually. */
-export async function fillCards(state: State, rnd = Math.random) {
+export async function fillCards(state: State, rnd = Math.random, only?: string) {
   for (const p of state.players) {
+    if (only && p.puuid !== only) continue;
     for (const card of p.collection?.cards ?? []) {
       let n = card.pendingBuilds ?? 0;
       const noRunes = card.builds.filter((b) => !b.runes);
@@ -146,60 +147,62 @@ export async function drawStarters(state: State, rnd = Math.random, only?: strin
     c.starter = champ;
     if (!owned.has(champKey(champ))) c.cards.push(newCard(champ, "starter", Date.now()));
   }
+  // A theme drawn before the initial collection already has a lineup. Keep
+  // those reserved champions playable even if the starter draw differs.
+  if (!state.collectionOn && state.theme?.recommended) {
+    for (const p of state.players) {
+      const champ = state.theme.recommended[p.puuid];
+      if (champ && !isPoolPlayer(p) && !cardOf(p, champ)) (state.theme.loans ??= {})[p.puuid] = champ;
+    }
+  }
   state.collectionOn = true;
-  await fillCards(state, rnd);
+  await fillCards(state, rnd, only);
 }
 
-/**
- * Sets up the map places players just reached: a champion met imposes its most played build
- * on the player's next game; a mode place sets the next game's mode for the whole villa.
- */
+/** Shared stops advance in road order, once per villa. Personal encounters
+ * use a separate slot and stay queued while another build is imposed. */
 export async function resolveSpots(state: State, now = Date.now()): Promise<string[]> {
   const notes: string[] = [];
-  state.mapModes = resolvedMapModes(state);
-  for (const pl of state.players) {
-    const c = pl.collection;
-    if (!c?.pendingSpots?.length) continue;
-    const pending: string[] = [];
-    for (const id of c.pendingSpots) {
-      const spot = MAP_SPOTS.find((x) => x.id === id);
-      if (!spot) continue;
-      if (spot.kind === "champion") {
-        if (state.imposed?.some((x) => x.target === pl.puuid && x.reason === "map")) {
-          pending.push(id);
-          continue;
-        }
-        const champ = spotChampion(state, spot);
-        const { builds } = await getBuilds(champ).catch(() => ({ builds: [] as Awaited<ReturnType<typeof getBuilds>>["builds"] }));
-        const best = [...builds].sort((a, b) => (b.play ?? 0) - (a.play ?? 0))[0];
-        if (!best) {
-          notes.push(`[map] ${pl.gameName} rencontre ${champ} (${spot.name}), mais ses stuffs sont introuvables : pas d'imposition cette fois`);
-          continue;
-        }
-        (state.imposed ??= []).push({
-          id: crypto.randomUUID(),
-          target: pl.puuid,
-          by: "map",
-          from: `${champ}, ${spot.name.toLowerCase()}`,
-          build: { id: best.id, items: best.items, ...(best.runes ? { runes: best.runes } : {}) },
-          reason: "map",
-          at: now,
-        });
-        notes.push(`[map] ${pl.gameName} rencontre ${champ} (${spot.name}) : prochaine game, stuff le plus joué de ${champ} obligatoire, quel que soit son champion`);
-      } else {
-        if (state.mapModes.includes(id)) continue;
-        if (state.activity || state.mode || !canStartActivity(state, spot.mode)) {
-          pending.push(id);
-          continue;
-        }
-        const detail = await startActivity(state, spot.mode, now);
-        state.mapModes.push(id);
-        const label = ACTIVITIES[spot.mode].label + (detail ? ` : ${detail}` : "");
-        state.mode = { by: pl.puuid, key: spot.mode, mode: `${label} (${spot.name})`, at: now };
-        notes.push(`[map] ${pl.gameName} atteint ${spot.name} : prochaine game en ${label}`);
-      }
+  const resolved = state.mapModes = resolvedMapModes(state);
+  const lookup = buildLookup();
+  const next = pendingModes(state).find(sp => canStartActivity(state, sp.mode, true));
+  if (state.collectionOn && next) {
+    const owner = state.players.find(p => p.collection?.pendingSpots?.includes(next.id))!;
+    try {
+      const detail = await startActivity(state, next.mode, now, undefined, true, lookup);
+      resolved.push(next.id);
+      const label = ACTIVITIES[next.mode].label + (detail ? ` · ${detail}` : "");
+      state.mode = { by: owner.puuid, key: next.mode, spotId: next.id, mode: `${label} (${next.name})`, at: now };
+      notes.push(`[map] ${owner.gameName} atteint ${next.name} · prochain défi collectif, ${label}`);
+    } catch {
+      // A partial/offline champion catalog can make a group draw impossible.
+      // Keep the stop instead of rolling back scores from this sync.
+      notes.push(`[map] ${next.name} reste en attente d'un tirage réalisable.`);
     }
-    c.pendingSpots = pending.length ? pending : undefined;
   }
+
+  await Promise.all(state.players.map(async pl => {
+    const c = pl.collection;
+    if (!c?.pendingSpots?.length) return;
+    const pending = c.pendingSpots.filter(id => !resolved.includes(id));
+    c.pendingSpots = pending.length ? pending : undefined;
+    if (!state.collectionOn || state.imposed?.some(x => x.target === pl.puuid && (x.reason === "map" || x.build))) return;
+    const spot = MAP_SPOTS.find(x => x.kind === "champion" && pending.includes(x.id));
+    if (!spot) return;
+    const champ = spotChampion(state, spot);
+    const build = await lookup(champ);
+    if (!build) {
+      notes.push(`[map] Rencontre de ${pl.gameName} avec ${champ} en attente du stuff. Nouvel essai à la prochaine synchro.`);
+      return;
+    }
+    (state.imposed ??= []).push({
+      id: crypto.randomUUID(), target: pl.puuid, by: "map", from: `${champ}, ${spot.name.toLowerCase()}`,
+      build, reason: "map", spotId: spot.id, at: now,
+    });
+    const rest = pending.filter(id => id !== spot.id);
+    c.pendingSpots = rest.length ? rest : undefined;
+    notes.push(`[map] ${pl.gameName} rencontre ${champ} (${spot.name}). Son stuff est une option pour la prochaine partie.`);
+  }));
+  await fillLoanBuilds(state, lookup);
   return notes;
 }

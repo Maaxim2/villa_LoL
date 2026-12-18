@@ -1,8 +1,12 @@
-# Villa LoL · Analyse du week-end
+# Villa LoL · Équilibrage du week-end
 
-L’idée qui fonctionne le mieux est la décision prise ensemble avant de lancer une partie. Un prêt rend
-possible une composition improbable, un contrat personnel donne une autre raison de jouer jusqu’au bout,
-et une capture change les choix de la partie suivante. La refonte protège cette boucle. L’Elo reste un
+**[Lire le diagnostic sur LePalouf, les conflits entre défis et carte et le casse de Bilgewater](diagnostic-weekend.md).**
+Le diagnostic compare les règles précédentes aux résultats du moteur actuel sur 16 parties.
+Le casse est disponible à la Taverne, dans les défis, à la roue et avec un jeton de mode.
+
+## Bilan du premier rééquilibrage
+
+Un prêt rend possible une composition improbable et une capture change les choix de la partie suivante. L’Elo reste un
 score de progression cumulatif. Il favorise aussi le temps de jeu. Il ne mesure pas à lui seul le niveau.
 
 ## Ce qui faussait les résultats
@@ -11,11 +15,11 @@ score de progression cumulatif. Il favorise aussi le temps de jeu. Il ne mesure 
 | --- | --- | --- |
 | Un kill valait deux assists. Il donnait aussi plus de chances de capture et faisait avancer seul la garantie. | Un support gagnait moins d’Elo et disposait de moins de cartes pour varier ses choix. | +1 par kill ou assist, jusqu’à +18. Capture à 6 % ou 5 %, garantie sur la 20e participation depuis la dernière capture. Les séries de kills conservent leur bonus. |
 | Quatre objectifs de rôle et le stuff pouvaient s’additionner. | Un joueur à pool fixe pouvait gagner +48, contre +24 pour une carte classique. | +16 pour le stuff, ou +4 par objectif de rôle si le stuff échoue. Le pool fixe doit être respecté en mode collection, hors choix imposé. |
-| La troisième partie avec le même champion divisait tous les gains par deux, même avec une seule carte. | Un mauvais tirage ou une première partie sans capture pénalisait aussi la victoire et les contrats. | Participation à +20, +15 ou +10. Aucun malus si le joueur n’a qu’une carte, joue un choix imposé ou a un pool fixe. |
+| La troisième partie avec le même champion divisait tous les gains par deux, même avec une seule carte. | Un mauvais tirage ou une première partie sans capture pénalisait aussi la victoire et les défis. | Participation à +20, +15 ou +10 pour des répétitions consécutives. Aucun malus si le joueur n’a qu’une carte, joue un choix imposé ou a un pool fixe. |
 | Le KDA pouvait à lui seul dépasser les autres critères du MVP. | Une partie sans mort rendait les contributions moins visibles difficiles à valoriser. | Le KDA rapporte moins de 4 points de score MVP, la participation jusqu’à 4, les dégâts et la vision jusqu’à 1,5 chacun, la victoire 2. |
 | Une partie hors collection participait au choix du MVP, au départage par victoires et aux trophées. | On pouvait obtenir une relance, un ordre, voire le bonus de rencontre avec un choix invalide. | Une partie non comptée reste consultable. Elle n’accorde aucun de ces avantages et ne consomme pas la rencontre. |
-| Le contrat était réinitialisable gratuitement. | On pouvait chercher le contrat le plus facile à volonté. | Un nouveau contrat coûte une relance du coffre. Le remplacement est différent du précédent. |
-| Plusieurs arrivées au même lieu relançaient le mode collectif. Plusieurs rencontres pouvaient demander des stuffs incompatibles. | Un joueur pouvait perdre son tirage avant de le jouer. | Premier passage de la villa pour les modes, une rencontre active par joueur. Les suivantes attendent une résolution disponible. |
+| Des contrats individuels favorisaient certains postes et pouvaient contredire le coffre. | Deux champions différents pouvaient être demandés. | Le casse de Bilgewater récompense les éliminations partagées à hauteur de +5 ou +10 Elo chacun. |
+| Plusieurs arrivées au même lieu relançaient le mode collectif. Plusieurs rencontres pouvaient demander des stuffs incompatibles. | Un joueur pouvait perdre son tirage avant de le jouer. | Une activité collective à la fois, avec priorité aux étapes en attente. Une rencontre facultative rapporte +20 au lieu du bonus de stuff ou de rôle s’il est inférieur. |
 
 Le score MVP utilise `4 × KDA / (KDA + 3)` et quatre fois la part des éliminations de l’équipe auxquelles
 le joueur a participé. Les dégâts et la vision par minute sont divisés par les objectifs de son poste.
@@ -95,10 +99,9 @@ pas rejoués et les récompenses déjà obtenues ne sont pas distribuées une de
    la deuxième carte par poste. Examiner séparément les modes sans poste fiable et les parties où les
    statistiques d’objets n’étaient pas disponibles. Le modèle ne simule ni les décisions des joueurs ni
    le comportement des cinq postes en situation réelle.
-3. **Contraintes concurrentes.** Le coffre, la draft et les ordres entre joueurs peuvent encore suggérer
-   des champions différents. Les choix autorisés restent jouables. Observer les défis délaissés avant
-   d’en rendre certains exclusifs. Je garderais les gages facultatifs entre amis et éviterais qu’un
-   ordre force un mauvais choix en partie classée.
+3. **Contraintes concurrentes.** Une seule partie peut consommer plusieurs consignes incompatibles.
+   Le [diagnostic des conflits](diagnostic-weekend.md#quand-les-défis-et-la-carte-se-marchent-dessus)
+   précise les cas reproduits et l’ordre de priorité proposé. Les gages devraient rester facultatifs.
 4. **Temps de jeu.** Cinq parties de plus valent environ 290 Elo dans cette simulation. Si les temps de
    présence sont très différents, comparer aussi les gains moyens avant d’interpréter le classement
    comme une mesure de performance. La progression personnelle et la collection collective permettent

@@ -121,7 +121,10 @@ export function summarizeKills(raw: any): KillEvent[] {
 }
 
 export async function getKills(regional: Regional, id: string, key: string) {
-  return summarizeKills(await riot<any>(regional, `/lol/match/v5/matches/${id}/timeline`, key));
+  const timeline = await riot<any>(regional, `/lol/match/v5/matches/${id}/timeline`, key);
+  if (!timeline?.info?.frames?.length || !timeline?.metadata?.participants?.length)
+    throw new Error("Journal des éliminations absent");
+  return summarizeKills(timeline);
 }
 
 const PLATFORM: Record<Regional, string> = { europe: "euw1", americas: "na1", asia: "kr", sea: "oc1" };

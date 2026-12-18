@@ -47,13 +47,31 @@ export interface MatchSummary {
   teams: { teamId: number; win: boolean; barons: number; dragons: number; kills: number }[];
 }
 
-export interface Pending {
+/** A build announced for a single loan, never added to the player's cards. */
+export interface LoanBuild {
+  build: CardBuild;
+  at: number;
+}
+
+/** Periods when a personal draw was set aside by a collective challenge. */
+interface Deferrable {
+  pauses?: { from: number; until: number }[];
+}
+
+export interface Pending extends Deferrable {
   key: string;
   createdAt: number;
-  /** Roulette only: imposed role (teamPosition) for players with a fixed champion pool. */
+  /** Roulette only: optional role (teamPosition) for players with a fixed champion pool. */
   role?: string;
   /** Theme only: champion lent to a collector who owns no card that fits (puuid -> champion). */
   loans?: Record<string, string>;
+  loanBuilds?: Record<string, LoanBuild>;
+  /** Frozen list for group themes (one chosen letter or region). */
+  group?: string;
+  fits?: string[];
+  recommended?: Record<string, string>;
+  /** Personal or group chest. */
+  loanBuild?: LoanBuild;
 }
 
 export interface Account {
@@ -71,14 +89,14 @@ export interface Player {
   /** Extra Riot accounts (smurfs) whose games count for this player. */
   alts?: Account[];
   profileIcon?: number;
-  /** Fixed champion pool (ddragon ids): roulette and contracts only use these. */
+  /** Fixed champion pool (ddragon ids): roulette only uses these. */
   pool?: string[];
   /** Defaults to the account's role. FREE allows an unrestricted draw. */
   starterPreference?: StarterRole | "FREE";
   birthday?: boolean;
   roulette?: Pending; // key = champion id
-  contract?: Pending; // key = contract key
-  /** Shared re-rolls for chests and contracts. */
+  contract?: Pending; // Legacy draws can finish once, privately.
+  /** Chest re-rolls. */
   rerolls?: number;
   /** Champion collection, XP and tokens. */
   collection?: Collection;
@@ -124,6 +142,7 @@ export interface Collection {
   mvps: number;
   /** Fixed-pool players (LePalouf) keep their captures here to offer them. */
   gifts?: string[];
+  giftsSent?: number;
   /** Secrets found on the villa map. */
   eggs?: string[];
   /** Separate from the ten shared Atlas / Relief secrets. */
@@ -135,16 +154,18 @@ export interface Collection {
 }
 
 /** Champion and/or role and/or build imposed on a player for their next game. */
-export interface Imposition {
+export interface Imposition extends Deferrable {
   id: string;
   target: string;
   by: string;
   champ?: string;
   role?: string;
   build?: CardBuild;
+  loanBuild?: LoanBuild;
   reason: "mvp" | "token" | "map";
   /** For "map": who it comes from, shown instead of a player (e.g. "Ahri, rencontrée sur les quais"). */
   from?: string;
+  spotId?: string;
   at: number;
 }
 
@@ -202,6 +223,7 @@ export interface MatchRecord {
   mvp?: string;
   boulet?: string;
   gage?: string;
+  heist?: import("./heist").HeistResult;
 }
 
 export interface Config {
@@ -217,13 +239,14 @@ export interface Config {
 export interface DraftPick {
   by: string; // puuid of the player who picks
   champ?: string;
+  loanBuild?: LoanBuild;
   at?: number; // when the champion was picked
 }
 
 /** What the pre-game draw picked to spice up the next game. */
-export type ActivityKey = "theme" | "draft" | "roulette" | "contracts";
+export type ActivityKey = "theme" | "draft" | "roulette" | "heist";
 export interface Activity {
-  key: ActivityKey;
+  key: ActivityKey | "contracts"; // old announcements are ignored
   /** What exactly was drawn, e.g. the theme's name. */
   detail?: string;
   createdAt: number;
@@ -250,6 +273,9 @@ export interface State {
   archives?: WeekendArchive[];
   players: Player[];
   theme?: Pending;
+  heist?: { createdAt: number };
+  /** Separate from personal chests, which remain available afterwards. */
+  chests?: { createdAt: number; draws: Record<string, Pending> };
   draft?: { createdAt: number; picks: Record<string, DraftPick> };
   /** Pre-game draw; a new one is allowed once a game has been played since. */
   activity?: Activity;
@@ -260,7 +286,7 @@ export interface State {
   /** The last MVP picks the boulet's champion and role for the next game. */
   mvpOrder?: { by: string; target: string; matchId: string };
   /** Game mode picked with a "Choix du mode" token. */
-  mode?: { by: string; mode: string; key?: ActivityKey; at: number };
+  mode?: { by: string; mode: string; key?: ActivityKey | "contracts"; spotId?: string; at: number };
   /** Team collection milestones already reached. */
   teamMilestones?: number[];
   /** Group events already launched, once per villa. */

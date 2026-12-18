@@ -152,10 +152,6 @@ input.field:focus, select.field:focus { outline: none; border-color: var(--cyan)
 .bar > div::after { content: ""; position: absolute; inset: 0; background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.6), transparent); background-size: 40% 100%; background-repeat: no-repeat; animation: sheen 2.6s ease-in-out infinite; }
 @keyframes sheen { from { background-position: -40% 0; } to { background-position: 140% 0; } }
 
-/* ---------- secret contract ---------- */
-.secret { cursor: pointer; font-size: 19px; font-weight: 700; padding: 14px; border-radius: 12px; border: 1px dashed rgb(var(--zaun-rgb, 198 63 255) / 0.55); background: rgb(var(--zaun-rgb, 198 63 255) / 0.08); text-align: center; }
-.secret span { filter: blur(8px); transition: filter 0.25s; display: inline-block; user-select: none; }
-.secret.shown span { filter: none; }
 
 /* ---------- bingo ---------- */
 .grid4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
@@ -474,9 +470,9 @@ input.field, select.field, select.me { border-radius: 4px; }
   .pod b { font-size: 18px; }
   .pod .score { font-size: 38px; }
 
-  .defis-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "chest boss" "chest contract" "bet theme" "draft king" "mvp mvp"; }
+  .defis-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "chest boss" "chest heist" "bet theme" "draft king" "mvp mvp"; }
   .draft-blk { grid-area: draft; } .king-blk { grid-area: king; }
-  .chest-blk { grid-area: chest; } .boss-blk { grid-area: boss; } .contract-blk { grid-area: contract; }
+  .chest-blk { grid-area: chest; } .boss-blk { grid-area: boss; } .heist-blk { grid-area: heist; }
   .bet-blk { grid-area: bet; } .theme-blk { grid-area: theme; } .mvp-blk { grid-area: mvp; }
   .chest-blk .crafting { min-height: 520px; align-content: center; }
   .chest-blk .chest { transform: scale(1.35); margin: 50px 0; }
@@ -532,7 +528,7 @@ body { background: var(--bg); }
   .app > header.top, .app > .view { max-width: none; }
 }
 @media (min-width: 1600px) {
-  .defis-layout { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "chest boss contract" "chest bet theme" "draft king king" "mvp mvp mvp"; }
+  .defis-layout { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-areas: "chest boss heist" "chest bet theme" "draft king king" "mvp mvp mvp"; }
   .lb-layout { grid-template-columns: minmax(0, 2fr) minmax(0, 1fr); }
   .admin-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
