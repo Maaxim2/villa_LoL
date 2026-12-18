@@ -5,6 +5,7 @@ import "./expedition.css";
 import "./champions.css";
 import "./cities.css";
 import "./report.css";
+import "./weekends.css";
 import "./map/encounters.css";
 import { THEME_SCRIPT } from "./theme-script";
 

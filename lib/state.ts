@@ -5,12 +5,14 @@ import { mapSpotsView } from "./spots";
 import { championsOf, REGION_NAMES, regionAtElo, roadRange, type RegionId } from "./regions";
 import { BUILD_EVERY, ELO_BASE, ELO_SUMMIT, eloOf, IMPOSE_EVERY_ELO, RANKS, rankOf, XP_PER_ELO } from "./elo";
 import { trophiesView } from "./trophies";
-import { kvGet, kvSet, hasPersistentStore } from "./store";
+import { kvCommit, kvGet, kvSet, hasPersistentStore } from "./store";
 import { ddArgs, lookup } from "./ddragon";
-import { pendingCaptures } from "./collection-server";
-import type { ChampInfo, State } from "./types";
+import { liveCapKey, liveKey, pendingCaptures } from "./collection-server";
+import type { ChampInfo, State, Weekend } from "./types";
 
 const KEY = "villa:state";
+const archiveKey = (id: number) => `villa:weekend:${id}`;
+export const weekendOf = (s: State): Weekend => s.weekend ?? { id: 1, name: "Week-end 1" };
 
 export function defaultState(): State {
   return {
@@ -29,37 +31,56 @@ export async function loadState(): Promise<State> {
   return (await kvGet<State>(KEY)) ?? defaultState();
 }
 
-export async function saveState(s: State) {
-  // Keep the blob small: the full match list is only needed for the feed.
-  s.processed = s.processed.slice(-500);
-  s.matches = s.matches.sort((a, b) => b.start - a.start).slice(0, 200);
-  await kvSet(KEY, s);
+export async function saveState(s: State, change?: { archive: PublicState } | { deleteId: number }) {
+  // Totals, trophies and replays all depend on the complete period.
+  s.matches.sort((a, b) => b.start - a.start);
+  if (!change) return kvSet(KEY, s);
+  if ("deleteId" in change) return kvCommit({ [KEY]: s }, [archiveKey(change.deleteId)]);
+  const { archive } = change;
+  const id = archive.weekend.id;
+  const live = archive.players.flatMap(p => [liveKey(p.puuid, id), liveCapKey(p.puuid, id)]);
+  await kvCommit({ [KEY]: s, [archiveKey(id)]: archive }, live);
+}
+
+/** An archive becomes visible only once its index entry has been saved. */
+export async function loadArchive(s: State, id: number) {
+  if (!s.archives?.some(a => a.id === id)) return;
+  return kvGet<PublicState>(archiveKey(id));
 }
 
 export function riotKey(s: State) {
   return s.config.riotKey || process.env.RIOT_API_KEY || "";
 }
 
-export async function playerView(s: State, me?: string) {
+export async function playerView(s: State, me?: string): Promise<PublicState> {
+  if (s.weekend?.closedAt) {
+    const snapshot = await loadArchive(s, s.weekend.id);
+    if (snapshot) return { ...snapshot, config: publicConfig(s), archives: s.archives ?? [] };
+  }
   const [dd, pending] = await Promise.all([ddArgs(), pendingCaptures(s, me)]);
   return publicView(s, me, ...dd, pending);
+}
+
+function publicConfig(s: State) {
+  return {
+    regional: s.config.regional,
+    startTime: s.config.startTime,
+    hasKey: !!riotKey(s),
+    keyFromEnv: !s.config.riotKey && !!process.env.RIOT_API_KEY,
+    keyUpdatedAt: s.config.keyUpdatedAt,
+    adminProtected: !!process.env.ADMIN_PASSWORD,
+    persistent: hasPersistentStore,
+  };
 }
 
 /** What the phones receive: no API key, and only *your* secret contract. */
 export function publicView(s: State, me?: string, ddVersion = "15.1.1", champions: string[] = [], champInfo: ChampInfo[] = [], pending: string[] = []) {
   const info = lookup(champInfo);
   const byName = [...champInfo].sort((a, b) => a.name.localeCompare(b.name, "fr"));
-  const key = riotKey(s);
   return {
-    config: {
-      regional: s.config.regional,
-      startTime: s.config.startTime,
-      hasKey: !!key,
-      keyFromEnv: !s.config.riotKey && !!process.env.RIOT_API_KEY,
-      keyUpdatedAt: s.config.keyUpdatedAt,
-      adminProtected: !!process.env.ADMIN_PASSWORD,
-      persistent: hasPersistentStore,
-    },
+    config: publicConfig(s),
+    weekend: weekendOf(s),
+    archives: s.archives ?? [],
     players: s.players.map((p) => ({
       puuid: p.puuid,
       gameName: p.gameName,
@@ -115,12 +136,12 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
     elo: { base: ELO_BASE, summit: ELO_SUMMIT, xpPerElo: XP_PER_ELO, buildEvery: BUILD_EVERY, imposeEvery: IMPOSE_EVERY_ELO, ranks: RANKS, pointXp: XP_PER_POINT },
     rules: { fatigue: FATIGUE, champLevels: CHAMP_LEVELS, capture: CAPTURE, regionBonus: REGION_BONUS, streaks: STREAKS, encounterXp: ENCOUNTER_XP, xp: XP, modeEvery: MODE_EVERY, modes: Object.entries(ACTIVITIES).map(([key, a]) => ({ key, label: a.label, hint: a.hint })), tiers: TIERS, roleGoals: ROLE_GOALS, defaultGoals: goalsFor("") },
     trophies: trophiesView(s),
-    matches: [...s.matches].sort((a, b) => b.start - a.start).slice(0, 50).map((m) => ({
+    matches: [...s.matches].sort((a, b) => b.start - a.start).map((m) => ({
       ...m,
       // Games recorded before the detail: points found back in the ledger.
       tracked: m.tracked.map((t) => (t.points != null ? t : { ...t, points: s.ledger.filter((e) => e.matchId === m.id && e.puuid === t.puuid).reduce((n, e) => n + e.points, 0) })),
     })),
-    ledger: s.ledger.slice(-100).reverse(),
+    ledger: s.ledger.slice(s.weekend?.closedAt ? 0 : -100).reverse(),
     leaderboard: totals(s),
     lastSync: s.lastSync,
     lastSyncError: s.lastSyncError,

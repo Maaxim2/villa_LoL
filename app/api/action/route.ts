@@ -7,7 +7,8 @@ import { drawStarters, fillCards, resolveSpots } from "@/lib/collection-server";
 import { findEgg, findTreasure, type TreasureResult } from "@/lib/eggs";
 import { REGION_NAMES, roadRange, type RegionId } from "@/lib/regions";
 import { getAccount, RiotError } from "@/lib/riot";
-import { loadState, playerView, riotKey, saveState } from "@/lib/state";
+import { loadState, playerView, riotKey, saveState, weekendOf } from "@/lib/state";
+import { changeWeekend, deleteArchive, setWeekendStart, WeekendInputError, weekendName } from "@/lib/weekends";
 import { syncAll } from "@/lib/sync";
 import { kvLock, kvUnlock } from "@/lib/store";
 import { canStartActivity, drawActivity, drawContract, drawRoulette, setTheme, startActivity } from "@/lib/activities";
@@ -16,14 +17,17 @@ import type { ActivityKey, Player, Regional, State } from "@/lib/types";
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-const ADMIN = new Set(["startCollection", "setKey", "addPlayer", "removePlayer", "addAccount", "removeAccount", "setSpecial", "setConfig", "cancelActivity"]);
+const WEEKENDS = new Set(["closeWeekend", "restartWeekend", "startWeekend", "deleteArchive"]);
+const ADMIN = new Set([...WEEKENDS, "startCollection", "setKey", "addPlayer", "removePlayer", "addAccount", "removeAccount", "setSpecial", "setConfig", "cancelActivity"]);
 
 function fail(message: string, status = 400) {
   return NextResponse.json({ error: message }, { status });
 }
 
 export async function POST(req: NextRequest) {
-  const body = await req.json().catch(() => ({}));
+  if (req.headers.get("sec-fetch-site") === "cross-site") return fail("Origine non autorisée.", 403);
+  const body = await req.json().catch(() => null);
+  if (!body || typeof body.type !== "string") return fail("Action invalide.");
   const { type, me } = body as { type: string; me?: string };
 
   if (ADMIN.has(type) && process.env.ADMIN_PASSWORD && body.password !== process.env.ADMIN_PASSWORD) {
@@ -35,7 +39,17 @@ export async function POST(req: NextRequest) {
   if (!(await kvLock(lock, 120))) return fail("Enregistrement en cours. Réessaie dans un instant.", 409);
   let result: { state: State; giftResult?: "new" | "plan"; treasureResult?: TreasureResult } | NextResponse;
   try {
-    result = type === "sync" ? { state: await syncAll(true) } : await applyAction(body);
+    const state = await loadState();
+    const weekend = weekendOf(state);
+    // Older clients without a period id may only play in the original villa.
+    const expectedId = body.weekendId ?? (WEEKENDS.has(type) ? undefined : 1);
+    if (expectedId !== weekend.id)
+      return fail("Le week-end a changé. Vérifie la période avant de réessayer.", 409);
+    if (weekend.closedAt && type !== "startWeekend" && type !== "deleteArchive")
+      return fail("Ce week-end est clôturé. Son bilan est en lecture seule.", 409);
+    if (!weekend.closedAt && type === "startWeekend")
+      return fail("Un week-end est déjà en cours.", 409);
+    result = type === "sync" ? { state: await syncAll(true, state) } : await applyAction(body, state);
   } finally {
     await kvUnlock(lock);
   }
@@ -43,9 +57,8 @@ export async function POST(req: NextRequest) {
   return NextResponse.json({ ...await playerView(result.state, me), giftResult: result.giftResult, treasureResult: result.treasureResult });
 }
 
-async function applyAction(body: Record<string, any>) {
+async function applyAction(body: Record<string, any>, state: State) {
   const { type, me } = body;
-  const state = await loadState();
   let giftResult: "new" | "plan" | undefined;
   let treasureResult: TreasureResult | undefined;
   const player = state.players.find((p) => p.puuid === me);
@@ -64,6 +77,13 @@ async function applyAction(body: Record<string, any>) {
 
   try {
     switch (type) {
+      case "closeWeekend":
+        return { state: await changeWeekend(state) };
+      case "restartWeekend":
+      case "startWeekend":
+        return { state: await changeWeekend(state, { name: body.name, rosterId: body.rosterId }) };
+      case "deleteArchive":
+        return { state: await deleteArchive(state, body.archiveId, body.closedAt) };
       case "setKey": {
         const key = String(body.key ?? "").trim();
         if (!/^RGAPI-[0-9a-f-]{36}$/i.test(key)) return fail("La clé doit ressembler à RGAPI-xxxxxxxx-…");
@@ -73,8 +93,12 @@ async function applyAction(body: Record<string, any>) {
         break;
       }
       case "setConfig": {
-        if (body.regional) state.config.regional = body.regional as Regional;
-        if (body.startTime) state.config.startTime = Number(body.startTime);
+        if (body.regional !== undefined) {
+          if (!["europe", "americas", "asia", "sea"].includes(body.regional)) return fail("Région Riot inconnue.");
+          state.config.regional = body.regional as Regional;
+        }
+        if (body.startTime !== undefined) setWeekendStart(state, body.startTime);
+        if (body.name !== undefined) state.weekend = { ...weekendOf(state), name: weekendName(body.name) };
         break;
       }
       case "addPlayer": {
@@ -309,6 +333,8 @@ async function applyAction(body: Record<string, any>) {
         return fail("Action inconnue");
     }
   } catch (e) {
+    if (WEEKENDS.has(type) && !(e instanceof WeekendInputError))
+      return fail("Impossible d’enregistrer le changement de week-end. Vérifie les archives puis réessaie.", 503);
     return fail(e instanceof RiotError || e instanceof Error ? e.message : String(e));
   }
 

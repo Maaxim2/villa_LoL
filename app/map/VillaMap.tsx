@@ -379,7 +379,8 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
   useEffect(() => {
     if (!ready) return; // start walking once the map is on screen
     let seen: Record<string, number> = {};
-    try { seen = JSON.parse(localStorage.getItem(SEEN_KEY) || "{}"); } catch { /* private mode */ }
+    const seenKey = state.weekend.id === 1 ? SEEN_KEY : SEEN_KEY + ":" + state.weekend.id;
+    try { seen = JSON.parse(localStorage.getItem(seenKey) || "{}"); } catch { /* private mode */ }
     const current = new Set(placed.map(o => o.p.puuid));
     for (const id of walk.current.keys()) if (!current.has(id)) walk.current.delete(id);
     const now = performance.now();
@@ -397,13 +398,13 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
       shownT.current.set(id, o.t);
       seen[id] = o.p.elo;
     });
-    try { localStorage.setItem(SEEN_KEY, JSON.stringify(seen)); } catch { /* private mode */ }
+    try { localStorage.setItem(seenKey, JSON.stringify(seen)); } catch { /* private mode */ }
     if (Object.keys(g).length) {
       setGains(g);
       const t = setTimeout(() => setGains({}), 9000);
       return () => clearTimeout(t);
     }
-  }, [placed, ready]);
+  }, [placed, ready, state.weekend.id]);
 
   useEffect(() => { sceneRef.current?.setNight(night); }, [night, ready]);
   useEffect(() => { sceneRef.current?.setBeacons(milestones.map((m) => m.done)); }, [milestones, ready]);

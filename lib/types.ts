@@ -203,6 +203,8 @@ export interface MatchRecord {
 export interface Config {
   regional: Regional;
   startTime: number; // ms
+  /** Remains in force even after deleting the preceding archive. */
+  previousClosedAt?: number;
   riotKey?: string;
   keyUpdatedAt?: number;
 }
@@ -223,8 +225,25 @@ export interface Activity {
   createdAt: number;
 }
 
+export interface Weekend {
+  id: number;
+  name: string;
+  closedAt?: number;
+}
+
+/** Only this index travels with the active game. Results are stored separately. */
+export interface WeekendArchive extends Weekend {
+  startTime: number;
+  closedAt: number;
+  games: number;
+  players: number;
+}
+
 export interface State {
   config: Config;
+  /** Existing villas without an id are the first weekend. */
+  weekend?: Weekend;
+  archives?: WeekendArchive[];
   players: Player[];
   theme?: Pending;
   draft?: { createdAt: number; picks: Record<string, DraftPick> };

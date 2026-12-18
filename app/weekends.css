@@ -1,0 +1,66 @@
+.weekend-settings, .weekend-bar, .weekend-stats { min-width: 0; overflow-wrap: anywhere; }
+.admin-password { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: center; }
+.admin-password h3 { margin: 0; }
+.admin-password .row { flex: 1 1 280px; min-width: 0; max-width: 400px; }
+.weekend-warning { color: var(--lose); font-size: 14px; }
+.weekend-settings {
+  scroll-margin-top: 98px;
+  grid-column: 1 / -1;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  gap: clamp(18px, 3vw, 42px);
+  padding: clamp(16px, 2vw, 28px);
+}
+.weekend-settings h3 { display: flex; align-items: center; gap: 9px; margin: 0 0 15px; }
+.weekend-settings h3 svg { color: var(--gold); }
+.weekend-settings p, .weekend-stats p { color: var(--muted); line-height: 1.55; margin: 10px 0 15px; }
+.weekend-info { display: grid; justify-items: start; gap: 4px; min-width: 0; }
+.weekend-info strong { font: 700 21px/1.3 var(--f-ui); color: var(--text); }
+.weekend-info small, .weekend-confirm small { color: var(--muted); font-size: 14px; }
+.weekend-status { display: flex; align-items: center; gap: 8px; color: var(--cyan); text-transform: uppercase; letter-spacing: .12em; font-weight: 700; font-size: 11px; }
+.weekend-status::before { content: ""; width: 7px; height: 7px; background: currentColor; box-shadow: 0 0 8px currentColor; transform: rotate(45deg); }
+.weekend-status[data-closed=true] { color: var(--gold); }
+.weekend-status[data-closed=true]::before { background: transparent; border: 1px solid; box-shadow: none; }
+.weekend-editor, .weekend-archives { min-width: 0; }
+.weekend-archives { border-left: 1px solid var(--line-strong, var(--line)); padding-left: clamp(18px, 3vw, 42px); }
+.weekend-entry { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.weekend-entry + .weekend-entry, .weekend-stats article + article { border-top: 1px solid var(--line-strong, var(--line)); margin-top: 16px; padding-top: 16px; }
+.weekend-entry strong { font-size: 17px; }
+.weekend-confirm, .weekend-danger { background: rgb(var(--ink-rgb) / .45); border-left: 2px solid var(--gold); padding: 16px; margin-top: 14px; }
+.weekend-confirm { grid-template-columns: minmax(0,1fr); }
+.weekend-confirm p, .weekend-danger p { margin: 0; }
+.weekend-confirm label { display: block; color: var(--gold-hi); font-weight: 600; }
+.weekend-confirm input, .weekend-confirm .hx-select { margin-top: 6px; font-size: 16px; }
+.weekend-confirm small { display: block; margin-top: 6px; }
+.weekend-danger { margin-top: 0; border-color: var(--lose); flex-basis: 100%; }
+.weekend-danger p { color: var(--text); margin-bottom: 12px; }
+html[data-theme] .weekend-settings .btn.ghost.delete-archive { color: var(--lose); }
+html[data-theme] .weekend-danger .btn.ghost.delete-archive { background: var(--lose); color: #141518; box-shadow: none; }
+.weekend-bar {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 14px;
+  padding: 14px 18px; margin-bottom: 18px; border: 1px solid var(--line-strong, var(--line));
+  background: var(--glass); border-radius: 6px;
+}
+.weekend-bar .weekend-info { flex: 1 1 250px; }
+.weekend-bar .hx-select { width: min(100%, 215px); }
+.weekend-bar .weekend-info strong { font-size: 18px; }
+.weekend-stats strong { font-size: 18px; }
+.weekend-stats b { color: var(--gold-hi); white-space: nowrap; }
+.weekend-stats p { font-size: 14px; margin: 2px 0 10px; }
+.weekend-stats dl { margin: 0; display: flex; justify-content: space-between; flex-wrap: wrap; gap: 12px; font-variant-numeric: tabular-nums; }
+.weekend-stats dt { color: var(--muted); font-size: 13px; }
+.weekend-stats dd { margin: 3px 0 0; font-weight: 700; }
+.weekend-stats summary { cursor: pointer; color: var(--cyan); padding: 10px 0 4px; }
+.weekend-stats .ledger-row { font-size: 14px; }
+.weekend-players img { border-radius: 50%; object-fit: cover; }
+.weekend-players .chip-btn { max-width: 100%; overflow-wrap: anywhere; }
+@media (max-width: 850px) {
+  .weekend-settings { grid-template-columns: minmax(0, 1fr); }
+  .weekend-archives { border-left: 0; border-top: 1px solid var(--line-strong, var(--line)); padding: 16px 0 0; }
+}
+@media (max-width: 600px) {
+  .weekend-bar { padding: 14px; gap: 10px; }
+  .weekend-bar .hx-select, .weekend-bar .btn { width: 100%; }
+  .weekend-settings .btn { padding-inline: 12px; }
+  .weekend-confirm, .weekend-danger { padding: 12px; }
+}

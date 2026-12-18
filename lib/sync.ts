@@ -4,6 +4,7 @@ import { getKills, getMatch, getMatchIds, getProfileIcon, RiotError, type KillEv
 import { fillCards, presetFor, resolveSpots, teamRewards } from "./collection-server";
 import type { CaptureRoll } from "./collection";
 import { loadState, riotKey, saveState } from "./state";
+import type { State } from "./types";
 
 const MAX_NEW_MATCHES = 15;
 /**
@@ -14,8 +15,9 @@ const MAX_NEW_MATCHES = 15;
 const TIMELINE_WAIT_MS = 45 * 60_000;
 
 /** Pull new games for every player under the same action lock as gifts and other mutations. */
-export async function syncAll(force = false) {
-  let state = await loadState();
+export async function syncAll(force = false, current?: State) {
+  let state = current ?? await loadState();
+  if (state.weekend?.closedAt) return state;
   if (!force && state.lastSync && Date.now() - state.lastSync < 90_000) return state;
   const key = riotKey(state);
   if (!key || state.players.length === 0) return state;
@@ -29,7 +31,11 @@ export async function syncAll(force = false) {
     }
     const fresh = [...ids].filter((id) => !state.processed.includes(id));
     const matches = [];
-    for (const id of fresh.slice(0, MAX_NEW_MATCHES)) matches.push(await getMatch(regional, id, key));
+    for (const id of fresh.slice(0, MAX_NEW_MATCHES)) {
+      const match = await getMatch(regional, id, key);
+      // Riot takes whole seconds. A game just before a reset must not delay the next timeline.
+      if (match.start >= startTime) matches.push(match);
+    }
     matches.sort((a, b) => a.start - b.start);
 
     // Collection: who killed whom (timeline), and the captures already drawn live by the overlays.
@@ -49,7 +55,7 @@ export async function syncAll(force = false) {
         let missing = false;
         for (const p of m.participants.filter((x) => ours.has(x.puuid))) {
           const main = state.players.find((pl) => pl.puuid === p.puuid || pl.alts?.some((a) => a.puuid === p.puuid))!;
-          const pre = await presetFor(main.puuid, p.champion, m.start);
+          const pre = await presetFor(main.puuid, p.champion, m.start, state.weekend?.id);
           if (pre) presets[main.puuid] = pre;
           if ((pre?.filter(r => r.kind === "kill").length ?? 0) < p.kills ||
               (pre?.filter(r => r.kind === "assist").length ?? 0) < p.assists) missing = true;

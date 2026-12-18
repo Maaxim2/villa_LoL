@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { liveInvolvements, liveView, type LiveData, type LiveView } from "@/lib/live";
 import { CAPTURE, captureMods, captureTarget, rollCaptures } from "@/lib/collection";
-import { findLiveGame, liveCapKey, liveGames, storeLiveGame } from "@/lib/collection-server";
+import { findLiveGame, liveCapKey, liveGames, liveKey, storeLiveGame } from "@/lib/collection-server";
 import { getChampions } from "@/lib/ddragon";
 import { loadState } from "@/lib/state";
 import { kvGet, kvLock, kvSet, kvUnlock } from "@/lib/store";
@@ -10,7 +10,6 @@ export const dynamic = "force-dynamic";
 
 /** A live game is considered over when its overlay has been silent this long. */
 const STALE_MS = 60_000;
-const key = (puuid: string) => `villa:live:${puuid}`;
 
 function cors(res: NextResponse) {
   res.headers.set("access-control-allow-origin", "*");
@@ -30,6 +29,8 @@ export async function POST(req: NextRequest) {
   const received = Date.now();
   const body = (await req.json().catch(() => ({}))) as { me?: string; data?: LiveData; demo?: boolean };
   const state = await loadState();
+  if (state.weekend?.closedAt) return cors(NextResponse.json({ error: "Week-end clôturé" }, { status: 409 }));
+  const weekendId = state.weekend?.id;
   const pl = state.players.find((p) => p.puuid === body.me);
   if (!pl) return cors(NextResponse.json({ error: "Joueur inconnu : choisis-le dans les réglages de l'overlay" }, { status: 404 }));
   const { version, champs } = await getChampions();
@@ -42,10 +43,10 @@ export async function POST(req: NextRequest) {
   if (view.collection && start < state.config.startTime) view.collection.counts = false;
   if (view.collection?.counts && !body.demo) {
     // Two overlays (or a delayed retry) must not both draw and announce different results.
-    const lock = liveCapKey(pl.puuid) + ":lock";
+    const lock = liveCapKey(pl.puuid, weekendId) + ":lock";
     if (!(await kvLock(lock, 60))) return cors(NextResponse.json({ error: "Mise à jour des captures en cours" }, { status: 409 }));
     try {
-      const games = await liveGames(pl.puuid);
+      const games = await liveGames(pl.puuid, weekendId);
       let lc = findLiveGame(games, view.champion, start);
       if (!lc || start >= lc.start + lc.gameTime * 1000 + 30_000) {
         lc = { start, champion: view.champion, gameTime: view.gameTime, rolls: [] };
@@ -66,12 +67,12 @@ export async function POST(req: NextRequest) {
       });
       lc.rolls = rolls;
       lc.gameTime = Math.max(lc.gameTime, view.gameTime);
-      await kvSet(liveCapKey(pl.puuid), storeLiveGame(games, lc));
+      await kvSet(liveCapKey(pl.puuid, weekendId), storeLiveGame(games, lc));
     } finally {
       await kvUnlock(lock);
     }
   }
-  if (!body.demo) await kvSet(key(pl.puuid), view);
+  if (!body.demo && start >= state.config.startTime) await kvSet(liveKey(pl.puuid, weekendId), view);
   return cors(NextResponse.json(view));
 }
 
@@ -79,7 +80,8 @@ export async function POST(req: NextRequest) {
 export async function GET(req: NextRequest) {
   const me = req.nextUrl.searchParams.get("me");
   const state = await loadState();
-  const views = await Promise.all(state.players.map((p) => kvGet<LiveView>(key(p.puuid))));
+  const views = state.weekend?.closedAt ? [] :
+    await Promise.all(state.players.map((p) => kvGet<LiveView>(liveKey(p.puuid, state.weekend?.id))));
   const live = views
     .filter((v): v is LiveView => !!v && Date.now() - v.at < STALE_MS)
     // Secret contracts stay secret.
