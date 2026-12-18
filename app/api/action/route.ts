@@ -9,6 +9,7 @@ import { REGION_NAMES, roadRange, type RegionId } from "@/lib/regions";
 import { getAccount, RiotError } from "@/lib/riot";
 import { loadState, playerView, riotKey, saveState, weekendOf } from "@/lib/state";
 import { changeWeekend, deleteArchive, setWeekendStart, WeekendInputError, weekendName } from "@/lib/weekends";
+import { starterOf } from "@/lib/starters";
 import { syncAll } from "@/lib/sync";
 import { kvLock, kvUnlock } from "@/lib/store";
 import { canStartActivity, drawActivity, drawContract, drawRoulette, setTheme, startActivity } from "@/lib/activities";
@@ -223,7 +224,7 @@ async function applyAction(body: Record<string, any>, state: State) {
       case "drawStarter": {
         const p = needMe();
         if (!state.collectionOn) return fail("La collection n'a pas encore commencé");
-        if (p.collection?.starter || (isPoolPlayer(p) && p.collection?.cards.length)) return fail("Tu as déjà ton champion de départ");
+        if (starterOf(p) || (isPoolPlayer(p) && p.collection?.cards.length)) return fail("Tu as déjà ton champion de départ");
         await drawStarters(state, Math.random, p.puuid);
         break;
       }

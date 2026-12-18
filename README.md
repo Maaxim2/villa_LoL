@@ -197,6 +197,13 @@ Dans **Comparer les cadres** (`/?vue=cartes&cadres=1`), choisis un champion, sa 
 et un groupe de trois rangs. Le lien `/?vue=cartes&cadres=1&rang=challenger&style=zaun` montre les trois
 derniers rangs. Ouvre une carte fictive pour simuler des parties ou regarder les objets et les runes.
 
+## Champions de départ
+
+Le premier tirage se fait parmi les champions du poste de chaque joueur, y compris si le joueur
+rejoint la collection plus tard. Manounet joue Top, DjSourcière Support, Shadowsworde Jungle
+et Calvasse ADC. Les [sélections par poste](lib/starters.ts) ne limitent ni les captures ni les coffres.
+Les autres joueurs gardent un tirage libre. Un pool fixe comme celui de LePalouf reste prioritaire.
+
 ## Rangs des cartes
 
 Chaque champion a son propre rang. Une partie comptée avec sa carte vaut une marque, une victoire en

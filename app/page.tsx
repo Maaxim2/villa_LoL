@@ -1591,16 +1591,25 @@ function CollectionTab(ctx: Ctx) {
   const R = state.rules;
   const pct = (x: number) => `${Math.round(x * 100)} %`;
   const isPool = !!mine?.pool.length;
+  const starterLabel = mine?.starterRole && state.roles[mine.starterRole];
+  const needsStarter = isPool ? !col?.cards.length : !col?.starter;
   const nameOf = (puuid?: string) => name(state, puuid);
 
   if (!state.collectionOn) {
+    const drawFirst = state.players.length > 0 && !compare;
     return (
       <div className="layout coll-layout">
-        {preview}
+        {!drawFirst && preview}
         <Holo className="gold wide">
           <h3>Collection de champions</h3>
+          <p>Ton premier champion est tiré au hasard selon ton poste. Si tu as un pool fixe, tu reçois les cartes de ton pool.</p>
+          {!!state.players.length && <div className="chips" aria-label="Postes de départ">
+            {state.players.map(p => <span key={p.puuid} className="chip">
+              {p.gameName} · <b>{p.pool.length ? "Pool fixe" : p.starterRole ? state.roles[p.starterRole] : "Tirage libre"}</b>
+            </span>)}
+          </div>}
           <p className="muted">
-            Chacun reçoit un champion au hasard. Tu ne progresses (Elo, captures) qu'en jouant un champion de ta collection,
+            Tu ne progresses (Elo, captures) qu'en jouant un champion de ta collection,
             ou celui qu'on t'impose. Chaque kill a {pct(R.capture.kill)} de chances de capturer le champion tué ({pct(R.capture.assist)} sur une assist),
             avec une capture garantie à la {R.capture.pity}e participation (kill ou assist) sans capture. Au plus {R.capture.perGame} captures par game
             {state.players.some((p) => p.pool.length) && <> ({state.players.filter((p) => p.pool.length).map((p) => p.gameName).join(" et ")} : chances ×{String(R.capture.poolOdds).replace(".", ",")} et {R.capture.poolPerGame} capture max)</>}.
@@ -1608,6 +1617,7 @@ function CollectionTab(ctx: Ctx) {
           {!state.players.length && <p>Ajoute des joueurs dans les réglages pour commencer.</p>}
           <button className="btn gold" disabled={busy || !state.players.length} onClick={() => send("startCollection")}>Lancer la collection (tirer les champions de départ)</button>
         </Holo>
+        {drawFirst && preview}
       </div>
     );
   }
@@ -1633,7 +1643,7 @@ function CollectionTab(ctx: Ctx) {
         </div>
         <span className="muted">Après la partie, lance la synchro pour retrouver {mine.pendingCaptures.length === 1 ? "cette capture" : "ces captures"} {isPool ? "dans tes cartes à offrir" : "dans ta collection"}.</span>
       </Holo>}
-      {!mine || (!col?.cards.length && !isPool && !col?.gifts.length) ? preview : (
+      {!mine ? preview : (
         <details className="wide preview-toggle" open={showPreview} onToggle={e => setShowPreview(e.currentTarget.open)}>
           <summary>Voir des exemples de cartes</summary>
           {showPreview && preview}
@@ -1757,11 +1767,14 @@ function CollectionTab(ctx: Ctx) {
         <section className="blk wide">
           <Title icon="scroll">Ma collection ({col?.cards.length ?? 0})</Title>
           {!!col?.cards.length && <p className="muted">Gagne de 1 à 3 marques par partie avec le champion joué. Ouvre sa fiche pour suivre les 9 rangs jusqu’à Challenger.</p>}
-          {!col?.cards.length ? (
-            <Holo><button className="btn gold" disabled={busy} onClick={() => send("drawStarter")}>{isPool ? "Créer mes cartes" : "Tirer mon champion de départ"}</button></Holo>
-          ) : (
+          {needsStarter && (
+            <Holo><button className="btn gold" disabled={busy} onClick={() => send("drawStarter")}>
+              {isPool ? "Créer mes cartes" : starterLabel ? `Tirer mon champion de départ · ${starterLabel}` : "Tirer mon champion de départ"}
+            </button></Holo>
+          )}
+          {!!col?.cards.length && (
             <div className="card-grid">
-              {col!.cards.map((c) => (
+              {col.cards.map((c) => (
                 <CardTile key={c.champ} state={state} card={c} onOpen={() => setSheet({ puuid: mine.puuid, champ: c.champ })} />
               ))}
             </div>

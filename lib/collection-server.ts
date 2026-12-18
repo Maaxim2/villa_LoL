@@ -5,6 +5,7 @@ import { champKey, collectionOf, isPoolPlayer, MAP_SPOTS, newCard, resolvedMapMo
 import { getChampions } from "./ddragon";
 import { pick } from "./challenges";
 import { kvGet } from "./store";
+import { starterCandidates, starterOf, starterRole } from "./starters";
 import type { State } from "./types";
 
 /** Capture rolls drawn live by the overlay for one game. */
@@ -115,24 +116,35 @@ export async function teamRewards(state: State, rnd = Math.random): Promise<stri
   return notes;
 }
 
-/** Turns the collection on: a random starter champion for everyone without a fixed pool. */
+/** The group draw and late joiners use the same role and duplicate rules. */
 export async function drawStarters(state: State, rnd = Math.random, only?: string) {
   const { champs } = await getChampions();
+  const ids = champs.map(c => c.id);
   const taken = new Set<string>();
   for (const p of state.players) {
-    if (only && p.puuid !== only) continue;
+    const starter = starterOf(p);
+    if (starter) taken.add(champKey(starter));
+    for (const id of p.pool ?? []) taken.add(champKey(id));
+  }
+  // Give restricted draws first choice, especially with the small offline catalog.
+  const players = state.players.filter(p => !only || p.puuid === only);
+  players.sort((a, b) => Number(!!starterRole(b)) - Number(!!starterRole(a)));
+  for (const p of players) {
     const c = collectionOf(p);
     // Fixed-pool players get cards for their champions, to unlock and follow builds on them.
     if (isPoolPlayer(p)) {
       for (const champ of p.pool!) if (!c.cards.some((x) => x.champ.toLowerCase() === champ.toLowerCase())) c.cards.push(newCard(champ, "starter", Date.now()));
       continue;
     }
-    if (c.starter) continue;
-    const free = champs.filter((x) => !taken.has(x.id));
-    const champ = pick(free.length ? free : champs, rnd).id;
-    taken.add(champ);
+    if (starterOf(p)) continue;
+    const candidates = starterCandidates(p, ids);
+    const owned = new Set(c.cards.map(card => champKey(card.champ)));
+    const missing = candidates.filter(id => !owned.has(champKey(id)));
+    const free = missing.filter(id => !taken.has(champKey(id)));
+    const champ = pick(free.length ? free : missing.length ? missing : candidates, rnd);
+    taken.add(champKey(champ));
     c.starter = champ;
-    c.cards.push(newCard(champ, "starter", Date.now()));
+    if (!owned.has(champKey(champ))) c.cards.push(newCard(champ, "starter", Date.now()));
   }
   state.collectionOn = true;
   await fillCards(state, rnd);
