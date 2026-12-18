@@ -54,10 +54,10 @@ export function bindControls(
     if (key==="m" || key==="?") { reset(); open(key==="m" ? "travel" : "help"); return; }
     if (key==="b") { reset(); open("journal"); return; }
     if (key==="p") { reset(); open("players"); return; }
-    if (key==="v") { if(!player.ship.piloting) reset(); player.portrait(); return; }
+    if (key==="v") { if(!player.vehicle) reset(); player.portrait(); return; }
     if (key==="e" && player.posing) player.portrait();
-    if (key==="f" && player.ship.action()) { reset(); player.disembark(); return; }
-    if (key==="e" && player.ship.action()) { reset(); player.interact(); return; }
+    if (key==="f" && (player.ship.action() || player.airship.piloting)) { reset(); player.disembark(); return; }
+    if (key==="e" && (player.ship.action() || player.airship.piloting || player.airship.near())) { reset(); player.interact(); return; }
     if (key==="e" && player.neighbour) { reset(); open("talk"); return; }
     if (key==="e" && player.treasure) { reset(); open("treasure"); return; }
     if (key==="e" && (player.inside || player.door)) { reset(); player.interact(); return; }
@@ -65,7 +65,7 @@ export function bindControls(
     if (key==="c") input.dive = true;
     if (key==="r") {
       if (player.posing) player.portrait();
-      const pitch=player.ship.piloting ? player.ship.defaultPitch : .15;
+      const pitch=player.vehicle?.defaultPitch ?? .15;
       player.look(directionDelta(pose.yaw,pose.facing),pitch-pose.pitch);
     }
     if (key==="+" || key==="=" || key==="-") player.zoom(key==="-" ? 1.15 : 1/1.15);

@@ -130,5 +130,5 @@
 }
 @media (max-height: 380px) and (min-aspect-ratio: 4/3) {
   .voyage .voyage-place { display: none; }
-  .voyage .voyage-chart { max-height: 62px; }
+  .voyage .voyage-chart, .voyage .voyage-chart canvas { max-height: 62px; }
 }

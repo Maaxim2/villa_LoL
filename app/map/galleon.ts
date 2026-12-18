@@ -1,21 +1,12 @@
 import * as THREE from "three";
 import { beamAt, deckAt, HALF_LENGTH, HELM, SECTIONS } from "@/lib/deck";
-import { model } from "./model";
+import { model, spar } from "./model";
 import { addLantern } from "./lanterns";
 
 type Model=ReturnType<typeof model>;
 type Point=[number,number,number];
 const oak=0x77412c,walnut=0x422329,tar=0x251d25,gunmetal=0x364253;
 const brass=0xc27a31,gilt=0xffce70,turquoise=0x0c5d63,midnight=0x13374c,red=0xb42738;
-const up=new THREE.Vector3(0,1,0);
-
-function spar(m:Model,color:number,a:Point,b:Point,r:number,tip=r,sides=7) {
-  const p=new THREE.Vector3(...a),d=new THREE.Vector3(...b).sub(p);
-  const g=new THREE.CylinderGeometry(tip,r,d.length(),sides);
-  p.addScaledVector(d,.5);
-  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up,d.normalize()));
-  m.add(g,color,p.x,p.y,p.z);
-}
 
 function panel(cols:number,rows:number,point:(u:number,v:number)=>Point) {
   const g=new THREE.PlaneGeometry(1,1,cols,rows);

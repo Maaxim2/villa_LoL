@@ -450,7 +450,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
       const seconds=active?.seconds ?? elapsed;
       if(outside && (moving || changed)) water.animate(seconds);
       if(outside && (moving || changed || poseChanged)) {
-        traffic.animate(seconds,active?.flock);
+        traffic.animate(seconds,active?.flock,active?.player.airship.flight);
         water.wake(active?.player.ship.boat);
       }
       if(effects!==lastEffects) {

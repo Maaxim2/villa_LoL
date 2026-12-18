@@ -5,7 +5,7 @@ import { CELL, GRID, PAD, type Terrain } from "../terrain";
 import { lands, WORLD } from "../trail";
 import { gullCount } from "../traffic";
 import { lanternsIn, travellerLighting } from "../lanterns";
-import { buildSurfaces, type Surfaces } from "./surfaces";
+import { buildSurfaces, skyline, type Surfaces } from "./surfaces";
 import { createMovement, directionDelta, GLIDE_HEIGHT, nearestLand, type Movement, type Pose } from "./movement";
 import { followCamera } from "./camera";
 import { horizon } from "./sky";
@@ -32,6 +32,7 @@ import { seabirds } from "./wildlife";
 import { treasureModels, treasureSolids } from "./treasureModels";
 import { beside, companions, doorSpace, unobstructed, type PartyMember } from "./companions";
 import { sailing, type Sailing } from "./sailing";
+import { airship as createAirship, type Airship } from "./airship";
 import { nauticalChart } from "./chart";
 import { immersionAt, waveHeight } from "../swell";
 import { ambience } from "./ambience";
@@ -42,6 +43,8 @@ export type Exploration = Pick<Movement, "pose" | "input" | "look" | "zoom" | "s
   meet(resident:Resident):void;
   interact():void;
   readonly ship:Sailing;
+  readonly airship:Airship;
+  readonly vehicle?:Sailing | Airship;
   readonly sound:Pick<ReturnType<typeof ambience>,"supported"|"volume"|"setVolume">;
   drawChart(canvas:HTMLCanvasElement):void;
   disembark():void;
@@ -61,11 +64,31 @@ export type Exploration = Pick<Movement, "pose" | "input" | "look" | "zoom" | "s
   readonly landmarks:Door[];
   readonly door?:Door;
   readonly inside?:Door;
+  district(): typeof lands[number]["id"] | undefined;
   region(): typeof lands[number]["id"];
   suspended: boolean;
   onFrame?: (pose: Pose) => void;
   onTravel?: () => void;
 };
+
+// At altitude a narrow channel belongs to the nearest island. Measure
+// from the actual position, so crossing a grid line can't flip the name.
+function nearbyCoast(t:Terrain,x:number,y:number,z:number) {
+  const u=(x+PAD)/CELL,v=(z+PAD)/CELL,r=Math.min(96,y*.5)/CELL;
+  const left=Math.max(0,Math.ceil(u-r)),right=Math.min(GRID.w-1,Math.floor(u+r));
+  const top=Math.max(0,Math.ceil(v-r)),bottom=Math.min(GRID.h-1,Math.floor(v+r));
+  let best=r*r,zone:number|undefined;
+  for(let row=top;row<=bottom;row++) {
+    const dz=(v-row)**2;
+    for(let col=left;col<=right;col++) {
+      const i=row*GRID.w+col;
+      if(t.height[i]<=0) continue;
+      const d=(u-col)**2+dz;
+      if(d<best) { best=d; zone=t.zone[i]; }
+    }
+  }
+  if(zone!==undefined) return lands[zone].id;
+}
 
 /** Created on first invocation only. The original orbit camera, zoom and
  * target remain untouched for the return to the relief map. */
@@ -76,7 +99,8 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
   const shadows=streetShadows(small);
   const finishes=sceneryFinishes(textures,shadows.apply);
   let restoreWorld:(()=>void) | undefined, restoreRoom:(()=>void) | undefined;
-  const outside = buildSurfaces(terrain,scene,galleon);
+  const roofs=skyline(terrain);
+  const outside = buildSurfaces(terrain,scene,galleon,roofs);
   const buildings=terrainOcclusion(terrain,scene);
   const doors=findDoors(scene,outside), entrances=doorModels(doors);
   doors.push(lift);
@@ -110,6 +134,12 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
   const scenery = sceneryVisibility(scene,small);
   const movement = createMovement(surface), rig = followCamera(surface,outside);
   const ship=sailing(galleon,outside,movement);
+  const airship=createAirship(movement,roofs.bake());
+  const cell=()=>Math.round((movement.pose.z+PAD)/CELL)*GRID.w+Math.round((movement.pose.x+PAD)/CELL);
+  function leaveVehicles() {
+    ship.moor();
+    airship.release();
+  }
   const stepTime=motionStep();
   const redraw = () => refresh(false);
   const models=travellerModels(textures);
@@ -188,16 +218,22 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
   function restart() {
     reset=true;
     savedView=undefined;
+    if(airship.piloting) movement.pose.water=terrain.height[cell()]<=0;
     showTreasures();
     player.speaker=undefined;
+    hero.group.visible=!airship.piloting;
     player.suspended=false;
     actors.prefetch(people,movement.pose);
+    // Replace the previous location and prompts before the first draw
+    // at a fast-travel destination, which can include a texture upload.
+    player.onFrame?.(movement.pose);
     player.onTravel?.();
   }
   const player: Exploration = {
-    pose:movement.pose, input:movement.input, ship, sound, drawChart:nauticalChart(terrain,doors),
-    look(yaw,pitch) { (ship.piloting ? ship : movement).look(yaw,pitch); settled = false; },
-    zoom(factor) { (ship.piloting ? ship : movement).zoom(factor); settled = false; },
+    pose:movement.pose, input:movement.input, ship, airship, sound, drawChart:nauticalChart(terrain,doors),
+    get vehicle() { return airship.piloting ? airship : ship.piloting ? ship : undefined; },
+    look(yaw,pitch) { (player.vehicle??movement).look(yaw,pitch); settled = false; },
+    zoom(factor) { (player.vehicle??movement).zoom(factor); settled = false; },
     stop() { movement.stop(); settled = false; },
     get suspended() { return suspended; },
     set suspended(value) {
@@ -205,16 +241,22 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
       previous = 0;
       settled = false;
     },
-    region() {
+    district() {
       if (inside) return inside.region;
-      const {x,z} = movement.pose;
-      const i = Math.round((z+PAD)/CELL)*GRID.w + Math.round((x+PAD)/CELL);
+      const {x,y,z,water,flying,swimming} = movement.pose;
+      if(swimming) return;
+      const i = cell();
       // Outlying islands belong to their own region, even when a different
       // capital is closer. On a bridge or a pier use the nearest capital.
-      return terrain.height[i] > 0 ? lands[terrain.zone[i]].id : nearestLand(x,z).id;
+      if(terrain.height[i]>0) return lands[terrain.zone[i]].id;
+      if(!water) return nearestLand(x,z).id;
+      if(flying) return nearbyCoast(terrain,x,y,z);
+    },
+    region() {
+      return player.district() ?? nearestLand(movement.pose.x,movement.pose.z).id;
     },
     arrive(region) {
-      ship.moor();
+      leaveVehicles();
       closeRoom();
       if (region==="zaun") return enter(lift);
       if (region==="reef") {
@@ -223,14 +265,15 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
       } else {
         submerge(false);
         if(region==="galleon") ship.board();
+        else if(region==="airship") airship.board();
         else movement.summon(region);
       }
       restart();
     },
     landmarks:doors.filter(d=>d.principal),
-    get door() { return ship.piloting?undefined:nearestDoor(doors,movement.pose); },
+    get door() { return player.vehicle ? undefined : nearestDoor(doors,movement.pose); },
     get inside() { return inside; },
-    get neighbour() { return ship.piloting?undefined:nearby(people,movement.pose,room?.surface??archipelago); },
+    get neighbour() { return player.vehicle ? undefined : nearby(people,movement.pose,room?.surface??archipelago); },
     location() {
       const {x,y,z,facing,grounded,swimming,flying}=movement.pose;
       return { x, y, z, facing: Math.atan2(Math.sin(facing), Math.cos(facing)), region: player.region(), space: space(), ...ship.position(),
@@ -254,7 +297,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
         const w = door.lift ? 70 : door.principal ? 37 : 25, d = door.lift ? 114 : door.principal ? 54 : 38;
         if (Math.abs(target.x-WORLD.w/2)>w || Math.abs(target.z-WORLD.h/2)>d) return false;
       }
-      ship.moor();
+      leaveVehicles();
       if (inside!==door) {
         closeRoom();
         if (door) {
@@ -289,8 +332,8 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     marker(id) { return crew.marker(id,rig.camera); },
     get posing() { return !!savedView; },
     portrait() {
-      if(ship.piloting) {
-        ship.switchView();
+      if(player.vehicle) {
+        player.vehicle.switchView();
         reset=true;
         return;
       }
@@ -312,7 +355,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     },
     get treasure() {
       const p=movement.pose;
-      if (ship.piloting || (!p.grounded && !p.swimming) || submerged!==p.swimming) return;
+      if (player.vehicle || (!p.grounded && !p.swimming) || submerged!==p.swimming) return;
       const pos=player.visitPosition(false);
       return TREASURE_IDS.find(id=>{
         if (found.includes(id) || !inReach(id,pos)) return false;
@@ -347,7 +390,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
       reset=true;
     },
     meet(resident) {
-      ship.moor();
+      leaveVehicles();
       if (room && (!inside?.lift || !resident.underground)) closeRoom();
       submerge(false);
       if (resident.underground && !room) enter(lift);
@@ -364,7 +407,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
       restart();
     },
     visit(door) {
-      ship.moor();
+      leaveVehicles();
       closeRoom();
       submerge(false);
       const {x,y,z}=door.approach;
@@ -373,11 +416,18 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
       restart();
     },
     disembark() {
+      if(airship.piloting) {
+        airship.jump();
+        restart();
+        return;
+      }
       if(!ship.action() || ship.action()==="board") return;
       ship.disembark();
       restart();
     },
     interact() {
+      if(airship.piloting) return player.disembark();
+      if(airship.near()) return player.arrive("airship");
       const action=ship.action();
       if(action) {
         if(savedView) player.portrait();
@@ -401,7 +451,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
   // between ambient frames, especially when reduced motion is enabled.
   function idle(time: number, animate: boolean) {
     const i = movement.input;
-    if (reset || resized || !settled || ship.moving || i.forward || i.right || i.jump || i.held || i.turn || i.tilt || i.descend || i.dive) return false;
+    if (reset || resized || !settled || ship.moving || airship.moving || i.forward || i.right || i.jump || i.held || i.turn || i.tilt || i.descend || i.dive) return false;
     if (!animate) {
       previous = time;
       stepTime(0);
@@ -421,9 +471,13 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     let sailing=false;
     if (!speaker) {
       if(room) movement.advance(dt);
-      else sailing=ship.update(dt,clock);
+      else {
+        sailing=ship.update(dt,clock,airship.piloting);
+        airship.update(dt,clock,animate);
+        if(airship.piloting) p.water=terrain.height[cell()]<=0;
+      }
     }
-    let changed = rig.update(p,dt,animate,reset,speaker,ship.piloting?ship:undefined);
+    let changed = rig.update(p,dt,animate,reset,speaker,player.vehicle);
     const fraction=p.swimming ? immersionAt(rig.camera.position,clock) : 0;
     const wet=fraction===1;
     const depth=swimming || p.swimming ? waveHeight(p.x-WORLD.w/2,p.z-WORLD.h/2,clock)-p.bodyY : -Infinity;
@@ -437,7 +491,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     changed ||= wet!==submerged;
     submerge(wet);
     immersion=fraction;
-    sound.update(p,immersion,inside?.lift ? "zaun" : inside ? "room" : "coast",ship.boat,night,splash);
+    sound.update(p,immersion,inside?.lift ? "zaun" : inside ? "room" : "coast",ship.boat,night,splash,airship.piloting);
     shadows.update(p,rig.camera);
     if (!room && (changed || resized)) {
       portals.update(rig.camera,p);
@@ -447,7 +501,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
       if(!submerged) verges.update(rig.camera);
     }
     resized = false;
-    const posing = hero.animate(p,dt,clock,rig.camera,animate,gesture,ship.piloting);
+    const posing = !airship.piloting && hero.animate(p,dt,clock,rig.camera,animate,gesture,ship.piloting);
     lighting.update(!submerged ? room?.lamps ?? lamps : undefined, room ? .55 : night ? 1 : .065);
     if(!room && !submerged) {
       // Cast warm light onto the actual boards and masonry even with
@@ -463,8 +517,8 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     }
     if (immersion>0) life.update(p,clock,night,rig.camera);
     if(!submerged) {
-      spell.update(p,clock,animate && !inside?.lift && !ship.piloting);
-      spell.group.visible=!p.swimming && !speaker;
+      spell.update(p,clock,animate && !inside?.lift && !player.vehicle);
+      spell.group.visible=!p.swimming && !speaker && !airship.piloting;
       actors.update(people,p,room?.surface??archipelago,clock,animate && !reset ? dt : 0,speaker,rig.bearing);
       if (room) room.update(clock,night,scene.environment,!!speaker);
       else sky.update(rig.camera,night,clock);
@@ -472,16 +526,17 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     treasures.update(p,rig.camera,clock,found,!!speaker || player.posing,night);
     const social = crew.update(p,space(),rig.camera,dt,clock,animate,!!speaker,gesture) || partyChanged;
     partyChanged=false;
-    if (changed || social || sailing || moving || canDive!==p.canDive || blockedAbove!==p.blockedAbove) player.onFrame?.(p);
+    if (changed || social || sailing || moving || airship.piloting || canDive!==p.canDive || blockedAbove!==p.blockedAbove) player.onFrame?.(p);
     reset = false;
-    settled = (p.grounded || (p.water && p.y<=GLIDE_HEIGHT)) && !changed && !moving && !posing && !social && !p.vx && !p.vz && !p.vy;
-    return { changed, moving: moving || posing || social || sailing, splash:animate ? splash : 0 };
+    settled = (airship.piloting || p.grounded || (p.water && p.y<=GLIDE_HEIGHT)) && !changed && !moving && !posing && !social && !p.vx && !p.vz && !p.vy;
+    return { changed, moving: moving || posing || social || sailing || airship.moving, splash:animate ? splash : 0 };
   }
   function hide() {
     sound.close();
     player.speaker=undefined;
     player.setParty(undefined,[], "");
     ship.reset();
+    airship.reset(clock);
     closeRoom();
     entrances.visible=false;
     submerge(false);

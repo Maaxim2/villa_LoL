@@ -44,6 +44,11 @@ describe("relief of the atlas", () => {
     expect(air.fallPan).toBeGreaterThan(.7);
     expect(soundscape(terrain,{...listener,yaw:Math.PI},0,"coast",ship).fallPan).toBeCloseTo(-air.fallPan);
     const high=soundscape(terrain,{...listener,bodyY:300,flying:true,speed:93},0,"coast",ship);
+    const hover=soundscape(terrain,listener,0,"coast",ship,true);
+    const cruise=soundscape(terrain,{...listener,speed:148},0,"coast",ship,true);
+    expect(high.motor).toBe(0);
+    expect(hover.motor).toBeGreaterThan(0);
+    expect(cruise.motor).toBeGreaterThan(hover.motor);
     expect(high.wind).toBeGreaterThan(air.wind*3);
     expect(high.shore+high.waterfall+high.woods).toBe(0);
     const aboard={...listener,x:ship.x,z:ship.z,bodyY:12};

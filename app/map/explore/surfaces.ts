@@ -27,9 +27,41 @@ const bucket = (p: number) => Math.floor((p + PAD) / bucketSize);
 const decoration = new Set(["leaves", "palm", "crown", "trunk", "pine", "rib", "hoop", "wheel", "ornament"]);
 const rounded = new Set(["round", "taper", "flare", "stone", "spur", "spire", "dome"]);
 
+/** A coarse roofline for the airship. Spread high points outwards so the
+ * hull starts to rise before reaching a spire, even at full throttle. */
+export function skyline(terrain:Terrain) {
+  const rows=Math.ceil(SPAN.h/bucketSize);
+  const tops=new Float32Array(columns*rows);
+  function record(cell:number,y:number) {
+    if(y>tops[cell]) tops[cell]=y;
+  }
+  for(let i=0;i<terrain.height.length;i++) {
+    const h=terrain.height[i];
+    if(h>0) record(Math.floor(Math.floor(i/GRID.w)*CELL/bucketSize)*columns+Math.floor(i%GRID.w*CELL/bucketSize),h+26);
+  }
+  function bake() {
+    // Two separable sweeps give a continuous slope of at most 1:2 on
+    // each axis. Querying the resulting field costs four reads per step.
+    function sweep(start:number,stride:number,n:number) {
+      for(let j=1,k=start+stride;j<n;j++,k+=stride) record(k,tops[k-stride]-bucketSize*.5);
+      for(let j=n-2,k=start+j*stride;j>=0;j--,k-=stride) record(k,tops[k+stride]-bucketSize*.5);
+    }
+    for(let row=0;row<rows;row++) sweep(row*columns,1,columns);
+    for(let col=0;col<columns;col++) sweep(col,columns,rows);
+    return (x:number,z:number)=>{
+      const u=THREE.MathUtils.clamp((x+PAD)/bucketSize-.5,0,columns-1.001);
+      const v=THREE.MathUtils.clamp((z+PAD)/bucketSize-.5,0,rows-1.001);
+      const i=Math.floor(v)*columns+Math.floor(u);
+      const a=u%1,b=v%1;
+      return (tops[i]*(1-a)+tops[i+1]*a)*(1-b)+(tops[i+columns]*(1-a)+tops[i+columns+1]*a)*b;
+    };
+  }
+  return {record,bake};
+}
+
 /** Build a small spatial index from the scenery's own transforms. A move only
  * tests nearby solids, never raycasts every tree or every house in a city. */
-export function buildSurfaces(terrain: Terrain | number, world: THREE.Object3D, galleon?: THREE.Group) {
+export function buildSurfaces(terrain: Terrain | number, world: THREE.Object3D, galleon?: THREE.Group, sky?:ReturnType<typeof skyline>) {
   const cells: Solid[][] = [];
   const transform = new THREE.Matrix4(), centre = new THREE.Vector3(), size = new THREE.Vector3();
   function add(mesh: THREE.Mesh, matrix: THREE.Matrix4) {
@@ -53,7 +85,9 @@ export function buildSurfaces(terrain: Terrain | number, world: THREE.Object3D, 
     const rz = Math.abs(solid.sin)*halfX + Math.abs(solid.cos)*halfZ + 2;
     for (let j = bucket(solid.z-rz); j <= bucket(solid.z+rz); j++) {
       for (let i = bucket(solid.x-rx); i <= bucket(solid.x+rx); i++) {
-        (cells[j*columns + i] ??= []).push(solid);
+        const cell=j*columns+i;
+        (cells[cell] ??= []).push(solid);
+        sky?.record(cell,solid.top);
       }
     }
   }

@@ -176,7 +176,7 @@ export function sailing(group:THREE.Group,coast:Surfaces,movement:Movement) {
     p.flying=true;
     p.age=2;
   }
-  function update(dt:number,time:number) {
+  function update(dt:number,time:number,detached=false) {
     const {input}=movement,oldHeading=boat.heading;
     let aboard=piloting?{x:HELM,z:0,facing:0}:deckPosition();
     // A short jump on a moving deck carries the ship's momentum. Opening
@@ -219,7 +219,7 @@ export function sailing(group:THREE.Group,coast:Surfaces,movement:Movement) {
       p.facing=next.facing;
       p.yaw+=directionDelta(oldHeading,boat.heading);
     }
-    if(!piloting) {
+    if(!piloting && !detached) {
       movement.advance(dt);
       jumping=!!aboard && !p.grounded && !p.flying && !p.swimming;
     }

@@ -13,7 +13,8 @@ import { doorSpace } from "../app/map/explore/companions";
 import { approachCape, capes } from "../app/map/capes";
 import { chartPosition } from "../app/map/explore/chart";
 import { immersionAt } from "../app/map/swell";
-import { buildSurfaces, terrainHeight } from "../app/map/explore/surfaces";
+import { buildSurfaces, skyline, terrainHeight } from "../app/map/explore/surfaces";
+import { airship, patrol } from "../app/map/explore/airship";
 import { createMovement, HEIGHT, limits, type Movement } from "../app/map/explore/movement";
 import { followCamera } from "../app/map/explore/camera";
 import { sceneryVisibility } from "../app/map/explore/visibility";
@@ -742,6 +743,148 @@ describe("accessible buildings", () => {
         expect(m.pose.water).toBe(false);
       } finally { room.dispose(); }
     }
+  });
+});
+
+describe("Piltover airship",()=>{
+  it("announces coastal islands from the air but leaves the open ocean unnamed",()=>{
+    const tour=createExploration(terrain,scene,new THREE.Scene(),true,galleon);
+    try {
+      const p=tour.show("airship");
+      for(const {id,x,y} of lands) {
+        Object.assign(p.pose,{x,z:y,y:220,water:false});
+        expect(p.district()).toBe(id);
+      }
+      // The inlet immediately south of the sanctuary is open water
+      // at glider height, but still part of Targon from the gondola.
+      Object.assign(p.pose,{x:1837,z:-131,y:240,water:true});
+      expect(p.district()).toBe("targon");
+      for(const heading of [.095,.103,.112]) {
+        const changes:(ReturnType<typeof p.district>)[]=[];
+        for(let z=550;z>=-160;z-=2) {
+          const x=1738+(761-z)*Math.tan(heading);
+          Object.assign(p.pose,{x,z,water:terrainHeight(terrain,x,z)===0});
+          const region=p.district();
+          if(region && changes.at(-1)!==region) changes.push(region);
+        }
+        expect(changes).toEqual(["piltover","targon"]);
+      }
+      Object.assign(p.pose,{x:1837,z:-131,water:true});
+      p.pose.y=3;
+      expect(p.district()).toBeUndefined();
+      Object.assign(p.pose,{x:-640,z:-640,y:300});
+      expect(p.district()).toBeUndefined();
+      p.arrive("reef");
+      expect(p.district()).toBeUndefined();
+      tour.hide();
+    } finally {tour.dispose();}
+  });
+
+  it("takes over the patrol, banks in a turn, hovers, changes view and leaves in a glider",()=>{
+    const tour=createExploration(terrain,scene,new THREE.Scene(),true,galleon);
+    try {
+      const p=tour.show("reef"), a=p.airship, f=a.flight;
+      tour.resize(1280,720);
+      let time=0;
+      const tick=(frames=1)=>{for(let i=0;i<frames;i++) tour.update(time+=50,false,false,false);};
+      tick();
+      expect(f).toEqual(patrol(0));
+      const onArrival=vi.fn(()=>[p.district(),a.action()]);
+      p.onFrame=onArrival;
+      p.arrive("airship");
+      expect(onArrival).toHaveReturnedWith(["piltover","chase"]);
+      p.onFrame=undefined;
+      tick();
+      const start={...f};
+      expect(a.action()).toBe("chase");
+      expect(tour.submerged).toBe(false);
+      expect(p.location()).toMatchObject({space:"land",stance:"flight",region:"piltover"});
+      expect(p.pose.grounded).toBe(false);
+      expect(p.door ?? p.neighbour ?? p.treasure).toBeUndefined();
+      const exterior=tour.camera.position.clone();
+      p.portrait();
+      tick();
+      expect(a.cabin).toBe(true);
+      expect(exterior.distanceTo(tour.camera.position)).toBeGreaterThan(90);
+      expect(tour.camera.getWorldDirection(new THREE.Vector3()).dot(new THREE.Vector3(Math.sin(f.heading),0,-Math.cos(f.heading)))).toBeGreaterThan(.95);
+      p.portrait();
+      p.input.forward=1;
+      p.input.sprint=p.input.held=true;
+      tick(36);
+      expect(p.pose.speed).toBeGreaterThan(110);
+      expect(f.x).toBeLessThan(start.x-80);
+      expect(f.y).toBeGreaterThan(start.y+60);
+      p.input.held=false;
+      p.input.right=1;
+      tick(16);
+      expect(Math.abs(f.roll)).toBeGreaterThan(.1);
+      expect(f.rotor).toBe(start.rotor); // Static scenery still permits steering.
+      p.stop();
+      tick(76);
+      const fixed={...p.location()};
+      tick(10);
+      expect(p.location()).toEqual(fixed);
+      expect(tour.idle(time,false)).toBe(true);
+      expect(parseVisit({me:"A",session:"piloting-airship",seq:1,pose:fixed})?.pose).toEqual(fixed);
+      p.interact();
+      tick();
+      expect(a.piloting).toBe(false);
+      expect(p.pose.flying).toBe(true);
+      expect(p.pose.y).toBeLessThan(fixed.y-15);
+      expect(a.near()).toBe(true);
+      p.interact();
+      expect(a.piloting).toBe(true);
+      expect(p.pose.x).toBe(fixed.x);
+      p.arrive("galleon");
+      tick();
+      expect(a.piloting).toBe(false);
+      p.interact();
+      expect(p.ship.piloting).toBe(true);
+      p.arrive("airship");
+      tick();
+      expect(p.ship.piloting).toBe(false);
+      expect(a.piloting).toBe(true);
+      p.arrive("zaun");
+      tick();
+      expect(a.piloting).toBe(false);
+      expect(p.inside?.lift).toBe(true);
+      tour.hide();
+      expect(f).toEqual(patrol(0));
+    } finally {tour.dispose();}
+  });
+
+  it("clears the six skylines and the mountain ridges on a full-speed descent, even on a slow frame",()=>{
+    const heights=skyline(terrain);
+    buildSurfaces(terrain,scene,galleon,heights);
+    const pilot=createMovement(surface), a=airship(pilot,heights.bake()), f=a.flight;
+    for(const {x,z} of [...Object.values(capitals),{x:1559,z:-183},{x:1916,z:-427},{x:625,z:-306}]) {
+      Object.assign(f,{x:x-350,z,heading:Math.PI/2,y:96});
+      a.board();
+      pilot.input.descend=pilot.input.sprint=true;
+      pilot.input.forward=1;
+      for(let j=0;j<39;j++) {
+        a.update(.15,0);
+        for(const dx of [-34,-18,0,18,34]) {
+          expect(f.y-26).toBeGreaterThan(surface(f.x+dx,f.z,Infinity,1).floor);
+        }
+        expect(f.y).toBeLessThanOrEqual(400);
+        expect(f.x).toBeLessThan(limits.east);
+      }
+      expect(f.x).toBeGreaterThan(x+200);
+      a.release();
+    }
+    a.board();
+    pilot.input.held=true;
+    pilot.input.forward=1;
+    for(let i=0;i<200;i++) a.update(.15,0);
+    expect(a.edge).toBe(true);
+    expect(pilot.pose.speed).toBeCloseTo(0);
+    expect(f.rotor).toBeGreaterThan(0);
+    expect(f.y).toBe(400);
+    pilot.input.forward=-1;
+    for(let i=0;i<20;i++) a.update(.15,0);
+    expect(a.edge).toBe(false);
+    expect(f.x).toBeLessThan(limits.east-90);
   });
 });
 

@@ -4,6 +4,7 @@ import { GLIDE_HEIGHT, HEIGHT, RUN, SUBMERGED, type Pose } from "./movement";
 import type { Neighbour } from "./residents";
 import type { Surfaces } from "./surfaces";
 import type { Navigation, Sailing } from "./sailing";
+import type { Airship } from "./airship";
 
 const { clamp, damp, lerp, smoothstep } = THREE.MathUtils;
 // Almost vertical when pinned flush against a cliff. Leave a tiny horizontal
@@ -156,11 +157,52 @@ export function followCamera(surface: Surfaces, coast=surface) {
     }
     return changed;
   }
-  function update(p: Pose, dt: number, animate: boolean, reset: boolean, speaker?:Neighbour, ship?:Sailing) {
+  function airborne(p:Pose,airship:Airship,dt:number,reset:boolean,portrait:number) {
+    const {flight:f,cabin}=airship;
+    const fov=cabin ? clamp(74+(p.distance-112)*.3+portrait*11,58,98) : 56+portrait*11;
+    const lensChanged=reset || reframe || camera.fov!==fov;
+    if(lensChanged) {
+      reframe=false;
+      camera.fov=fov;
+      camera.updateProjectionMatrix();
+    }
+    const sin=Math.sin(p.yaw),cos=Math.cos(p.yaw);
+    if(cabin) {
+      // Look out from the nose of the gondola, keeping the horizon level
+      // as the airship banks. The pilot can look out of either side.
+      eye.set(f.x-WORLD.w/2+13*Math.sin(f.heading),f.y-17,f.z-WORLD.h/2-13*Math.cos(f.heading));
+      target.set(sin*Math.cos(p.pitch),-Math.sin(p.pitch),-cos*Math.cos(p.pitch)).add(eye);
+    } else {
+      const side=Math.abs(Math.sin(p.yaw-f.heading));
+      const reach=p.distance*(1+portrait*(.15+.66*side));
+      distance=reset ? reach : damp(distance,reach,7,dt);
+      if(Math.abs(distance-reach)<.01) distance=reach;
+      target.set(f.x-WORLD.w/2,f.y+3,f.z-WORLD.h/2);
+      let pitch=p.pitch;
+      for(let d=20;d<distance+10;d+=10) {
+        const roof=airship.skyline(f.x-sin*d,f.z+cos*d);
+        pitch=Math.max(pitch,Math.atan2(roof+18-target.y,d));
+      }
+      clearancePitch=reset ? pitch : Math.max(pitch,damp(clearancePitch,pitch,5,dt));
+      if(Math.abs(clearancePitch-pitch)<.0001) clearancePitch=pitch;
+      eye.set(-sin*Math.cos(clearancePitch),Math.sin(clearancePitch),cos*Math.cos(clearancePitch));
+      eye.multiplyScalar(distance).add(target);
+    }
+    const changed=lensChanged || !camera.position.equals(eye) || !lastTarget.equals(target);
+    if(changed) {
+      camera.position.copy(eye);
+      camera.lookAt(target);
+      lastTarget.copy(target);
+      camera.updateMatrixWorld();
+    }
+    return changed;
+  }
+  function update(p: Pose, dt: number, animate: boolean, reset: boolean, speaker?:Neighbour, vehicle?:Sailing|Airship) {
     const portrait = 1 - smoothstep(camera.aspect, .52, 1.15);
     if (speaker) return converse(p,speaker,dt,animate,reset,portrait);
     if (camera.view?.enabled) camera.clearViewOffset();
-    if(ship) return ship.bowView ? bow(p,ship,reset,portrait) : chase(p,ship.boat,dt,reset,portrait);
+    if(vehicle && "flight" in vehicle) return airborne(p,vehicle,dt,reset,portrait);
+    if(vehicle) return vehicle.bowView ? bow(p,vehicle,reset,portrait) : chase(p,vehicle.boat,dt,reset,portrait);
     const immersion=p.swimming ? smoothstep(-p.bodyY,-GLIDE_HEIGHT,-SUBMERGED) : 0;
     const intro = animate && !p.indoors ? (1-immersion)*(1-smoothstep(p.age,0,1.12)) : 0;
     flying = reset ? 0 : damp(flying, p.flying ? 1 : 0, 5, dt);
