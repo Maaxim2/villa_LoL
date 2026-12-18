@@ -63,7 +63,7 @@ function Modal({ title, close, children }: { title: string; close: () => void; c
 }
 
 const spotIcon = (s: PublicState["mapSpots"][number]): IconName =>
-  s.kind === "champion" ? "hammer" : s.mode === "theme" ? "mask" : s.mode === "draft" ? "users" : s.mode === "contracts" ? "scroll" : "chest";
+  s.kind === "champion" ? "hammer" : s.mode === "theme" ? "mask" : s.mode === "draft" ? "users" : s.mode === "heist" ? "anchor" : "chest";
 const allSecrets = Object.entries(secrets);
 const destination = (name: string) => name.replace("Piltover et Zaun", "Piltover & Zaun");
 
@@ -137,7 +137,7 @@ export function Atlas({ state: s, me, busy, go, send, chooseProfile, players, ni
   const next = s.mapSpots.find((sp) => sp.elo > elo && !(sp.kind === "mode" && s.mapModes.includes(sp.id)));
   const focused = s.mapSpots.find((sp) => sp.id === stop) ?? next;
   const target = hunt ?? col?.hunt ?? "freljord";
-  const active = s.mode?.mode ?? s.activity?.label ?? s.theme?.label;
+  const active = s.mode?.mode ?? s.active?.detail ?? s.active?.label ?? s.activity?.label ?? s.theme?.label;
   const playable = new Set(mine?.allowed ?? mine?.pool).size;
   const dex = s.teamDex.length;
   const milestone = s.teamMilestones.find((m) => !m.done) ?? s.teamMilestones[s.teamMilestones.length - 1];
@@ -392,18 +392,20 @@ export function Atlas({ state: s, me, busy, go, send, chooseProfile, players, ni
         </button>)}
       </Modal>}
       {panel === "route" && <Modal title="Étapes de la route" close={close}>
-        <p>Les modes se déclenchent une fois pour la villa. Les rencontres sont individuelles. Si un défi est en cours, la prochaine étape du même type attend son tour.</p>
+        <p>Les étapes collectives se déclenchent une fois par villa dès l’ouverture de la collection. Les rencontres sont facultatives et attendent leur tour si un stuff est imposé.</p>
         {s.mapSpots.map((sp) => {
           const done = sp.kind === "mode" ? s.mapModes.includes(sp.id) : !!observed?.seen?.includes(sp.id);
+          const running = sp.kind === "mode" ? s.mode?.spotId === sp.id
+            : s.imposed.some(x => x.spotId === sp.id && x.target === tracked?.puuid && !x.waiting);
           const queued = sp.kind === "mode" ? !done && s.players.some((p) => p.collection?.pendingSpots.includes(sp.id)) : tracked?.collection?.pendingSpots.includes(sp.id);
           return <div key={sp.id}>
             <button className="atlas-entry" aria-expanded={focused === sp} onClick={() => setStop(sp.id)}>
-              {sp.champ ? <EncounterSeal spot={sp} done={done}/> : <Icon name={spotIcon(sp)} />}<span><b>{sp.name}</b><small>{sp.elo} Elo · {queued ? "En attente" : done ? "Atteinte" : sp.champ ? champ(sp.champ) : sp.modeLabel}</small></span>
-              <i>{done && !queued ? "✓" : "›"}</i>
+              {sp.champ ? <EncounterSeal spot={sp} done={done}/> : <Icon name={spotIcon(sp)} />}<span><b>{sp.name}</b><small>{sp.elo} Elo · {running ? "En cours" : queued ? "En attente" : done ? "Atteinte" : sp.champ ? champ(sp.champ) : sp.modeLabel}</small></span>
+              <i>{done && !queued && !running ? "✓" : "›"}</i>
             </button>
             {focused === sp && (sp.champ ? <div className="encounter-detail" key={sp.champ}>
               <EncounterSeal spot={sp} done={done}/>
-              <div><small>{s.regions[sp.region].name} · {queued ? "En attente" : done ? "Rencontre passée" : sp.elo+" Elo"}</small>
+              <div><small>{s.regions[sp.region].name} · {running ? "Rencontre active" : queued ? "En attente" : done ? "Rencontre passée" : sp.elo+" Elo"}</small>
                 <strong>{champ(sp.champ)}</strong><p>{sp.text.replaceAll(sp.champ,champ(sp.champ))}</p>
                 <button className="btn small encounter-locate" onClick={()=>viewEncounter(sp.id,sp.elo)}><Icon name="target" size={16}/> Voir en relief</button>
               </div>

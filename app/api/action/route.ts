@@ -1,8 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
-import { ACTIVITIES, CONTRACTS, REROLL_MAX, THEMES, drawDraft, pick, poolContracts, rouletteDraw } from "@/lib/challenges";
+import { ACTIVITIES, pick } from "@/lib/challenges";
 import { getChampions } from "@/lib/ddragon";
 import { getBuilds } from "@/lib/builds";
-import { cardOf, champKey, collectionOf, isPoolPlayer, receiveCard, themeLoans } from "@/lib/collection";
+import { cardOf, champKey, collectionOf, giftsSent, isPoolPlayer, receiveCard, reservedChampions } from "@/lib/collection";
 import { drawStarters, fillCards, resolveSpots } from "@/lib/collection-server";
 import { findEgg, findTreasure, type TreasureResult } from "@/lib/eggs";
 import { REGION_NAMES, roadRange, type RegionId } from "@/lib/regions";
@@ -12,7 +12,9 @@ import { changeWeekend, deleteArchive, setWeekendStart, WeekendInputError, weeke
 import { isStarterPreference, starterOf } from "@/lib/starters";
 import { syncAll } from "@/lib/sync";
 import { kvLock, kvUnlock } from "@/lib/store";
-import { canStartActivity, drawActivity, drawContract, drawRoulette, setTheme, startActivity } from "@/lib/activities";
+import { drawActivity, drawRoulette, startActivity } from "@/lib/activities";
+import { activeGroup, finishGroup, orderConflict, planFor } from "@/lib/game-plan";
+import { fillLoanBuilds } from "@/lib/loans";
 import type { ActivityKey, Player, Regional, State } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -142,11 +144,9 @@ async function applyAction(body: Record<string, any>, state: State) {
             if (!c) return fail(`Champion inconnu : ${raw}`);
             if (!pool.includes(c.id)) pool.push(c.id);
           }
-          const changed = pool.join() !== (owner.pool ?? []).join();
           owner.pool = pool.length ? pool : undefined;
-          if (changed) {
-            owner.roulette = undefined;
-            owner.contract = undefined;
+          if (state.collectionOn && pool.some(champ => !cardOf(owner, champ))) {
+            await drawStarters(state, Math.random, owner.puuid);
           }
         }
         if (typeof body.birthday === "boolean") owner.birthday = body.birthday || undefined;
@@ -162,75 +162,61 @@ async function applyAction(body: Record<string, any>, state: State) {
         break;
       }
       case "roulette": {
-        const p = needMe();
-        // Once drawn, the chest stays shut until the next game, unless a re-roll is spent.
-        if (p.roulette) {
-          if (!p.rerolls) return fail("Ton coffre se rouvre après ta prochaine game, ou avec une relance gagnée");
-          p.rerolls--;
-        }
-        await drawRoulette(p);
+        await drawRoulette(state, needMe());
         break;
       }
-      case "contract": {
-        const p = needMe();
-        if (p.contract) return fail("Tu as déjà un contrat en cours");
-        drawContract(p);
-        break;
-      }
-      case "resetContract": {
-        const p = needMe();
-        if (!p.contract || !p.rerolls) return fail("Il faut un contrat en cours et une relance disponible.");
-        drawContract(p);
-        p.rerolls--;
-        break;
-      }
-      case "cancelActivity": {
-        state.activity = undefined;
+      case "cancelTheme":
+      case "cancelDraft":
+      case "cancelHeist":
+      case "endChests":
+      case "cancelActivity":
+      case "clearMode": {
+        const key = type === "clearMode" ? state.mode?.key : type === "cancelActivity" ? state.activity?.key
+          : type === "cancelTheme" ? "theme" : type === "cancelDraft" ? "draft" : type === "endChests" ? "roulette" : "heist";
+        const group = activeGroup(state);
+        if (!group || group.key !== key || (body.createdAt != null && body.createdAt !== group.createdAt))
+          return fail("Ce défi est déjà terminé. Vérifie le défi actuel.", 409);
+        finishGroup(state, group.key);
+        await resolveSpots(state);
         break;
       }
       case "drawActivity": {
-        if (state.activity) return fail("Le tirage est déjà fait : le prochain sera possible après la prochaine game");
-        if (state.players.length < 2) return fail("Il faut au moins 2 joueurs");
         await drawActivity(state);
         break;
       }
-      case "theme": {
-        await setTheme(state, THEMES[body.key] ? body.key : pick(Object.keys(THEMES)), Date.now());
-        break;
-      }
-      case "cancelTheme": {
-        state.theme = undefined;
-        break;
-      }
-      case "newDraft": {
-        if (state.draft) return fail("Une draft inversée est déjà en cours");
-        const picks = drawDraft(state.players);
-        if (!Object.keys(picks).length) return fail("Il faut au moins 2 joueurs");
-        state.draft = { createdAt: Date.now(), picks: Object.fromEntries(Object.entries(picks).map(([t, by]) => [t, { by }])) };
+      case "theme":
+      case "newDraft":
+      case "heist": {
+        const key = type === "newDraft" ? "draft" : type;
+        await startActivity(state, key, Date.now(), type === "theme" && body.key ? String(body.key) : undefined);
         break;
       }
       case "draftPick": {
         const p = needMe();
+        if (activeGroup(state)?.key !== "draft") return fail("Aucune draft active.");
         const slot = state.draft?.picks[body.target];
         if (!slot) return fail("Pas de draft pour ce joueur");
         if (slot.by !== p.puuid) return fail("Ce n'est pas toi qui choisis pour ce joueur");
-        slot.champ = await champion(body.champ);
+        if (slot.champ) return fail("Le choix a déjà été annoncé.");
+        const champ = await champion(body.champ);
+        if (reservedChampions(state, body.target).includes(champ))
+          return fail("Ce champion est déjà réservé ou nécessaire au pool d’un autre joueur.");
+        slot.champ = champ;
         slot.at = Date.now();
-        break;
-      }
-      case "cancelDraft": {
-        state.draft = undefined;
+        await fillLoanBuilds(state);
         break;
       }
       case "startCollection": {
         await drawStarters(state);
+        await resolveSpots(state);
         break;
       }
       case "drawStarter": {
         const p = needMe();
         if (!state.collectionOn) return fail("La collection n'a pas encore commencé");
-        if (starterOf(p) || (isPoolPlayer(p) && p.collection?.cards.length)) return fail("Tu as déjà ton champion de départ");
+        if (isPoolPlayer(p) ? p.pool!.every(champ => cardOf(p, champ)) : starterOf(p)) return fail("Tu as déjà ton champion de départ");
         await drawStarters(state, Math.random, p.puuid);
+        await resolveSpots(state);
         break;
       }
       case "useBuildPlan": {
@@ -260,10 +246,15 @@ async function applyAction(body: Record<string, any>, state: State) {
           if (!c.tokens.impose) return fail("Tu n'as pas de jeton d'imposition");
           target = String(body.target ?? "");
           if (!state.players.some((x) => x.puuid === target) || target === p.puuid) return fail("Choisis un autre joueur");
-          c.tokens.impose--;
         }
+        const recipient = state.players.find(x => x.puuid === target);
+        if (!recipient) return fail("Joueur inconnu.");
+        const conflict = orderConflict(planFor(state, recipient), !!body.build);
+        if (conflict) return fail(conflict);
         const champ = body.champ ? await champion(body.champ) : undefined;
-        const pool = state.players.find((x) => x.puuid === target)?.pool;
+        const pool = recipient.pool;
+        if (champ && reservedChampions(state, target).includes(champ))
+          return fail("Ce champion est déjà réservé ou nécessaire au pool d’un autre joueur.");
         if (champ && pool?.length && !pool.includes(champ)) return fail("Choisis un champion du pool de ce joueur.");
         const role = body.role && ["TOP", "JUNGLE", "MIDDLE", "BOTTOM", "UTILITY"].includes(body.role) ? String(body.role) : undefined;
         let build;
@@ -274,13 +265,18 @@ async function applyAction(body: Record<string, any>, state: State) {
           build = { id: build.id, items: build.items, ...(build.runes ? { runes: build.runes } : {}) };
         }
         if (!champ && !role) return fail("Impose au moins un champion ou un rôle");
-        state.imposed = [...(state.imposed ?? []).filter((x) => !(x.target === target && x.reason === (type === "mvpOrder" ? "mvp" : "token"))),
-          { id: crypto.randomUUID(), target, by: p.puuid, champ, role, build, reason: type === "mvpOrder" ? "mvp" : "token", at: Date.now() }];
+        (state.imposed ??= []).push({
+          id: crypto.randomUUID(), target, by: p.puuid, champ, role, build,
+          reason: type === "mvpOrder" ? "mvp" : "token", at: Date.now(),
+        });
         if (type === "mvpOrder") state.mvpOrder = undefined;
+        else collectionOf(p).tokens.impose--;
+        await fillLoanBuilds(state);
         break;
       }
       case "cancelImpose": {
         state.imposed = state.imposed?.filter((x) => x.id !== body.id);
+        await resolveSpots(state);
         break;
       }
       case "useMode": {
@@ -288,16 +284,12 @@ async function applyAction(body: Record<string, any>, state: State) {
         const c = collectionOf(p);
         if (!c.tokens.mode) return fail("Tu n'as pas de jeton « Choix du mode »");
         const mode = String(body.mode ?? "") as ActivityKey;
-        if (!ACTIVITIES[mode]) return fail("Mode inconnu");
-        if (state.mode || state.activity || !canStartActivity(state, mode)) return fail("Ce mode est indisponible ou un tirage est déjà en cours.");
-        const theme = mode === "theme" && THEMES[body.theme] ? String(body.theme) : undefined;
-        const detail = await startActivity(state, mode, Date.now(), theme);
+        if (!Object.hasOwn(ACTIVITIES, mode)) return fail("Mode inconnu");
+        const theme = mode === "theme" && body.theme ? String(body.theme) : undefined;
+        const now = Date.now();
+        const detail = await startActivity(state, mode, now, theme);
         c.tokens.mode--;
-        state.mode = { by: p.puuid, key: mode, mode: ACTIVITIES[mode].label + (detail ? ` : ${detail}` : ""), at: Date.now() };
-        break;
-      }
-      case "clearMode": {
-        state.mode = undefined;
+        state.mode = { by: p.puuid, key: mode, mode: ACTIVITIES[mode].label + (detail ? " · " + detail : ""), at: now };
         break;
       }
       case "giftCard": {
@@ -309,9 +301,10 @@ async function applyAction(body: Record<string, any>, state: State) {
         if (i < 0) return fail("Tu n'as pas cette carte à offrir");
         const target = state.players.find((x) => x.puuid === body.target);
         if (!target || target.puuid === p.puuid || isPoolPlayer(target)) return fail("Choisis un coéquipier qui collectionne");
+        collectionOf(p).giftsSent = giftsSent(state, p) + 1;
         const [card] = gifts.splice(i, 1);
         giftResult = receiveCard(target, card, "gift", Date.now());
-        if (giftResult === "new") await fillCards(state);
+        if (giftResult === "new") await fillCards(state, Math.random, target.puuid);
         break;
       }
       case "hunt": {

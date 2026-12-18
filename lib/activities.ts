@@ -1,66 +1,125 @@
-import { ACTIVITIES, CONTRACTS, THEMES, drawDraft, pick, poolContracts, rouletteDraw } from "./challenges";
-import { themeLoans } from "./collection";
-import { getChampions } from "./ddragon";
-import type { ActivityKey, Player, State } from "./types";
+import { ACTIVITIES, ROLES, THEMES, drawDraft, pick, rouletteDraw, shuffle } from "./challenges";
+import { champKey, MAP_SPOTS, reservedChampions, resolvedMapModes, themeAssignment } from "./collection";
+import { getChampions, lookup } from "./ddragon";
+import { activeGroup, chestConflict, planFor } from "./game-plan";
+import { buildLookup, fillLoanBuilds } from "./loans";
+import type { ActivityKey, ChampInfo, Pending, Player, State } from "./types";
 
-/** Pre-game activities (theme, reverse draft, chest for all, secret contracts), shared by actions and the map. */
+function supported(state: State, key: ActivityKey) {
+  return state.players.length >= 2 && (key !== "draft" || state.players.some(p => !p.pool?.length))
+    && (key !== "heist" || !!state.collectionOn);
+}
 
-export async function drawRoulette(p: Player) {
+/** A reached collective stop has priority over another manual draw. */
+export function pendingModes(state: State) {
+  const seen = resolvedMapModes(state);
+  return MAP_SPOTS.filter(sp => sp.kind === "mode").filter(sp => !seen.includes(sp.id) &&
+    state.players.some(p => p.collection?.pendingSpots?.includes(sp.id)));
+}
+
+export function canStartActivity(state: State, key: ActivityKey, fromMap = false) {
+  if (!Object.hasOwn(ACTIVITIES, key) || activeGroup(state) || !supported(state, key)) return false;
+  return fromMap || !state.collectionOn || !pendingModes(state).some(sp => supported(state, sp.mode));
+}
+
+export async function drawRoulette(state: State, p: Player) {
+  const plan = planFor(state, p);
+  const conflict = chestConflict(plan);
+  if (conflict) throw new Error(conflict);
+  if (plan.chest && !p.rerolls) throw new Error("Ton coffre se rouvre après la prochaine partie ou avec une relance.");
   const { champs } = await getChampions();
-  p.roulette = { ...rouletteDraw(champs.map((c) => c.id), p.pool), createdAt: Date.now() };
+  const taken = new Set(reservedChampions(state, p.puuid).map(champKey));
+  const options = (p.pool?.length ? p.pool : champs.map(c => c.id)).filter(id => !taken.has(champKey(id)));
+  if (!options.length) throw new Error("Tous les champions disponibles sont déjà réservés.");
+  const different = options.filter(id => id !== plan.chest?.key);
+  if (!different.length && !p.pool?.length) throw new Error("Aucun autre champion disponible pour cette relance.");
+  const choices = different.length ? different : options;
+  const draw = { ...rouletteDraw(choices, p.pool?.length ? choices : undefined), createdAt: Date.now() };
+  // A fixed pool may have only one champion left. Spending a reroll must
+  // then change at least the optional role.
+  if (!different.length && plan.chest?.role && draw.role === plan.chest.role)
+    draw.role = pick(Object.keys(ROLES).filter(role => role !== plan.chest!.role));
+  if (plan.group?.key === "roulette") state.chests!.draws[p.puuid] = draw;
+  else p.roulette = draw;
+  if (plan.chest) p.rerolls = (p.rerolls ?? 0) - 1;
+  await fillLoanBuilds(state);
 }
 
-export function drawContract(p: Player) {
-  const keys = p.pool?.length ? poolContracts(p.pool).map((c) => c.key) : Object.keys(CONTRACTS);
-  p.contract = { key: pick(keys.filter((k) => k !== p.contract?.key)), createdAt: Date.now() };
-}
-
-export function canStartActivity(state: State, key: ActivityKey) {
-  switch (key) {
-    case "theme": return !state.theme && state.players.length >= 2;
-    case "draft": return !state.draft && state.players.length >= 2 && state.players.some((p) => !p.pool?.length);
-    case "roulette": return state.players.some((p) => !p.roulette);
-    case "contracts": return state.players.some((p) => !p.contract);
+/** Resolve group themes up front, including a playable common letter or region.
+ * Prefer groups that require the fewest loans and preserve a distinct lineup. */
+export function makeTheme(state: State, champs: ChampInfo[], key: string, now: number): Pending | undefined {
+  const t = THEMES[key];
+  const info = lookup(champs);
+  const groups = new Map<string, string[]>();
+  if (key === "mirror") {
+    const ids = new Set(champs.map(c => c.id));
+    for (const [region, list] of Object.entries(t.groups!)) groups.set(region, list.filter(c => ids.has(c)));
+  } else if (key === "letter") {
+    for (const { id } of champs) {
+      const initial = id[0].toUpperCase();
+      if (!groups.has(initial)) groups.set(initial, []);
+      groups.get(initial)!.push(id);
+    }
+  } else {
+    groups.set("", champs.filter(c => t.test([c.id], info)).map(c => c.id));
   }
+  const options = [...groups].flatMap(([group, fits]) => {
+    if (!fits.length) return [];
+    const assignment = themeAssignment(state, fits);
+    if (!assignment) return [];
+    const { loans, recommended } = assignment;
+    const cost = Object.keys(loans).length;
+    return [{ cost, value: { key, createdAt: now, group: group || undefined, fits, recommended, loans: cost ? loans : undefined } }];
+  });
+  const min = Math.min(...options.map(option => option.cost));
+  return pick(options.filter(option => option.cost === min))?.value;
 }
 
-/** Pre-game draw: picks an activity among those not already running, and sets it up. */
 export async function drawActivity(state: State) {
-  const free = (Object.keys(ACTIVITIES) as ActivityKey[]).filter((k) => canStartActivity(state, k));
-  if (!free.length || state.mode) throw new Error("Aucun mode disponible. Termine la partie avant le prochain tirage.");
+  const free = (Object.keys(ACTIVITIES) as ActivityKey[]).filter(k => canStartActivity(state, k));
+  if (!free.length) throw new Error("Termine le défi en cours et les étapes en attente avant un nouveau tirage.");
   const key = pick(free);
   const now = Date.now();
   const detail = await startActivity(state, key, now);
   state.activity = { key, detail, createdAt: now };
 }
 
-/** Sets up one activity (drawn, or chosen with a "Choix du mode" token). Returns what was drawn. */
-export async function startActivity(state: State, key: ActivityKey, now: number, themeKey?: string): Promise<string | undefined> {
+/** Every entry point (direct, wheel, token or map) uses the same guard. */
+export async function startActivity(
+  state: State, key: ActivityKey, now: number, themeKey?: string, fromMap = false, lookupBuild = buildLookup(),
+): Promise<string | undefined> {
+  if (!Object.hasOwn(ACTIVITIES, key) || !canStartActivity(state, key, fromMap))
+    throw new Error("Défi indisponible. Vérifie le groupe, le défi actif et les étapes en attente.");
   let detail: string | undefined;
   if (key === "theme") {
-    const t = themeKey ?? pick(Object.keys(THEMES));
-    await setTheme(state, t, now);
-    detail = THEMES[t].label;
+    const { champs } = await getChampions();
+    const keys = themeKey ? [themeKey] : shuffle(Object.keys(THEMES));
+    let theme: Pending | undefined;
+    for (const k of keys) {
+      if (!Object.hasOwn(THEMES, k)) throw new Error("Thème inconnu.");
+      theme = makeTheme(state, champs, k, now);
+      if (theme) break;
+    }
+    if (!theme) throw new Error("Ce thème ne permet pas de proposer un champion différent à chacun.");
+    state.theme = theme;
+    detail = THEMES[theme.key].label + (theme.group ? ` · ${theme.group}` : "");
   } else if (key === "draft") {
     const picks = drawDraft(state.players);
     state.draft = { createdAt: now, picks: Object.fromEntries(Object.entries(picks).map(([t, by]) => [t, { by }])) };
   } else if (key === "roulette") {
-    for (const p of state.players) if (!p.roulette) await drawRoulette(p);
+    const { champs } = await getChampions();
+    const players = state.players.map(p => p.pool?.length ? { ...p, pool: shuffle(p.pool) } : p);
+    const assignment = themeAssignment({ ...state, players, collectionOn: false }, shuffle(champs.map(c => c.id)));
+    if (!assignment) throw new Error("Impossible de proposer des champions distincts à tout le groupe.");
+    const draws: Record<string, Pending> = {};
+    for (const pl of state.players) {
+      const ids = [assignment.recommended[pl.puuid]];
+      draws[pl.puuid] = { ...rouletteDraw(ids, pl.pool?.length ? ids : undefined), createdAt: now };
+    }
+    state.chests = { createdAt: now, draws };
   } else {
-    for (const p of state.players) if (!p.contract) drawContract(p);
+    state.heist = { createdAt: now };
   }
+  if (key === "theme" || key === "roulette") await fillLoanBuilds(state, lookupBuild);
   return detail;
-}
-
-/** Sets the theme, and lends a fitting champion to collectors who own none. */
-export async function setTheme(state: State, key: string, now: number) {
-  state.theme = { key, createdAt: now };
-  const t = THEMES[key];
-  if (!state.collectionOn || t.perChamp === false) return;
-  const { champs } = await getChampions();
-  const byId = new Map(champs.map((c) => [c.id.toLowerCase(), c]));
-  const info = (c: string) => byId.get(c.toLowerCase());
-  const fits = champs.filter((c) => t.test([c.id], info)).map((c) => c.id);
-  const loans = themeLoans(state, fits);
-  if (Object.keys(loans).length) state.theme.loans = loans;
 }

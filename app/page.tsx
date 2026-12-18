@@ -14,6 +14,7 @@ import { CARD_RANKS, CHALLENGER_WINS, MAX_MARKS, type CardRankGain } from "@/lib
 import { champKey } from "@/lib/collection";
 import { RankChange, RankPanel } from "./card-progression";
 import { CardFrame, MasteryLight, MasterySeal, SheetFrame } from "./card-ornaments";
+import { HeistPanel, HeistPairs } from "./heist";
 import { Atlas } from "./map/Atlas";
 import { Dial, Halo, HexCore, HexLoader, Icon, MiniCore, RankEmblem, reduceMotion, type CoreMood, type IconName } from "./hextech";
 import { parseNote, type NoteIcon } from "@/lib/notes";
@@ -451,7 +452,7 @@ function Title({ icon, children }: { icon: IconName; children: React.ReactNode }
 const NOTE_ICON: Record<NoteIcon, IconName> = {
   penta: "penta", multikill: "bolt", capture: "card", build: "hammer", goal: "target", map: "map", streak: "flame",
   mvp: "star", rank: "climb", mastery: "crest", impose: "scroll", chest: "chest", ticket: "ticket", theme: "mask",
-  bet: "coin", draft: "users", king: "crown", contract: "eye", ban: "ban", order: "compass", villa: "trophy", mode: "crystal", fatigue: "hourglass",
+  bet: "coin", draft: "users", king: "crown", heist: "anchor", contract: "eye", ban: "ban", order: "compass", villa: "trophy", mode: "crystal", fatigue: "hourglass",
 };
 function NoteLine({ note }: { note: string }) {
   const { icon, text } = parseNote(note);
@@ -558,9 +559,9 @@ function EloLadder({ state }: { state: PublicState }) {
     ["challenge", "Kill ou assist", `+${g(R.xp.kill)} · max. ${g(R.xp.combatCap)}`],
     ["card", "Capture", `+${g(R.xp.capture)}`],
     ["hammer", "Stuff ou objectifs de rôle", `jusqu’à +${g(R.xp.build)}`],
-    ["compass", "Stuff de rencontre", `+${g(R.encounterXp)}`],
+    ["compass", "Rencontre à la place du stuff", `+${g(R.encounterXp)}`],
     ["star", "MVP", `+${g(R.xp.mvp)}`],
-    ["scroll", "Défis (contrat, thème, draft…)", `+${g(E.pointXp)} par point`],
+    ["scroll", "Défis (casse, thème, draft…)", `+${g(E.pointXp)} par point`],
     ["map", "Secret ou trésor 3D inédit", `+${g(state.eggRewards.xp)}`],
   ];
   const F = R.fatigue;
@@ -579,8 +580,9 @@ function EloLadder({ state }: { state: PublicState }) {
         ))}
       </div>
       <p className="muted small-note">
-        <Icon name="hourglass" size={14} /> Fatigue de champion : sur tes {F.window + 1} dernières games, dès la 2e sur le même champion, seul le gain de participation est réduit{" "}
-        {F.mult.slice(1).map((x) => `×${String(x).replace(".", ",")}`).join(", ")}. Aucune réduction avec une seule carte ou sur un choix imposé.{pool.length > 0 && ` Pas de fatigue pour ${pool.join(" et ")}.`}
+        <Icon name="hourglass" size={14} /> Rejouer le même champion réduit uniquement la participation.
+        Tu passes de {g(R.xp.game)} à {g(R.xp.game * F.mult[1])} Elo la deuxième fois, puis {g(R.xp.game * F.mult[2])} dès la troisième.
+        Un changement de champion suffit à récupérer. Aucun malus avec une seule carte ou sur un choix imposé.{pool.length > 0 && ` Pas de fatigue pour ${pool.join(" et ")}.`}
       </p>
       <div className="elo-ranks">
         {[...E.ranks].reverse().map((r) => (
@@ -665,7 +667,7 @@ function Chest({ state, me, send, busy }: Ctx) {
   const current = rolling ? shown : mine?.roulette?.key;
 
   const rerolls = mine?.rerolls ?? 0;
-  const locked = !!mine?.roulette && rerolls === 0;
+  const locked = !!mine?.chestBlock || (!!mine?.roulette && rerolls === 0);
   const open = async () => {
     if (!mine || rolling || busy || locked) return;
     setPhase("charge");
@@ -696,12 +698,12 @@ function Chest({ state, me, send, busy }: Ctx) {
       <h3>Coffre hextech</h3>
       <p className="muted" style={{ margin: 0 }}>
         {mine?.pool.length
-          ? `Un de tes champions (${mine.pool.join(" ou ")}) et un poste au hasard pour ta prochaine game.`
+          ? `Un de tes champions (${mine.pool.join(" ou ")}) et un poste bonus facultatif.`
           : "Un champion au hasard pour ta prochaine game."}{" "}
         Joué = +{state.points.roulettePlayed * 5} Elo, gagné avec = +{state.points.rouletteWin * 5} Elo en plus.
         {state.collectionOn && !mine?.pool.length && " Il compte pour ta collection, et une victoire avec lui capture sa carte (si tu l'as déjà, c'est un champion au hasard que tu n'as pas)."}
       </p>
-      <button className={`chest ${phase} ${locked ? "locked" : ""}`} onClick={open} disabled={!mine || locked} aria-label={locked ? `Coffre fermé jusqu'à ta prochaine game (actuel : ${current})` : current ? `Relancer le coffre avec une relance (actuel : ${current})` : "Ouvrir le coffre"}>
+      <button className={`chest ${phase} ${locked ? "locked" : ""}`} onClick={open} disabled={!mine || locked || busy || rolling} aria-label={mine?.chestBlock ?? (locked ? `Coffre fermé jusqu'à ta prochaine game (actuel : ${current})` : current ? `Relancer le coffre avec une relance (actuel : ${current})` : "Ouvrir le coffre")}>
         <Dial size={190} />
         {showPortrait ? (
           <div className="chest-portrait materialize" style={{ backgroundImage: `url(${loading(current!)})` }} />
@@ -710,8 +712,8 @@ function Chest({ state, me, send, busy }: Ctx) {
         )}
         <Halo fire={halo} gold={phase === "burst"} />
       </button>
-      <div className={`champ-name ${showPortrait ? "lock" : ""}`}>{current ?? "???"}</div>
-      {showPortrait && role && <div className="role-tag"><Icon name="globe" size={14} />Poste : {roleName(role)}</div>}
+      <div className={`champ-name ${showPortrait ? "lock" : ""}`}>{current ?? (mine?.chestBlock ? "En attente" : "???")}</div>
+      {showPortrait && role && <div className="role-tag"><Icon name="globe" size={14} />Bonus · {roleName(role)} pour une relance</div>}
       {showPortrait && state.collectionOn && !mine?.pool.length && (
         <div className="role-tag"><Icon name="scroll" size={14} />
           {mine?.collection?.cards.some((c) => c.champ.toLowerCase() === current!.toLowerCase()) ? "Déjà dans ta collection : gagne pour capturer un champion au hasard que tu n'as pas" : "Pas encore dans ta collection : gagne pour le capturer"}
@@ -719,20 +721,26 @@ function Chest({ state, me, send, busy }: Ctx) {
       )}
       <div className="muted">
         {!mine ? "Choisis qui tu es en haut pour ouvrir ton coffre."
+          : mine.chestBlock ? mine.chestBlock
           : !current ? "Touche le cristal pour ouvrir le coffre."
           : locked ? "Le coffre se rouvre après ta prochaine game."
           : `Touche le coffre pour utiliser une relance (${rerolls} restante${rerolls > 1 ? "s" : ""}).`}
       </div>
+      {mine?.deferredChest && <p className="small-note">Ton coffre {champLabel(state, mine.deferredChest.key)} reste disponible après ce défi.</p>}
+      {mine?.roulette && mine.loan && <LoanBuildInfo state={state} loan={mine.loan} />}
+      {state.active?.key === "roulette" && (
+        <button className="btn ghost small" disabled={busy} onClick={() => send("endChests", { createdAt: state.active?.createdAt })}>Terminer les coffres du groupe</button>
+      )}
       {mine && (
         <div className="rerolls" aria-label={`${rerolls} relance${rerolls > 1 ? "s" : ""} sur ${state.rerollMax}`}>
           {Array.from({ length: state.rerollMax }, (_, i) => <i key={i} className={i < rerolls ? "on" : ""} />)}
-          <span className="muted">Une relance en plus si tu es MVP, si tu gagnes avec ton champion du coffre ou si tu réussis ton contrat.</span>
+          <span className="muted">Gagne une relance en étant MVP ou en remportant la partie avec le champion du coffre.{!!mine.pool.length && " Le poste bonus en rapporte une de plus si tu joues ce champion."}</span>
         </div>
       )}
       {state.players.some((p) => p.roulette && p.puuid !== me) && (
         <div className="chips" style={{ justifyContent: "center" }}>
           {state.players.filter((p) => p.roulette && p.puuid !== me).map((p) => (
-            <span className="chip" key={p.puuid}>{p.gameName} : {p.roulette!.key}{p.roulette!.role ? ` ${roleName(p.roulette!.role)}` : ""}</span>
+            <span className="chip" key={p.puuid}>{p.gameName} : {p.roulette!.key}{p.roulette!.role ? ` · bonus ${roleName(p.roulette!.role)}` : ""}</span>
           ))}
         </div>
       )}
@@ -742,7 +750,9 @@ function Chest({ state, me, send, busy }: Ctx) {
 
 /** Portraits of the champions that fit a theme, so everyone can pick a compatible one. */
 function ThemeChamps({ state, themeKey, open: startOpen = false }: { state: PublicState; themeKey: string; open?: boolean }) {
-  const t = state.themes.find((x) => x.key === themeKey);
+  const theme = state.themes.find(x => x.key === themeKey);
+  const selected = state.theme?.key === themeKey ? state.theme.fits : undefined;
+  const t = theme && selected ? { ...theme, hint: undefined, groups: undefined, champs: state.champList.filter(c => selected.includes(c.id)) } : theme;
   const [open, setOpen] = useState(startOpen);
   const [q, setQ] = useState("");
   if (!t) return null;
@@ -821,8 +831,8 @@ function RegionGroups({ state, groups, open: startOpen }: { state: PublicState; 
 }
 
 /** Pick a champion: a fixed pool when there is one, every champion otherwise. */
-function ChampPick({ state, pool, value, onChange, label }: { state: PublicState; pool?: string[]; value: string; onChange: (v: string) => void; label: string }) {
-  const list = pool?.length ? state.champList.filter((c) => pool.includes(c.id)) : state.champList;
+function ChampPick({ state, pool, exclude = [], value, onChange, label }: { state: PublicState; pool?: string[]; exclude?: string[]; value: string; onChange: (v: string) => void; label: string }) {
+  const list = state.champList.filter(c => (!pool?.length || pool.includes(c.id)) && !exclude.includes(c.id));
   return <HexSelect searchable={list.length > 8} label={label} value={value} onChange={onChange} placeholder="Champion" options={list.map((c) => ({ value: c.id, label: c.name, img: icon(state.ddVersion, c.id) }))} />;
 }
 
@@ -831,42 +841,77 @@ function ReverseDraft({ state, me, send, busy }: Ctx) {
   const d = state.draft;
   const P = state.points;
   const fixed = state.players.filter((p) => p.pool.length);
+  const mine = state.players.find(p => p.puuid === me);
   return (
     <Holo>
       <p className="muted" style={{ marginTop: 0 }}>
-        Chacun choisit le champion d&apos;un autre pour sa prochaine game. Joué = +{P.draft * 5} Elo.
-        {fixed.length > 0 && ` Personne ne choisit pour ${fixed.map((p) => p.gameName).join(", ")}, mais ${fixed.length > 1 ? "ils choisissent" : "il choisit"} pour quelqu'un.`}
+        Un coéquipier choisit ton champion pour la prochaine partie en groupe. Joue-le pour gagner +{P.draft * 5} Elo.
+        {fixed.length > 0 && ` Avec un pool fixe, gagne les mêmes ${P.draft * 5} Elo en jouant ton pool si ton allié joue ton choix dans la même partie.`}
       </p>
       {d ? (
         <>
           <div className="stack">
             {Object.entries(d.picks).map(([target, slot]) => {
               const mineToPick = slot.by === me;
+              const reserved = state.players.find(p => p.puuid === target)?.reservedChampions ?? [];
               return (
                 <div key={target} className={`draft-row ${mineToPick ? "mine" : ""}`}>
                   <div>
                     <b>{name(state, target)}</b>
                     <div className="muted">choisi par {name(state, slot.by)}{mineToPick ? " (toi)" : ""}</div>
                   </div>
-                  {slot.champ && !mineToPick && <span className="draft-champ"><img src={icon(state.ddVersion, slot.champ)} alt="" />{state.champList.find((c) => c.id === slot.champ)?.name ?? slot.champ}</span>}
+                  {slot.champ && <span className="draft-champ"><img src={icon(state.ddVersion, slot.champ)} alt="" />{state.champList.find((c) => c.id === slot.champ)?.name ?? slot.champ}</span>}
                   {!slot.champ && !mineToPick && <span className="muted">en attente</span>}
-                  {mineToPick && (
+                  {mineToPick && !slot.champ && (
                     <div className="row">
-                      <ChampPick state={state} label={`Champion pour ${name(state, target)}`} value={choice[target] ?? slot.champ ?? ""} onChange={(v) => setChoice((c) => ({ ...c, [target]: v }))} />
-                      <button className="btn" disabled={busy || !(choice[target] ?? slot.champ)} onClick={() => send("draftPick", { target, champ: choice[target] ?? slot.champ })}>{slot.champ ? "Changer" : "Valider"}</button>
+                      <ChampPick state={state} exclude={reserved} label={`Champion pour ${name(state, target)}`} value={choice[target] ?? ""} onChange={(v) => setChoice((c) => ({ ...c, [target]: v }))} />
+                      <button className="btn" disabled={busy || !choice[target] || reserved.includes(choice[target])} onClick={() => send("draftPick", { target, champ: choice[target] })}>Valider</button>
                     </div>
                   )}
                 </div>
               );
             })}
           </div>
-          <button className="btn ghost" disabled={busy} onClick={() => send("cancelDraft")} style={{ marginTop: 12 }}>Annuler la draft</button>
+          {mine?.loan && <LoanBuildInfo state={state} loan={mine.loan} />}
+          <p className="small-note">Un choix validé est réservé. Si un joueur est absent, vous pouvez terminer la draft et libérer les choix restants.</p>
+          <button className="btn ghost" disabled={busy} onClick={() => send("cancelDraft", { createdAt: d.createdAt })}>Terminer la draft</button>
         </>
       ) : (
-        <button className="btn" disabled={busy || state.players.length < 2} onClick={() => send("newDraft")}>Tirer qui choisit pour qui</button>
+        <button className="btn" disabled={busy || !canLaunch(state, "draft")} onClick={() => send("newDraft")}>Tirer qui choisit pour qui</button>
       )}
     </Holo>
   );
+}
+
+const canLaunch = (state: PublicState, key: string) => state.activities.some(a => a.key === key && a.available);
+
+function Queue({ state, me }: Pick<Ctx, "state" | "me">) {
+  const personal = state.players.find(p => p.puuid === me)?.collection?.pendingSpots;
+  const encounters = state.mapSpots.filter(sp => sp.champ && personal?.includes(sp.id));
+  const modes = state.pendingModes ?? [];
+  if (!modes.length && !encounters.length) return null;
+  return <div className="defis-queue">
+    <b>En attente sur la carte</b>
+    {modes.map(m => <small key={m.id}>{m.name} · {m.label}</small>)}
+    {encounters.map(sp => <small key={sp.id}>{sp.name} · {champLabel(state, sp.champ!)}</small>)}
+    {!state.collectionOn ? <small>Lancez la collection pour activer ces étapes.</small>
+      : !state.active && <small>La synchro relancera le premier défi disponible.</small>}
+  </div>;
+}
+
+function PersonalOrders({ state, me }: Pick<Ctx, "state" | "me">) {
+  const orders = state.imposed.filter(x => x.target === me);
+  if (!orders.length) return null;
+  const loan = state.players.find(p => p.puuid === me)?.loan;
+  return <div className="defis-queue">
+    {orders.map(x => <div key={x.id}>
+      <b>{x.waiting ? "En attente" : x.reason === "map" ? "Rencontre facultative" : "Consigne active"}</b>
+      {x.reason === "map" ? <small>{x.from} · +{state.rules.encounterXp / state.elo.xpPerElo} Elo si son stuff est réussi. Seul le meilleur gain compte.</small>
+        : <small>{[x.champ && champLabel(state, x.champ), x.role && state.roles[x.role]].filter(Boolean).join(" · ")} · par {name(state, x.by)}</small>}
+      {x.build && <BuildRow state={state} build={x.build} />}
+      {!x.waiting && x.champ && loan && !x.build && <LoanBuildInfo state={state} loan={loan} />}
+    </div>)}
+  </div>;
 }
 
 const twoLines = (t: string) => {
@@ -878,14 +923,14 @@ const twoLines = (t: string) => {
 };
 
 /** Pre-game draw: a wheel that picks what spices up the next game. */
-function ActivityWheel({ state, send, busy }: Ctx) {
+function ActivityWheel({ state, me, send, busy }: Ctx) {
   const acts = state.activities;
   const n = acts.length, seg = 360 / n;
   const idx = (key?: string) => Math.max(0, acts.findIndex((a) => a.key === key));
   const rest = (key?: string) => 360 - (idx(key) * seg + seg / 2);
-  const [rot, setRot] = useState(() => (state.activity ? rest(state.activity.key) : 0));
+  const [rot, setRot] = useState(() => (state.active ? rest(state.active.key) : 0));
   const [spinning, setSpinning] = useState(false);
-  const cur = state.activity ?? (state.mode?.key ? { key: state.mode.key, label: state.mode.mode, detail: undefined } : undefined);
+  const cur = state.active;
   useEffect(() => {
     if (!spinning && cur) setRot((r) => r - (((r % 360) + 360) % 360) + rest(cur.key));
   }, [cur?.key]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -901,12 +946,12 @@ function ActivityWheel({ state, send, busy }: Ctx) {
     setTimeout(() => setSpinning(false), reduceMotion() ? 0 : 4200);
   };
 
-  const target: Record<string, string> = { theme: "theme-blk", draft: "draft-blk", bet: "bet-blk", roulette: "chest-blk", contracts: "contract-blk" };
+  const target: Record<string, string> = { theme: "theme-blk", draft: "draft-blk", roulette: "chest-blk", heist: "heist-blk" };
   const R = 120;
   const pt = (deg: number, r: number) => [Math.sin((deg * Math.PI) / 180) * r, -Math.cos((deg * Math.PI) / 180) * r];
   return (
     <Holo className="wheel-card">
-      <p className="muted" style={{ marginTop: 0 }}>Avant de lancer la game, la roue choisit ce qui va la pimenter. Un seul tirage par game.</p>
+      <p className="muted" style={{ marginTop: 0 }}>{state.players.length < 2 ? "Il faut au moins deux joueurs pour lancer un défi collectif." : "Un seul défi collectif à la fois. La carte et la roue attendent la fin du défi en cours."}</p>
       <div className="wheel-wrap">
         <span className="wheel-pointer" aria-hidden="true" />
         <svg className="wheel" viewBox="-130 -130 260 260" style={{ transform: `rotate(${rot}deg)`, transitionDuration: spinning ? "4s" : "0s" }} role="img" aria-label={cur ? `Tirage : ${cur.label}` : "Roue des activités"}>
@@ -928,13 +973,15 @@ function ActivityWheel({ state, send, busy }: Ctx) {
       </div>
       {cur && !spinning ? (
         <div className="wheel-result">
-          <b>{cur.label}{cur.detail ? ` : ${cur.detail}` : ""}</b>
-          <span className="muted">{acts.find((a) => a.key === cur.key)?.hint} Nouveau tirage après la prochaine game.</span>
+          <b>{state.mode?.mode ?? (cur.detail ? `${cur.label} · ${cur.detail}` : cur.label)}</b>
+          <span className="muted">{acts.find((a) => a.key === cur.key)?.hint} Les parties solo ne terminent pas ce défi.</span>
           <button className="btn ghost" onClick={() => document.querySelector(`.${target[cur.key]}`)?.scrollIntoView({ behavior: "smooth", block: "start" })}>Voir le défi</button>
         </div>
       ) : (
-        <button className="btn" disabled={busy || spinning || !!cur || state.players.length < 2} onClick={spin}>{spinning ? "La roue tourne…" : "Lancer la roue"}</button>
+        <button className="btn" disabled={busy || spinning || !!cur || !acts.some(a => a.available)} onClick={spin}>{spinning ? "La roue tourne…" : "Lancer la roue"}</button>
       )}
+      <Queue state={state} me={me} />
+      <PersonalOrders state={state} me={me} />
     </Holo>
   );
 }
@@ -942,7 +989,6 @@ function ActivityWheel({ state, send, busy }: Ctx) {
 function Defis(ctx: Ctx) {
   const { state, me, send, busy } = ctx;
   const mine = state.players.find((p) => p.puuid === me);
-  const [shown, setShown] = useState(false);
   const [theme, setTheme] = useState("");
   const P = state.points;
   /** Challenge points shown as the Elo they bring. */
@@ -962,66 +1008,47 @@ function Defis(ctx: Ctx) {
       <Chest {...ctx} />
       </section>
 
-      <section className="blk contract-blk">
-      <Title icon="eye">Contrat secret</Title>
-      <Holo>
-        <p className="muted" style={{ marginTop: 0 }}>Un objectif caché pour ta prochaine game, révélé à tous à la fin. Réussi = {elo(P.contract)}.</p>
-        {mine?.contract ? (
-          <>
-            <div className={`secret ${shown ? "shown" : ""}`} onClick={() => setShown(!shown)} role="button" tabIndex={0} onKeyDown={(e) => e.key === "Enter" && setShown(!shown)}>
-              <span>{mine.contract.label}</span>
-            </div>
-            <p className="muted">Touche pour révéler ou cacher. Ne montre pas ton écran.</p>
-            <button className="btn ghost" disabled={busy || !mine.rerolls} onClick={() => { setShown(false); send("resetContract"); }}>Changer de contrat · 1 relance ({mine.rerolls} dispo)</button>
-          </>
-        ) : (
-          <button className="btn" disabled={!mine || busy} onClick={() => send("contract")}>Piocher un contrat</button>
-        )}
-        {state.players.some((p) => p.hasContract && p.puuid !== me) && (
-          <div className="chips" style={{ marginTop: 10 }}>
-            {state.players.filter((p) => p.hasContract && p.puuid !== me).map((p) => (
-              <span className="chip" key={p.puuid}>{p.gameName} a un contrat</span>
-            ))}
-          </div>
-        )}
-      </Holo>
-
+      <section className="blk heist-blk">
+        <Title icon="anchor">Casse de Bilgewater</Title>
+        <Holo>
+          <HeistPanel state={state} me={me} busy={busy} onStart={() => send("heist")}
+            onCancel={() => send("cancelHeist", { createdAt: state.heist?.createdAt })} />
+          {mine?.contract?.label && <details className="small-note">
+            <summary>Dernier objectif privé en cours</summary><p>{mine.contract.label}</p>
+          </details>}
+        </Holo>
       </section>
+
       <section className="blk theme-blk">
       <Title icon="mask">Thème de la prochaine game</Title>
       <Holo>
         {state.theme ? (
           <>
             <h3>{state.theme.label}</h3>
-            <p className="muted" style={{ marginTop: 0 }}>Tous les joueurs de la villa dans la game doivent respecter le thème. Réussi = {elo(P.theme)} chacun.</p>
-            {state.theme.loans && Object.keys(state.theme.loans).length > 0 && (
+            <p className="muted" style={{ marginTop: 0 }}>Respectez le thème entre alliés pour gagner {elo(P.theme)} chacun. Les joueurs à pool fixe gardent leurs champions.</p>
+            {(state.theme.recommended || state.theme.loans) && (
               <div className="theme-loans">
-                <p className="small-note">Champion prêté pour ce thème (aucune carte qui colle dans la collection, il compte pour la collection) :</p>
-                {Object.entries(state.theme.loans).map(([pu, ch]) => {
-                  const pl = state.players.find((x) => x.puuid === pu);
-                  const av = pl && avatar(state, pl);
-                  return (
-                    <div className="loan-row" key={pu}>
-                      <span className="loan-who">
-                        {av ? <img className="loan-av" src={av} alt="" /> : <span className="loan-av loan-initial">{name(state, pu).slice(0, 1)}</span>}
-                        <b>{name(state, pu)}</b>
-                      </span>
-                      <span className="loan-arrow" aria-hidden>→</span>
-                      <span className="draft-champ"><img src={icon(state.ddVersion, ch)} alt="" />{state.champList.find((c) => c.id === ch)?.name ?? ch}</span>
-                    </div>
-                  );
-                })}
+                <p className="small-note">Composition possible sans doublon. Les prêts ne durent que le temps du défi.</p>
+                {Object.entries(state.theme.recommended ?? state.theme.loans ?? {}).map(([pu, ch]) => (
+                  <div className="loan-row" key={pu}>
+                    <span className="loan-who"><b>{name(state, pu)}</b></span>
+                    <span className="loan-arrow" aria-hidden>→</span>
+                    <span className="draft-champ"><img src={icon(state.ddVersion, ch)} alt="" />{champLabel(state, ch)}</span>
+                    {state.theme?.loans?.[pu] && <small>Prêt</small>}
+                  </div>
+                ))}
               </div>
             )}
+            {mine?.loan && <LoanBuildInfo state={state} loan={mine.loan} />}
             <ThemeChamps state={state} themeKey={state.theme.key} open />
-            <button className="btn ghost" disabled={busy} onClick={() => send("cancelTheme")}>Annuler le thème</button>
+            <button className="btn ghost" disabled={busy} onClick={() => send("cancelTheme", { createdAt: state.theme?.createdAt })}>Annuler le thème</button>
           </>
         ) : (
           <>
             <div className="row">
               <HexSelect label="Thème" value={theme} onChange={setTheme}
                 options={[{ value: "", label: "Au hasard" }, ...state.themes.map((t) => ({ value: t.key, label: t.label }))]} />
-              <button className="btn" disabled={busy} onClick={() => send("theme", { key: theme })}>Imposer</button>
+              <button className="btn" disabled={busy || !canLaunch(state, "theme")} onClick={() => send("theme", { key: theme })}>Imposer</button>
             </div>
             {theme && <ThemeChamps key={theme} state={state} themeKey={theme} />}
           </>
@@ -1082,6 +1109,22 @@ function BuildRow({ state, build, label }: { state: PublicState; build: Build; l
   );
 }
 
+function LoanBuildInfo({ state, loan }: { state: PublicState; loan: NonNullable<PublicState["players"][number]["loan"]> }) {
+  const items = useItemNames(state.ddVersion);
+  const runes = useRunes(state.ddVersion);
+  const build = loan.build;
+  const key = build?.runes?.primary[0];
+  const keystone = key && (runes[key]?.name ?? build.runes?.primaryNames?.[0] ?? `Rune ${key}`);
+  return <div className="loan-build">
+    <strong>Prêt de {champLabel(state, loan.champ)} · une partie</strong>
+    {build ? <>
+      <BuildRow state={state} build={build} />
+      <small>{[keystone, ...build.items.map(id => items[id] ?? `Objet ${id}`)].filter(Boolean).join(" · ")}</small>
+      <small>+{state.rules.xp.build / state.elo.xpPerElo} Elo pour le stuff temporaire. Deux objets avant 25 min, trois ensuite{keystone ? ", avec la rune indiquée" : ""}.</small>
+    </> : <small>Stuff temporaire indisponible. La prochaine synchro réessaiera. Le champion reste jouable.</small>}
+  </div>;
+}
+
 /** Pick one of a champion's builds (items + runes), in a dropdown. */
 function BuildChoice({ state, champ, value, onChange, exclude = [] }: { state: PublicState; champ?: string; value: string; onChange: (v: string) => void; exclude?: string[] }) {
   const b = useBuilds(champ);
@@ -1108,23 +1151,31 @@ function ImposeForm({ state, send, busy, me, kind }: Ctx & { kind: "mvpOrder" | 
   const [champ, setChamp] = useState("");
   const [role, setRole] = useState("");
   const [build, setBuild] = useState("");
-  const fixed = kind === "mvpOrder" ? state.mvpOrder?.target : undefined;
-  const who = fixed ?? target;
-  const pool = state.players.find((p) => p.puuid === who)?.pool;
+  const fixedTarget = kind === "mvpOrder" ? state.mvpOrder?.target : undefined;
+  const who = fixedTarget ?? target;
+  const recipient = state.players.find(p => p.puuid === who);
+  const pool = recipient?.pool;
+  const blocked = recipient?.orderBlock;
+  const buildAllowed = !recipient?.buildBlock;
+  const taken = recipient?.reservedChampions ?? [];
   const submit = async () => {
-    if (await send(kind, { target: who, champ, role, build })) { setChamp(""); setRole(""); setBuild(""); setTarget(""); }
+    if (await send(kind, { target: who, champ, role, build: buildAllowed ? build : undefined })) { setChamp(""); setRole(""); setBuild(""); setTarget(""); }
   };
   return (
     <div className="stack">
-      {!fixed && (
-        <HexSelect label="Qui ?" placeholder="Choisis un joueur" value={target} onChange={setTarget}
+      {!fixedTarget && (
+        <HexSelect label="Qui ?" placeholder="Choisis un joueur" value={target} onChange={v => { setTarget(v); setChamp(""); setBuild(""); setRole(""); }}
           options={state.players.filter((p) => p.puuid !== me).map((p) => ({ value: p.puuid, label: p.gameName }))} />
       )}
-      <ChampPick state={state} pool={pool} value={champ} onChange={(v) => { setChamp(v); setBuild(""); }} label="Champion (facultatif)" />
-      <HexSelect label="Rôle (facultatif)" placeholder="Rôle" value={role} onChange={setRole}
-        options={[{ value: "", label: "Libre" }, ...ROLE_IDS.map((r) => ({ value: r, label: state.roles[r] ?? r }))]} />
-      {champ && <BuildChoice state={state} champ={champ} value={build} onChange={setBuild} />}
-      <button className="btn gold" disabled={busy || !who || (!champ && !role)} onClick={submit}>Imposer</button>
+      {blocked ? <p className="muted" role="status">{blocked}</p> : <>
+        <ChampPick state={state} pool={pool} exclude={taken} value={champ} onChange={(v) => { setChamp(v); setBuild(""); }} label="Champion (facultatif)" />
+        <HexSelect label="Rôle (facultatif)" placeholder="Rôle" value={role} onChange={setRole}
+          options={[{ value: "", label: "Libre" }, ...ROLE_IDS.map((r) => ({ value: r, label: state.roles[r] ?? r }))]} />
+        {champ && (recipient?.buildBlock
+          ? <p className="small-note">{recipient.buildBlock}</p>
+          : <BuildChoice state={state} champ={champ} value={build} onChange={setBuild} />)}
+        <button type="button" className="btn gold" disabled={busy || !who || (!champ && !role) || taken.includes(champ)} onClick={submit}>Imposer</button>
+      </>}
     </div>
   );
 }
@@ -1140,9 +1191,9 @@ function FatiguePanel({ state }: { state: PublicState }) {
       <Title icon="hourglass">Fatigue des champions</Title>
       <Holo>
         <p className="muted" style={{ marginTop: 0 }}>
-          Si tu as plusieurs cartes, rejouer un champion de tes {F.window} dernières parties multiplie le gain de participation par {x(F.mult[1])}
-          {F.mult.length > 2 && <> (et par {x(F.mult[2])} s&apos;il était sur les {F.window})</>}. Jouer d&apos;autres champions le repose.
-          Un champion imposé (coffre, draft, imposition) ne compte pas{pool.length > 0 && <>, et {pool.join(" et ")} n&apos;est jamais fatigué</>}.
+          Si tu as plusieurs cartes, ta participation passe à {x(F.mult[1])} la deuxième fois de suite sur le même champion et à {x(F.mult[2])} dès la troisième.
+          Joue une fois un autre champion pour le reposer. Les choix imposés et les prêts sont épargnés par la fatigue.
+          {pool.length > 0 && <> Aucune fatigue pour {pool.join(" et ")}.</>}
         </p>
         {rows.length === 0 ? (
           <p className="muted" style={{ marginBottom: 0 }}>Aucun champion fatigué en ce moment.</p>
@@ -1154,7 +1205,7 @@ function FatiguePanel({ state }: { state: PublicState }) {
                   <img src={icon(state.ddVersion, r.champ)} alt="" width={26} height={26} style={{ borderRadius: "50%" }} />
                   <span>
                     <b>{r.who}</b> · {champLabel(state, r.champ)}
-                    <small className="muted"> joué {r.games} fois sur ses {F.window} dernières games, reposé après {r.restIn} game{r.restIn > 1 ? "s" : ""} sur un autre champion</small>
+                    <small className="muted"> joué {r.games === F.window ? "au moins " : ""}{r.games} fois de suite · reposé après un changement</small>
                   </span>
                 </span>
                 <b className="fatigue-mult">Participation {x(r.mult)}</b>
@@ -1182,7 +1233,7 @@ function CardTile({ state, card, onOpen }: { state: PublicState; card: CardT; on
       <span className="card-tier">{tier}</span>
       {origin && <span className="card-from" title={origin}><Icon name="star" size={13} />Départ</span>}
       {penalty && (
-        <span className="card-fatigue" title={`Joué ${card.fatigue.games} fois sur tes ${state.rules.fatigue.window} dernières parties. ${penalty} à la prochaine partie.`}>
+        <span className="card-fatigue" title={`Joué ${card.fatigue.games === state.rules.fatigue.window ? "au moins " : ""}${card.fatigue.games} fois de suite. ${penalty} à la prochaine partie.`}>
           <Icon name="hourglass" size={13} />×{String(card.fatigue.mult).replace(".", ",")}
         </span>
       )}
@@ -1402,7 +1453,7 @@ function ModeChoice({ state, send, busy }: Ctx) {
   const [theme, setTheme] = useState("");
   return (
     <div className="mode-choice">
-      <p className="muted" style={{ marginTop: 0 }}>Choisis le mode de la prochaine game : il est lancé tout de suite pour toute la villa.</p>
+      <p className="muted" style={{ marginTop: 0 }}>{state.active ? `Déjà en cours · ${state.active.label}. Ton jeton reste disponible.` : "Choisis le prochain défi collectif de la villa."}</p>
       {state.rules.modes.map((m) => (
         <div key={m.key} className="mode-row">
           <div><b>{m.label}</b><div className="muted small-note">{m.hint}</div></div>
@@ -1410,7 +1461,7 @@ function ModeChoice({ state, send, busy }: Ctx) {
             <HexSelect label="Thème" value={theme} onChange={setTheme}
               options={[{ value: "", label: "Au hasard" }, ...state.themes.map((t) => ({ value: t.key, label: t.label }))]} />
           )}
-          <button className="btn small" disabled={busy || !!state.mode || !!state.activity || (m.key === "draft" && !!state.draft) || (m.key === "theme" && !!state.theme)}
+          <button className="btn small" disabled={busy || !m.available}
             onClick={() => send("useMode", { mode: m.key, theme: m.key === "theme" ? theme : undefined })}>Lancer</button>
         </div>
       ))}
@@ -1511,6 +1562,7 @@ function GiftPanel({ state, me, busy, send, gifts }: Ctx & { gifts: string[] }) 
   const [picked, pick] = useState("");
   const [target, setTarget] = useState("");
   const champ = gifts.includes(picked) ? picked : "";
+  const sent = state.players.find(p => p.puuid === me)?.collection?.giftsSent ?? 0;
   const collectors = state.players.filter(p => p.puuid !== me && !p.pool.length);
   const recipient = collectors.find(p => p.puuid === target);
   const owns = (p: typeof collectors[number]) => p.collection?.cards.some(c => champKey(c.champ) === champKey(champ));
@@ -1523,6 +1575,7 @@ function GiftPanel({ state, me, busy, send, gifts }: Ctx & { gifts: string[] }) 
   return <section className="blk">
     <Title icon="card">Cartes à offrir ({gifts.length})</Title>
     <Holo className="stack">
+      {!!sent && <p className="small-note">{sent} carte{sent > 1 ? "s offertes" : " offerte"} · chaque don compte pour le trophée Grand collectionneur.</p>}
       {!gifts.length ? <span className="muted">Tes captures apparaîtront ici après la synchro. Tu pourras les offrir à un coéquipier qui collectionne les champions.</span> : <>
         <div className="row wrap">
           {gifts.map((g, i) => <button key={g + i} className={`chip-btn row ${champ === g ? "on" : ""}`}
@@ -1598,7 +1651,7 @@ function CollectionTab(ctx: Ctx & { editRoles: () => void }) {
   const pct = (x: number) => `${Math.round(x * 100)} %`;
   const isPool = !!mine?.pool.length;
   const starterLabel = mine?.starterRole && state.roles[mine.starterRole];
-  const needsStarter = isPool ? !col?.cards.length : !col?.starter;
+  const needsStarter = isPool ? mine?.pool.some(ch => !col?.cards.some(c => champKey(c.champ) === champKey(ch))) : !col?.starter;
   const nameOf = (puuid?: string) => name(state, puuid);
 
   if (!state.collectionOn) {
@@ -1635,12 +1688,13 @@ function CollectionTab(ctx: Ctx & { editRoles: () => void }) {
 
   return (
     <div className="layout coll-layout">
-      {state.mode && (
+      {(state.active || !!state.pendingModes?.length || !!col?.pendingSpots.length) && (
         <Holo className="gold wide">
-          <div className="row spread">
-            <span><b>{nameOf(state.mode.by)}</b> impose le mode : <b>{state.mode.mode}</b></span>
-            <button className="btn ghost small" disabled={busy} onClick={() => send("clearMode")}>Terminé</button>
-          </div>
+          {state.active && <div className="row spread wrap">
+            <span>Défi collectif · <b>{state.mode?.mode ?? state.active.detail ?? state.active.label}</b></span>
+            {state.mode && <button className="btn ghost small" disabled={busy} onClick={() => send("clearMode", { createdAt: state.active?.createdAt })}>Terminer ce mode</button>}
+          </div>}
+          <Queue state={state} me={me} />
         </Holo>
       )}
 
@@ -1738,15 +1792,15 @@ function CollectionTab(ctx: Ctx & { editRoles: () => void }) {
 
       {state.imposed.length > 0 && (
         <section className="blk">
-          <Title icon="scroll">Impositions pour la prochaine partie</Title>
+          <Title icon="scroll">Consignes et rencontres</Title>
           <Holo>
             {state.imposed.map((x) => (
               <div key={x.id} className="ledger-row">
                 <span>
-                  <b>{nameOf(x.target)}</b>{" "}
+                  <b>{nameOf(x.target)}</b> {x.waiting && <b>· En attente </b>}
                   <span className="muted">
                     {x.reason === "map"
-                      ? `stuff le plus joué de ${x.from ?? "la rencontre"}, quel que soit le champion`
+                      ? `stuff facultatif de ${x.from ?? "la rencontre"} · +${R.encounterXp / state.elo.xpPerElo} Elo`
                       : <>{[x.champ && champLabel(state, x.champ), x.role && (state.roles[x.role] ?? x.role)].filter(Boolean).join(", ")} (par {nameOf(x.by)}{x.reason === "mvp" ? ", MVP" : ""})</>}
                   </span>
                   {x.build && <> <BuildRow state={state} build={x.build} /></>}
@@ -1754,7 +1808,7 @@ function CollectionTab(ctx: Ctx & { editRoles: () => void }) {
                 <button className="btn ghost small" disabled={busy} onClick={() => send("cancelImpose", { id: x.id })}>Retirer</button>
               </div>
             ))}
-            <p className="muted" style={{ marginBottom: 0 }}>Un champion imposé compte même s'il n'est pas dans ta collection.</p>
+            <p className="muted" style={{ marginBottom: 0 }}>Une consigne en attente est conservée. Seul le meilleur gain entre rencontre, stuff et objectifs de poste est versé.</p>
           </Holo>
         </section>
       )}
@@ -1790,7 +1844,8 @@ function CollectionTab(ctx: Ctx & { editRoles: () => void }) {
               ))}
             </div>
           )}
-          {mine.allowed && mine.allowed.length > (col?.cards.length ?? 0) && (
+          {mine.loan && <LoanBuildInfo state={state} loan={mine.loan} />}
+          {!mine.loan && mine.allowed && mine.allowed.length > (col?.cards.length ?? 0) && (
             <p className="muted">Pour la prochaine partie, tu peux aussi jouer : {mine.allowed.filter((a) => !col?.cards.some((c) => c.champ === a)).map((a) => champLabel(state, a)).join(", ")}.</p>
           )}
         </section>
@@ -1998,6 +2053,7 @@ function GameSheet({ state, m, n, onClose, onReplay }: { state: PublicState; m: 
         </div>
         <div className="champ-body">
           <button className="btn small" onClick={onReplay}>Rejouer le bilan</button>
+          {m.heist && <HeistPairs state={state} result={m.heist} />}
           <h4>La villa</h4>
           {m.tracked.map((t) => (
             <article key={t.puuid} className={`gd-player ${t.win ? "w" : "l"}`}>
@@ -2220,7 +2276,7 @@ function Admin({ state, send, busy, setMsg, open }: Ctx & { open: (id: number) =
                 <div className="special">
                   <label className="muted" htmlFor={`pool-${p.puuid}`}>Champions imposés (séparés par des virgules, vide = tous)</label>
                   <input id={`pool-${p.puuid}`} className="field" placeholder="Veigar, Urgot" value={poolText} onChange={(e) => setPoolText(e.target.value)} />
-                  <p className="muted" style={{ margin: 0, fontSize: 13 }}>En mode collection, seuls les champions de ce pool ou les choix imposés rapportent de l’Elo. La roulette tire un de ces champions et un poste. Les contrats sont adaptés au pool.</p>
+                  <p className="muted" style={{ margin: 0, fontSize: 13 }}>En mode collection, seuls les champions de ce pool ou les choix imposés rapportent de l’Elo. Le coffre tire un champion du pool. Le poste bonus rapporte une relance. En draft, tu choisis pour un allié.</p>
                   <div className="row wrap">
                     <button className={`chip-btn ${p.birthday ? "on" : ""}`} disabled={busy} onClick={() => send("setSpecial", { puuid: p.puuid, birthday: !p.birthday })} aria-pressed={p.birthday}><Icon name="cake" size={14} /> Anniversaire</button>
                     <button className="btn gold" disabled={busy} onClick={async () => { if (await send("setSpecial", { puuid: p.puuid, pool: poolText.split(",").map((x) => x.trim()) })) { setSpecial(undefined); setMsg({ ok: true, text: `Réglages de ${p.gameName} enregistrés` }); } }}>Enregistrer</button>

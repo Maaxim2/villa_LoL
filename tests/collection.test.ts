@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { cardRankGain, cardStanding, CARD_RANKS, MAX_TIER } from "../lib/card-rank";
-import { receiveCard } from "../lib/collection";
+import { receiveCard, reservedChampions } from "../lib/collection";
 import { addCapture, addXp, allowedChamps, themeLoans, champLevel, CAPTURE, FATIGUE, fatigueList, fatigueOf, captureMods, captureOdds, gameCounts, goalResults, involvements, rollCaptures, XP, XP_PER_POINT } from "../lib/collection";
 import { processMatch, scoreFor, totals } from "../lib/challenges";
 import { trophiesView } from "../lib/trophies";
@@ -241,6 +241,7 @@ describe("weekend balance", () => {
     const t = s.matches[0].tracked[0];
     const total = t.rewards!.reduce((sum, r) => sum + r.xp, 0);
     expect(t.rewards!.filter((r) => r.label === "Rencontre")).toHaveLength(1);
+    expect(t.rewards!.some(r => r.label.startsWith("Stuff"))).toBe(false);
     expect(total).toBe(t.xp);
     expect(s.players[0].collection!.cards[0].xp).toBe(total);
     expect(s.players[0].collection!.xp).toBe(total);
@@ -505,9 +506,24 @@ describe("wild captures and fatigue panel", () => {
     expect(fatigueList(s, s.players[0])).toEqual([]);
     addCapture(s.players[0], "Darius", 15_000);
     // One game on Garen: playing it again next is the 2nd out of 3.
-    expect(fatigueList(s, s.players[0])).toEqual([{ champ: "Garen", games: 1, mult: FATIGUE.mult[1], restIn: 2 }]);
+    expect(fatigueList(s, s.players[0])).toEqual([{ champ: "Garen", games: 1, mult: FATIGUE.mult[1], restIn: 1 }]);
     solo("Darius", 20_000);
-    expect(fatigueList(s, s.players[0]).find((f) => f.champ === "Garen")?.restIn).toBe(1);
+    expect(fatigueList(s, s.players[0]).map(f => f.champ)).toEqual(["Darius"]);
+    expect(fatigueOf(s, s.players[0], "Garen").mult).toBe(1);
     expect(fatigueList(s, s.players[2])).toEqual([]);
   });
+});
+
+it("ne réserve que les champions indispensables à trois pools qui se recoupent", () => {
+  const champs = ["Veigar", "Urgot", "Lux", "Garen"];
+  const pools = Array.from({ length: 15 }, (_, i) => champs.filter((_, n) => (i + 1) & (1 << n)));
+  const s = defaultState();
+  // Compare to all legal lineups for every combination of three non-empty pools.
+  for (const a of pools) for (const b of pools) for (const c of pools) {
+    const lineups = a.flatMap(x => b.flatMap(y => c.map(z => new Set([x, y, z])))).filter(set => set.size === 3);
+    if (!lineups.length) continue;
+    const forced = champs.filter(champ => lineups.every(set => set.has(champ)));
+    s.players = [a, b, c].map((pool, i) => ({ puuid: String(i), gameName: String(i), tagLine: "EUW", pool }));
+    expect(reservedChampions(s, "collector").sort()).toEqual(forced.sort());
+  }
 });

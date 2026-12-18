@@ -1,8 +1,10 @@
-import { processMatch } from "./challenges";
+import { mainAccounts, processMatch } from "./challenges";
 import { getChampions, lookup } from "./ddragon";
 import { getKills, getMatch, getMatchIds, getProfileIcon, RiotError, type KillEvent } from "./riot";
 import { fillCards, presetFor, resolveSpots, teamRewards } from "./collection-server";
-import type { CaptureRoll } from "./collection";
+import { matchPlans, type CaptureRoll } from "./collection";
+import { activeGroup } from "./game-plan";
+import { matchHeist } from "./heist";
 import { loadState, riotKey, saveState } from "./state";
 import type { State } from "./types";
 
@@ -39,47 +41,53 @@ export async function syncAll(force = false, current?: State) {
     matches.sort((a, b) => a.start - b.start);
 
     // Collection: who killed whom (timeline), and the captures already drawn live by the overlays.
-    const extra = new Map<string, { kills?: KillEvent[]; presets: Record<string, CaptureRoll[]> }>();
-    let waiting: string | undefined;
-    if (state.collectionOn) {
-      const ours = new Set(state.players.flatMap((p) => [p.puuid, ...(p.alts ?? []).map((a) => a.puuid)]));
-      for (const [i, m] of matches.entries()) {
-        let kills: KillEvent[] | undefined;
-        let why = "";
-        try {
-          kills = await getKills(regional, m.id, key);
-        } catch (e) {
-          why = e instanceof RiotError ? e.message : String(e);
-        }
-        const presets: Record<string, CaptureRoll[]> = {};
-        let missing = false;
-        for (const p of m.participants.filter((x) => ours.has(x.puuid))) {
-          const main = state.players.find((pl) => pl.puuid === p.puuid || pl.alts?.some((a) => a.puuid === p.puuid))!;
-          const pre = await presetFor(main.puuid, p.champion, m.start, state.weekend?.id);
-          if (pre) presets[main.puuid] = pre;
-          if ((pre?.filter(r => r.kind === "kill").length ?? 0) < p.kills ||
-              (pre?.filter(r => r.kind === "assist").length ?? 0) < p.assists) missing = true;
-        }
-        // A complete overlay is enough even before Riot publishes its timeline.
-        if (!kills?.length && missing && m.duration >= 300 && Date.now() - (m.start + m.duration * 1000) < TIMELINE_WAIT_MS) {
-          waiting = `Détail des kills indisponible chez Riot${why ? " (" + why + ")" : ""}. Relance la Synchro dans quelques minutes pour les captures.`;
-          matches.splice(i);
-          break;
-        }
-        // Timeline puuids of linked accounts count for the main player.
-        const alias = (x?: string) => state.players.find((pl) => pl.alts?.some((a) => a.puuid === x))?.puuid ?? x;
-        extra.set(m.id, { kills: kills?.map((e) => ({ ...e, killer: alias(e.killer), victim: alias(e.victim)!, assisters: e.assisters.map((a) => alias(a)!) })), presets });
-      }
-    }
-
     const { champs } = await getChampions();
     const info = lookup(champs);
-    const champions = champs.map((c) => c.id);
-    for (const m of matches) processMatch(state, m, info, Math.random, { ...extra.get(m.id), champions });
+    const champions = champs.map(c => c.id);
+    let waiting: string | undefined;
+    const ours = new Set(state.players.flatMap(p => [p.puuid, ...(p.alts ?? []).map(a => a.puuid)]));
+    const processed = new Set<string>();
+    for (const m of matches) {
+      if (!state.collectionOn || m.duration < 300) {
+        processMatch(state, m, info);
+        continue;
+      }
+      let kills: KillEvent[] | undefined;
+      let why = "";
+      try {
+        kills = await getKills(regional, m.id, key);
+      } catch (e) {
+        why = e instanceof RiotError ? e.message : String(e);
+      }
+      const presets: Record<string, CaptureRoll[]> = {};
+      let missing = false;
+      for (const p of m.participants.filter((x) => ours.has(x.puuid))) {
+        const main = state.players.find((pl) => pl.puuid === p.puuid || pl.alts?.some((a) => a.puuid === p.puuid))!;
+        const pre = await presetFor(main.puuid, p.champion, m.start, state.weekend?.id);
+        if (pre) presets[main.puuid] = pre;
+        if ((pre?.filter(r => r.kind === "kill").length ?? 0) < p.kills ||
+            (pre?.filter(r => r.kind === "assist").length ?? 0) < p.assists) missing = true;
+      }
+      // Overlay rolls can replace missing captures, never a duo timeline.
+      let missingHeist = false;
+      if (activeGroup(state, m.start)?.key === "heist") {
+        const mapped = mainAccounts(state, m, kills);
+        const tracked = mapped.match.participants.filter(p => ours.has(p.puuid));
+        const { counts, grouped } = matchPlans(state, tracked, m.start);
+        missingHeist = grouped && tracked.every(p => counts(p.puuid)) && !matchHeist(mapped.match, tracked, mapped.kills);
+      }
+      if (((!kills?.length && missing) || missingHeist) && Date.now() - (m.start + m.duration * 1000) < TIMELINE_WAIT_MS) {
+        waiting = `Détail des kills indisponible chez Riot${why ? " (" + why + ")" : ""}. Relance la synchro dans quelques minutes pour ${missingHeist ? "le casse de Bilgewater" : "les captures"}.`;
+        break;
+      }
+      processMatch(state, m, info, Math.random, { kills, presets, champions });
+      processed.add(m.id);
+    }
     if (state.collectionOn) {
       await fillCards(state);
       const notes = [...(await resolveSpots(state)), ...(await teamRewards(state))];
-      if (notes.length && state.matches[0]) state.matches[0].notes.push(...notes);
+      const latest = state.matches.find(m => processed.has(m.id));
+      if (notes.length && latest) latest.notes.push(...notes);
     }
     // Fill in summoner icons for players who have no game yet.
     const platform = [...ids, ...state.processed][0]?.split("_")[0];

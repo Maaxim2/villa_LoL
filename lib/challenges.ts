@@ -1,5 +1,8 @@
 import { eloOf, rankOf } from "./elo";
-import { addCapture, applyCollection, gameCounts, goalsFor, isGivenChamp, XP_PER_POINT, type CollectionInput } from "./collection";
+import { addCapture, applyCollection, champKey, collectionSize, goalsFor, isGivenChamp, matchPlans, XP_PER_POINT, type CollectionInput } from "./collection";
+import { finishGroup } from "./game-plan";
+import { matchHeist, weakestPair } from "./heist";
+import { contractDef, LEGACY_CONTRACT_POINTS } from "./legacy-contracts";
 import type {
   ChampInfo,
   LedgerEntry,
@@ -14,95 +17,9 @@ import type {
 /* Pools                                                               */
 /* ------------------------------------------------------------------ */
 
-type Test = (p: PartSummary, m: MatchSummary) => boolean;
-
 const minutes = (m: MatchSummary) => Math.max(1, m.duration / 60);
-const teammates = (p: PartSummary, m: MatchSummary) =>
-  m.participants.filter((x) => x.teamId === p.teamId);
-
-export const CONTRACTS: Record<string, { label: string; test: Test }> = {
-  pacifist: {
-    label: "Gagner avec au moins une assist et deux fois plus d’assists que de kills",
-    test: (p) => p.win && p.assists > 0 && p.assists >= p.kills * 2,
-  },
-  pinks: { label: "Acheter au moins 4 Pink wards", test: (p) => p.pinks >= 4 },
-  clean: {
-    label: "Faire 5 kills ou + en mourant 3 fois max",
-    test: (p) => p.kills >= 5 && p.deaths <= 3,
-  },
-  carry: {
-    label: "Finir top dégâts de ton équipe",
-    test: (p, m) => teammates(p, m).every((t) => t.damage <= p.damage),
-  },
-  tank: {
-    label: "Finir celui qui a le plus encaissé de ton équipe",
-    test: (p, m) => teammates(p, m).every((t) => t.damageTaken <= p.damageTaken),
-  },
-  farmer: { label: "Atteindre 7 CS/min", test: (p, m) => p.cs / minutes(m) >= 7 },
-  hunter: { label: "Faire un solo kill", test: (p) => p.soloKills >= 1 },
-  eye: { label: "Score de vision supérieur à 1,5/min", test: (p, m) => p.vision / minutes(m) >= 1.5 },
-  multi: { label: "Faire au moins un double kill", test: (p) => p.doubles >= 1 },
-  everywhere: { label: "Participer à 65% des kills de l'équipe", test: (p) => p.killParticipation >= 0.65 },
-  demolition: { label: "Détruire 2 tours toi-même", test: (p) => p.turrets >= 2 },
-  survivor: { label: "Mourir 2 fois maximum", test: (p) => p.deaths <= 2 },
-  rich: {
-    label: "Finir le plus riche de ton équipe",
-    test: (p, m) => teammates(p, m).every((t) => t.gold <= p.gold),
-  },
-  ccKing: { label: "Infliger 30s de contrôle", test: (p) => p.ccTime >= 30 },
-};
-
-/* ------------------------------------------------------------------ */
-/* Champion-specific challenges, for players with a fixed pool          */
-/* ------------------------------------------------------------------ */
 
 export const ROLES: Record<string, string> = { TOP: "Top", JUNGLE: "Jungle", MIDDLE: "Mid", BOTTOM: "ADC", UTILITY: "Support" };
-
-type Def = { key: string; label: string; test: Test };
-const topOfTeam = (f: (x: PartSummary) => number): Test => (p, m) => teammates(p, m).every((t) => f(t) <= f(p));
-
-/** Signature challenges (harder, used for the secret contracts of fixed-pool players). */
-const SIGNATURE: Record<string, Def[]> = {
-  veigar: [
-    { key: "cage", label: "La cage ! 25s de contrôle infligé", test: (p) => p.ccTime >= 25 },
-    { key: "evil", label: "Top dégâts de la game", test: (p, m) => m.participants.every((t) => t.damage <= p.damage) },
-    { key: "stacks", label: "12 kills ou plus", test: (p) => p.kills >= 12 },
-    { key: "burst", label: "Faire un solo kill", test: (p) => p.soloKills >= 1 },
-    { key: "tiny", label: "Gagner en mourant 3 fois max", test: (p) => p.win && p.deaths <= 3 },
-    { key: "nuke", label: "30k dégâts aux champions", test: (p) => p.damage >= 30000 },
-  ],
-  urgot: [
-    { key: "exec", label: "Deux solo kills (exécution !)", test: (p) => p.soloKills >= 2 },
-    { key: "wall", label: "Encaisser 35k dégâts", test: (p) => p.damageTaken >= 35000 },
-    { key: "towers", label: "Détruire 2 tours", test: (p) => p.turrets >= 2 },
-    { key: "carry", label: "Top dégâts de ton équipe", test: topOfTeam((x) => x.damage) },
-    { key: "reaper", label: "8 kills ou plus", test: (p) => p.kills >= 8 },
-    { key: "fear", label: "Infliger 30s de contrôle", test: (p) => p.ccTime >= 30 },
-  ],
-};
-const SIGNATURE_DEFAULT: Def[] = [
-  { key: "carry", label: "Top dégâts de ton équipe", test: topOfTeam((x) => x.damage) },
-  { key: "solo", label: "Faire un solo kill", test: (p) => p.soloKills >= 1 },
-  { key: "kills", label: "10 kills ou plus", test: (p) => p.kills >= 10 },
-  { key: "clean", label: "Gagner en mourant 3 fois max", test: (p) => p.win && p.deaths <= 3 },
-];
-const sigKey = (champ: string, key: string) => `sig:${champ}:${key}`;
-const onChamp = (champ: string, d: Def): Def => ({
-  key: sigKey(champ, d.key),
-  label: `${champ} : ${d.label}`,
-  test: (p, m) => p.champion.toLowerCase() === champ.toLowerCase() && d.test(p, m),
-});
-const signatureOf = (champ: string) => SIGNATURE[champ.toLowerCase()] ?? SIGNATURE_DEFAULT;
-
-export function poolContracts(pool: string[]): Def[] {
-  return pool.flatMap((c) => signatureOf(c).map((d) => onChamp(c, d)));
-}
-function sigDef(key: string): Def | undefined {
-  const [, champ, k] = key.split(":");
-  const d = signatureOf(champ).find((x) => x.key === k);
-  return d && onChamp(champ, d);
-}
-export const contractDef = (key: string) => (key.startsWith("sig:") ? sigDef(key) : CONTRACTS[key]);
 
 // Data Dragon has no species or ability tags: these lists are checked by hand (Data Dragon ids).
 // Yordles per Riot's Universe bios (Smolder is a dragon, Yuumi a cat).
@@ -181,7 +98,7 @@ export const THEMES: Record<string, { label: string; test: ThemeTest; perChamp?:
     label: "Compo miroir : tous de la même région",
     test: sameRegion,
     perChamp: false,
-    hint: "Mettez-vous d'accord sur une région, puis chacun prend un champion de cette région.",
+    hint: "La villa tire une région qui laisse un champion différent à chacun.",
     groups: REGIONS,
   },
   bump: { label: "Compo bump : un knock-up ou un recul dans le kit", test: inList(BUMPS) },
@@ -190,7 +107,7 @@ export const THEMES: Record<string, { label: string; test: ThemeTest; perChamp?:
     label: "Tous des champions qui commencent par la même lettre",
     test: (c) => new Set(c.map((x) => x[0]?.toLowerCase())).size === 1,
     perChamp: false,
-    hint: "Tous les champions marchent : mettez-vous d'accord sur une lettre.",
+    hint: "La villa tire une lettre commune avec assez de champions pour le groupe.",
   },
   mages: { label: "Que des mages", test: allTag("Mage") },
   assassins: { label: "Que des assassins", test: allTag("Assassin") },
@@ -210,7 +127,7 @@ export const GAGES = [
   "doit appeler tout le monde « Invocateur » jusqu'à la prochaine game",
   "prépare le prochain café / thé",
   "fait 20 pompes",
-  "joue la prochaine game avec le champion choisi par les autres",
+  "commente le premier combat de la prochaine game en direct",
   "débarrasse la table",
   "porte un accessoire ridicule pendant la prochaine game",
   "fait un discours d'excuse dramatique à l'équipe",
@@ -224,7 +141,8 @@ export const POINTS = {
   quadra: 5,
   roulettePlayed: 2,
   rouletteWin: 3,
-  contract: 4,
+  heistSmall: 1,
+  heistFull: 2,
   theme: 3,
   draft: 3,
 };
@@ -236,7 +154,7 @@ export const ACTIVITIES: Record<ActivityKey, { label: string; hint: string }> = 
   theme: { label: "Thème imposé", hint: "Toute l'équipe doit respecter le thème tiré." },
   draft: { label: "Draft inversée", hint: "Chacun choisit le champion d'un autre." },
   roulette: { label: "Coffre pour tous", hint: "Chacun reçoit un champion au hasard." },
-  contracts: { label: "Contrats secrets", hint: "Chacun pioche un objectif caché." },
+  heist: { label: "Casse de Bilgewater", hint: "Participez à des éliminations avec chaque allié de la villa. Le duo le moins avancé fixe le butin de tous." },
 };
 
 /** KDA used to crown the king of a game. */
@@ -251,14 +169,12 @@ export function drawDraft(players: { puuid: string; pool?: string[] }[], rnd = M
   const targets = players.filter((p) => !p.pool?.length).map((p) => p.puuid);
   const fixed = players.filter((p) => p.pool?.length).map((p) => p.puuid);
   if (targets.length === 0 || players.length < 2) return {};
-  for (let attempt = 0; attempt < 500; attempt++) {
-    const pickers = shuffle(players.map((p) => p.puuid), rnd).slice(0, targets.length);
-    if (targets.some((t, i) => pickers[i] === t)) continue;
-    // Fixed-pool players must get someone to pick for (as long as there are enough targets).
-    if (fixed.length <= targets.length && fixed.some((f) => !pickers.includes(f))) continue;
-    return Object.fromEntries(targets.map((t, i) => [t, pickers[i]]));
-  }
-  return {};
+  // A cycle guarantees no self-pick, even with a deterministic test RNG.
+  // Replace as many pickers as possible with the fixed-pool volunteers.
+  const order = shuffle(targets, rnd);
+  const pickers = [...order.slice(1), order[0]];
+  shuffle(fixed, rnd).slice(0, order.length).forEach((id, i) => { pickers[i] = id; });
+  return Object.fromEntries(order.map((target, i) => [target, pickers[i]]));
 }
 
 /* ------------------------------------------------------------------ */
@@ -305,7 +221,7 @@ export function totals(state: State) {
         name: pl.gameName,
         elo,
         rank: { id: rank.id, label: rank.label, next: rank.next },
-        cards: (pl.collection?.cards.length ?? 0) + (pl.collection?.gifts?.length ?? 0),
+        cards: collectionSize(state, pl),
         games: games.length,
         wins: games.filter((m) => m.tracked.find((t) => t.puuid === pl.puuid)?.win).length,
         mvps: games.filter((m) => m.mvp === pl.puuid).length,
@@ -322,6 +238,17 @@ export function totals(state: State) {
 /* ------------------------------------------------------------------ */
 /* Match processing                                                    */
 /* ------------------------------------------------------------------ */
+
+/** Match-v5 and timeline identifiers must follow the same linked account. */
+export function mainAccounts(state: State, m: MatchSummary, kills?: CollectionInput["kills"]) {
+  const alias = new Map(state.players.flatMap(p => (p.alts ?? []).map(a => [a.puuid, p.puuid] as const)));
+  if (!alias.size) return { match: m, kills };
+  const main = (id: string) => alias.get(id) ?? id;
+  return {
+    match: { ...m, participants: m.participants.map(p => ({ ...p, puuid: main(p.puuid) })) },
+    kills: kills?.map(e => ({ ...e, victim: main(e.victim), killer: e.killer && main(e.killer), assisters: e.assisters.map(main) })),
+  };
+}
 
 export function processMatch(
   state: State,
@@ -340,8 +267,9 @@ export function processMatch(
     const pl = byPuuid.get(p.puuid);
     if (pl && p.profileIcon != null) pl.profileIcon = p.profileIcon;
   }
-  const alias = new Map(state.players.flatMap((p) => (p.alts ?? []).map((a) => [a.puuid, p.puuid] as const)));
-  if (alias.size) m = { ...m, participants: m.participants.map((p) => (alias.has(p.puuid) ? { ...p, puuid: alias.get(p.puuid)! } : p)) };
+  const mapped = mainAccounts(state, m, input.kills);
+  m = mapped.match;
+  input = { ...input, kills: mapped.kills };
   const tracked = m.participants.filter((p) => byPuuid.has(p.puuid));
   // Ignore remakes and games played before the weekend started.
   if (tracked.length === 0 || m.duration < 300 || m.start < state.config.startTime) return;
@@ -397,10 +325,12 @@ export function processMatch(
   );
 
   // Collection rule: a game played outside your collection gives neither points nor captures.
-  const countsMap = new Map(tracked.map((p) => [p.puuid, gameCounts(state, byPuuid.get(p.puuid)!, p.champion, m.start)]));
-  const counts = (puuid: string) => countsMap.get(puuid) !== false;
-  // Champions given for this game (read now: the chest and the draft are cleared below).
-  const given = new Set(tracked.filter((p) => isGivenChamp(state, byPuuid.get(p.puuid)!, p.champion, m.start)).map((p) => p.puuid));
+  const { plans, counts, grouped } = matchPlans(state, tracked, m.start);
+  const group = plans.get(tracked[0].puuid)?.group;
+  const given = new Set(tracked.filter(p => isGivenChamp(state, byPuuid.get(p.puuid)!, p.champion, m.start, plans.get(p.puuid))).map(p => p.puuid));
+  const eligible = tracked.filter(p => counts(p.puuid));
+  const draftTargets = new Set(Object.keys(state.draft?.picks ?? {}));
+  const draftPaid = new Set<string>();
 
   for (const p of tracked) {
     const pl = byPuuid.get(p.puuid)!;
@@ -418,18 +348,19 @@ export function processMatch(
       notes.push(`[multikill] Quadrakill de ${pl.gameName}`);
     }
 
-    // Roulette
-    if (pl.roulette && m.start >= pl.roulette.createdAt) {
-      const { role } = pl.roulette;
-      const wanted = pl.roulette.key + (role ? ` ${ROLES[role] ?? role}` : "");
-      if (p.champion.toLowerCase() === pl.roulette.key.toLowerCase() && (!role || p.position === role)) {
+    const plan = plans.get(p.puuid)!;
+    const chest = plan.chest;
+    if (chest) {
+      const wanted = chest.key;
+      if (champKey(p.champion) === champKey(wanted)) {
         add(p.puuid, POINTS.roulettePlayed, `Roulette : ${wanted} joué`);
         if (p.win) add(p.puuid, POINTS.rouletteWin, `Roulette : victoire avec ${wanted}`);
         notes.push(`[chest] ${pl.gameName} a joué ${wanted} (roulette)${p.win ? " et a gagné !" : ""}`);
+        if (chest.role && p.position === chest.role) reroll(p.puuid, `poste bonus du coffre · ${ROLES[chest.role]}`);
         if (p.win) reroll(p.puuid, "victoire avec le coffre");
         // Winning the chest grants a capture. Only playing the card increases its rank.
         if (p.win && state.collectionOn && !pl.pool?.length) {
-          const res = addCapture(pl, pl.roulette.key, m.start, input.champions, rnd);
+          const res = addCapture(pl, wanted, m.start, input.champions, rnd);
           rec.tracked.find(t => t.puuid === p.puuid)!.captures = [{ champ: res.champ, result: res.result }];
           const what = res.dup ? `a déjà ${res.dup} : capture ${res.champ} à la place` : res.result === "new" ? `capture sa carte ${res.champ}` : `reçoit un plan de stuff pour le doublon de ${res.champ}`;
           notes.push(`[capture] Coffre gagné : ${pl.gameName} ${what}`);
@@ -437,51 +368,80 @@ export function processMatch(
       } else {
         notes.push(`[chest] ${pl.gameName} n'a pas joué ${wanted} (roulette ratée)`);
       }
-      pl.roulette = undefined;
+      if (group?.key === "roulette") delete state.chests!.draws[p.puuid];
+      else delete pl.roulette;
     }
 
-    // Secret contract
+    // Resolve only the last private draw from an older save.
     if (pl.contract && m.start >= pl.contract.createdAt) {
       const c = contractDef(pl.contract.key);
       if (c) {
         const ok = c.test(p, m);
-        if (ok) add(p.puuid, POINTS.contract, `Contrat : ${c.label}`);
+        if (ok) add(p.puuid, LEGACY_CONTRACT_POINTS, `Contrat : ${c.label}`);
         if (ok) reroll(p.puuid, "contrat réussi");
         notes.push(`[contract] Contrat secret de ${pl.gameName} : « ${c.label} » ${ok ? "réussi" : "raté"}`);
       }
       pl.contract = undefined;
     }
 
-    // Reverse draft: play the champion someone else picked for you.
-    const dp = state.draft?.picks[p.puuid];
-    if (dp?.champ && dp.at != null && m.start >= dp.at) {
-      const ok = p.champion.toLowerCase() === dp.champ.toLowerCase();
-      if (ok) add(p.puuid, POINTS.draft, `Draft inversée : ${dp.champ} joué`);
+    const dp = plan.draft;
+    if (dp?.champ) {
+      const ok = champKey(p.champion) === champKey(dp.champ);
+      if (ok) {
+        add(p.puuid, POINTS.draft, `Draft inversée : ${dp.champ} joué`);
+        draftPaid.add(p.puuid);
+        const picker = eligible.find(q => q.puuid === dp.by && q.teamId === p.teamId);
+        if (picker && !draftPaid.has(dp.by) && !draftTargets.has(dp.by) &&
+          byPuuid.get(dp.by)?.pool?.some(c => champKey(c) === champKey(picker.champion))) {
+          add(dp.by, POINTS.draft, `Draft inversée : ${pl.gameName} a joué ton choix`);
+          draftPaid.add(dp.by);
+          notes.push(`[draft] ${nameOf(dp.by)} a joué son pool et ${pl.gameName} a suivi son choix (+15 Elo)`);
+        }
+      }
       notes.push(`[draft] Draft inversée : ${pl.gameName} ${ok ? "a bien joué" : "n'a pas joué"} ${dp.champ} (choisi par ${nameOf(dp.by)})`);
       delete state.draft!.picks[p.puuid];
-      if (Object.keys(state.draft!.picks).length === 0) state.draft = undefined;
     }
   }
 
-  // Group challenges need at least 2 of us in the same game.
-  const eligible = tracked.filter((p) => counts(p.puuid));
-  if (eligible.length >= 2) {
-    // Theme
-    const theme = state.theme;
-    if (theme && m.start >= theme.createdAt) {
-      const t = THEMES[theme.key];
-      if (t) {
-        // Fixed-pool players are exempt: they only need to be on one of their champions.
-        const fixed = (p: PartSummary) => !!byPuuid.get(p.puuid)?.pool?.length;
-        const poolOk = eligible.filter(fixed).every((p) => byPuuid.get(p.puuid)!.pool!.some((c) => c.toLowerCase() === p.champion.toLowerCase()));
-        const others = eligible.filter((p) => !fixed(p)).map((p) => p.champion);
-        const ok = poolOk && (others.length === 0 || t.test(others, champInfo));
-        if (ok) for (const p of eligible) add(p.puuid, POINTS.theme, `Thème : ${t.label}`);
-        notes.push(`[theme] Thème « ${t.label} » ${ok ? "respecté" : "pas respecté"}`);
-      }
-      state.theme = undefined;
-    }
+  if (grouped && group?.key === "draft" && !Object.keys(state.draft!.picks).length) finishGroup(state, "draft");
+  if (grouped && group?.key === "roulette" && !Object.keys(state.chests!.draws).length) finishGroup(state, "roulette");
 
+  if (grouped && group?.key === "theme" && state.theme) {
+    const theme = state.theme;
+    const t = THEMES[theme.key];
+    if (t) {
+      const fixed = (p: PartSummary) => !!byPuuid.get(p.puuid)?.pool?.length;
+      const poolOk = eligible.filter(fixed).every(p => byPuuid.get(p.puuid)!.pool!.some(c => champKey(c) === champKey(p.champion)));
+      const others = eligible.filter(p => !fixed(p)).map(p => p.champion);
+      const ok = poolOk && (theme.fits
+        ? others.every(c => theme.fits!.some(id => champKey(c) === champKey(id)))
+        : !others.length || t.test(others, champInfo));
+      const label = t.label + (theme.group ? ` · ${theme.group}` : "");
+      if (ok) for (const p of eligible) add(p.puuid, POINTS.theme, `Thème : ${label}`);
+      notes.push(`[theme] Thème « ${label} » ${ok ? "respecté" : "pas respecté"}`);
+    }
+    finishGroup(state, "theme");
+  }
+
+  if (group?.key === "heist" && state.collectionOn && tracked.length >= 2) {
+    const validTeam = grouped && eligible.length === tracked.length;
+    const result = validTeam ? matchHeist(m, eligible, input.kills) : undefined;
+    if (result) {
+      rec.heist = result;
+      const weakest = weakestPair(result);
+      const label = result.elo === 10 ? "Casse réussi" : result.elo === 5 ? "Petit butin" : "Casse raté";
+      if (result.elo) {
+        const points = result.elo === 10 ? POINTS.heistFull : POINTS.heistSmall;
+        for (const p of eligible) add(p.puuid, points, `Casse de Bilgewater · ${label}`);
+      }
+      notes.push(`[heist] ${label} · ${nameOf(weakest.a)} et ${nameOf(weakest.b)} ont partagé ${weakest.count}/${result.target} éliminations · +${result.elo} Elo chacun`);
+      finishGroup(state, "heist");
+    } else {
+      notes.push(`[heist] Casse reporté · ${validTeam ? "journal des éliminations incomplet" : "tous les joueurs de la villa doivent être éligibles et alliés"}`);
+    }
+  }
+
+  if (eligible.length >= 2) {
     // MVP / Boulet
     const scored = eligible.map((p) => ({ p, s: scoreFor(p, m) })).sort((a, b) => b.s - a.s);
     if (scored[0].s !== scored[scored.length - 1].s) {
@@ -490,16 +450,9 @@ export function processMatch(
       rec.mvp = tied(scored[0].s);
       rec.boulet = tied(scored[scored.length - 1].s);
       rec.gage = pick(GAGES, rnd);
-      if (byPuuid.get(rec.boulet)?.pool?.length) rec.gage = rec.gage.replace("le champion choisi", "le poste choisi");
       add(rec.mvp, POINTS.mvp, "MVP de la game");
       reroll(rec.mvp, "MVP");
     }
-  }
-
-  // Solo games cannot consume a theme that still needs a group.
-  if (eligible.length) {
-    if (state.activity && m.start >= state.activity.createdAt && !(state.activity.key === "theme" && state.theme)) state.activity = undefined;
-    if (state.mode && m.start >= state.mode.at && !(state.mode.key === "theme" && state.theme)) state.mode = undefined;
   }
 
   // Wins and MVP already give XP.
@@ -508,7 +461,7 @@ export function processMatch(
     if (!counts(e.puuid) || e.label === "Victoire" || e.label === "MVP de la game") continue;
     bonusXp[e.puuid] = (bonusXp[e.puuid] ?? 0) + e.points * XP_PER_POINT;
   }
-  const { rewards, cardRanks, captures } = applyCollection(state, m, tracked, counts, rec.mvp, notes, { ...input, bonusXp, given }, rnd);
+  const { rewards, cardRanks, captures } = applyCollection(state, m, tracked, counts, rec.mvp, notes, { ...input, bonusXp, given, plans }, rnd);
 
   // The MVP picks the boulet's champion and role for the next game.
   if (rec.mvp && rec.boulet && rec.mvp !== rec.boulet && state.collectionOn) {

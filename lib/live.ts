@@ -1,5 +1,7 @@
-import { contractDef, ROLES, THEMES } from "./challenges";
-import { CAPTURE, cardOf, captureMods, captureOdds, gameCounts, goalResults, isPoolPlayer, REGION_BONUS, streakOf, type Involvement } from "./collection";
+import { ROLES, THEMES } from "./challenges";
+import { contractDef } from "./legacy-contracts";
+import { matchHeist, weakestPair, type HeistResult } from "./heist";
+import { CAPTURE, cardOf, captureMods, captureOdds, champKey, matchPlans, goalResults, isPoolPlayer, REGION_BONUS, streakOf, type Involvement } from "./collection";
 import { REGION_NAMES } from "./regions";
 import type { CardBuild, MatchSummary, PartSummary, Player, State } from "./types";
 
@@ -9,13 +11,17 @@ import type { CardBuild, MatchSummary, PartSummary, Player, State } from "./type
  * Everything here is provisional: points, chests and challenges are only granted by « Synchro ».
  */
 
-export interface LivePlayer {
+interface LiveIdentity {
+  riotId?: string;
+  riotIdGameName?: string;
+  riotIdTagLine?: string;
+  summonerName?: string;
+}
+
+export interface LivePlayer extends LiveIdentity {
   championName: string;
   /** e.g. "game_character_displayname_MonkeyKing" */
   rawChampionName?: string;
-  riotId?: string;
-  riotIdGameName?: string;
-  summonerName?: string;
   team: "ORDER" | "CHAOS" | string;
   position?: string;
   level?: number;
@@ -35,7 +41,7 @@ export interface LiveEvent {
 }
 
 export interface LiveData {
-  activePlayer?: { riotId?: string; riotIdGameName?: string; summonerName?: string; level?: number; currentGold?: number };
+  activePlayer?: LiveIdentity & { level?: number; currentGold?: number };
   allPlayers?: LivePlayer[];
   events?: { Events?: LiveEvent[] };
   gameData?: { gameMode?: string; gameTime?: number; mapName?: string };
@@ -43,7 +49,7 @@ export interface LiveData {
 
 export type QuestStatus = "done" | "open" | "synchro";
 export interface Quest {
-  kind: "roulette" | "contrat" | "theme" | "impose";
+  kind: "roulette" | "contrat" | "theme" | "impose" | "draft" | "heist" | "encounter";
   label: string;
   status: QuestStatus;
   detail?: string;
@@ -57,6 +63,7 @@ export interface LiveView {
   gameTime: number;
   stats: { k: number; d: number; a: number; cs: number; csMin: number; kp: number; vision: number };
   quests: Quest[];
+  heist?: HeistResult & { createdAt: number };
   /** Collection: does this game count, capture odds, the card being played. */
   collection?: {
     counts: boolean;
@@ -68,6 +75,9 @@ export interface LiveView {
     /** What changes the odds right now: region, kill streak, map events. */
     bonus?: string[];
     card?: { tier: number; builds: CardBuild[] };
+    loanBuild?: CardBuild;
+    imposedBuild?: CardBuild;
+    encounter?: CardBuild;
     goals?: { label: string; value: number | string; ok: boolean | null }[];
   };
   /** `aimed` = the champion killed, when another one came (wild capture, or one already owned). */
@@ -76,21 +86,48 @@ export interface LiveView {
 }
 
 const norm = (s?: string) => (s ?? "").split("#")[0].trim().toLowerCase();
-const idsOf = (p: { riotId?: string; riotIdGameName?: string; summonerName?: string }) =>
+const idsOf = (p: LiveIdentity) =>
   new Set([norm(p.riotId), norm(p.riotIdGameName), norm(p.summonerName)].filter(Boolean));
+
+function fullId(p: LiveIdentity) {
+  const full = p.riotId?.includes("#") ? p.riotId :
+    p.riotIdGameName && p.riotIdTagLine ? `${p.riotIdGameName}#${p.riotIdTagLine}` : undefined;
+  return full?.trim().toLowerCase();
+}
+
+/** Live Client events may use an untagged name. Never attribute a shared
+ * elimination or a capture to the first of two players with that name. */
+function liveNames(data: LiveData) {
+  const names = new Map<string, LivePlayer | undefined>();
+  for (const player of data.allPlayers ?? []) {
+    const ids = idsOf(player);
+    const full = fullId(player);
+    if (full) ids.add(full);
+    for (const id of ids) names.set(id, names.has(id) ? undefined : player);
+  }
+  const byName = (name?: string) => {
+    const id = name?.trim().toLowerCase();
+    if (!id) return;
+    if (names.has(id)) return names.get(id);
+    const untagged = names.get(norm(id));
+    return untagged && !fullId(untagged) ? untagged : undefined;
+  };
+  const active = data.activePlayer ?? {};
+  const full = fullId(active);
+  const candidates = new Set([...idsOf(active)].map(byName).filter(Boolean));
+  const self = full ? byName(full) : candidates.size === 1 ? [...candidates][0] : undefined;
+  return { self, byName, isMe: (name?: string) => !!self && byName(name) === self };
+}
 
 /** Fields the live API does not give: tests that depend on them wait for the Synchro. */
 const UNKNOWN_LOW: Partial<PartSummary> = { win: false, damage: 0, damageTaken: 0, heal: 0, ccTime: 0, gold: 0, pinks: 0, wardsKilled: 0 };
 const UNKNOWN_HIGH: Partial<PartSummary> = { win: true, damage: 1e6, damageTaken: 1e6, heal: 1e6, ccTime: 1e4, gold: 1e6, pinks: 99, wardsKilled: 99 };
 
 /** Builds a match summary from live data, as far as the live API allows. */
-export function liveMatch(data: LiveData, me: string, ids: string[] = []): { p: PartSummary; m: MatchSummary } | undefined {
+export function liveMatch(data: LiveData, me: string, ids: string[] = [], received = Date.now()): { p: PartSummary; m: MatchSummary } | undefined {
   const players = data.allPlayers ?? [];
-  const mine = idsOf(data.activePlayer ?? {});
-  const self = players.find((x) => [...idsOf(x)].some((n) => mine.has(n)));
+  const { self, isMe } = liveNames(data);
   if (!self) return undefined;
-  const names = idsOf(self);
-  const isMe = (n?: string) => names.has(norm(n));
   const events = data.events?.Events ?? [];
   const mineEv = (name: string) => events.filter((e) => e.EventName === name && isMe(e.KillerName));
   const multi = (n: number) => events.filter((e) => e.EventName === "Multikill" && isMe(e.KillerName) && e.KillStreak === n).length;
@@ -133,7 +170,7 @@ export function liveMatch(data: LiveData, me: string, ids: string[] = []): { p: 
   const p = part(self, true);
   const m: MatchSummary = {
     id: "live",
-    start: Date.now(),
+    start: received - duration * 1000,
     duration,
     queueId: 0,
     mode: data.gameData?.gameMode ?? "CLASSIC",
@@ -156,38 +193,97 @@ export function liveStatus(test: (p: PartSummary, m: MatchSummary) => boolean, p
   return "open";
 }
 
+/** Match exact Riot IDs first. A name without its tag is usable only if
+ * unambiguous. Both the main account and linked accounts share a Villa ID. */
+function liveRoster(state: State, data: LiveData, m: MatchSummary, self: PartSummary) {
+  const roster = state.players.flatMap(p => [p, ...p.alts ?? []].map(acc => ({
+    id: p.puuid, full: `${acc.gameName}#${acc.tagLine}`.toLowerCase(), name: norm(acc.gameName),
+  })));
+  const players = data.allPlayers ?? [];
+  const { byName } = liveNames(data);
+  const identities = new Map<LivePlayer, string>();
+  players.forEach((player, index) => {
+    const part = m.participants[index];
+    const full = fullId(player);
+    if (part !== self) {
+      const match = roster.filter(x => full ? x.full === full : byName(x.name) === player);
+      part.puuid = match.length === 1 ? match[0].id : `live:${index}`;
+    }
+    identities.set(player, part.puuid);
+  });
+  const who = (name?: string) => {
+    const player = byName(name);
+    return player && identities.get(player);
+  };
+  const tracked = m.participants.filter(p => state.players.some(q => q.puuid === p.puuid));
+  const kills = data.events?.Events?.flatMap(e => {
+    if (e.EventName !== "ChampionKill") return [];
+    const victim = who(e.VictimName);
+    if (!victim) return [];
+    return [{ t: Math.round(e.EventTime * 1000), victim, killer: who(e.KillerName),
+      assisters: (e.Assisters ?? []).map(who).filter((id): id is string => !!id) }];
+  });
+  return { tracked, kills };
+}
+
 /** The overlay's view: your running challenges checked against the live game. */
-export function liveView(state: State, pl: Player, data: LiveData, ids: string[] = []): LiveView | undefined {
-  const lm = liveMatch(data, pl.puuid, ids);
+export function liveView(state: State, pl: Player, data: LiveData, ids: string[] = [], received = Date.now()): LiveView | undefined {
+  const lm = liveMatch(data, pl.puuid, ids, received);
   if (!lm) return undefined;
   const { p, m } = lm;
   const quests: Quest[] = [];
 
-  if (pl.roulette) {
-    const role = pl.roulette.role;
-    const champOk = p.champion.toLowerCase() === pl.roulette.key.toLowerCase();
-    const roleOk = !role || p.position === role;
-    quests.push({ kind: "roulette", label: `Jouer ${pl.roulette.key}${role ? ` ${ROLES[role] ?? role}` : ""}`, status: champOk && roleOk ? "done" : "open", detail: champOk ? "Victoire = bonus" : "Pas le bon champion" });
+  const { tracked, kills } = liveRoster(state, data, m, p);
+  const { plans, counts, grouped } = matchPlans(state, tracked, m.start);
+  const plan = plans.get(pl.puuid)!;
+  const name = (id: string) => state.players.find(q => q.puuid === id)?.gameName ?? "?";
+  const played = (champ: string) => champKey(p.champion) === champKey(champ);
+  let heist: LiveView["heist"];
+  if (plan.chest) {
+    const { key, role } = plan.chest;
+    const detail = role ? `Poste bonus · ${ROLES[role]} (+1 relance)` : "Victoire = bonus";
+    quests.push({ kind: "roulette", label: `Jouer ${key}`, status: played(key) ? "done" : "open", detail: played(key) ? detail : "Pas le bon champion" });
   }
-  if (pl.contract) {
+  if (pl.contract && pl.contract.createdAt <= m.start) {
     const c = contractDef(pl.contract.key);
     if (c) quests.push({ kind: "contrat", label: c.label, status: liveStatus(c.test, p, m) });
   }
-  const theme = state.theme && THEMES[state.theme.key];
-  const loan = state.theme?.loans?.[pl.puuid];
-  if (theme) quests.push({ kind: "theme", label: `Thème : ${theme.label}`, status: "synchro", detail: loan ? `Champion prêté : ${loan}` : undefined });
-  for (const x of state.imposed ?? []) {
-    if (x.target !== pl.puuid) continue;
-    const by = x.from ?? state.players.find((q) => q.puuid === x.by)?.gameName ?? "?";
+  if (plan.group?.key === "heist") {
+    const validTeam = grouped && tracked.every(q => counts(q.puuid));
+    const progress = validTeam && matchHeist(m, tracked, kills, true);
+    let detail = validTeam ? "En attente du journal" : "En attente de 2 à 5 alliés éligibles";
+    if (progress) {
+      heist = { ...progress, createdAt: plan.group.createdAt };
+      const pair = weakestPair(progress);
+      detail = `${name(pair.a)} + ${name(pair.b)} · ${pair.count}/${progress.target} · +${progress.elo} Elo provisoires`;
+    }
+    quests.push({ kind: "heist", label: "Casse de Bilgewater", status: heist?.elo === 10 ? "done" : "open", detail });
+  } else if (plan.group?.key === "theme" && state.theme) {
+    const label = THEMES[state.theme.key]?.label + (state.theme.group ? ` · ${state.theme.group}` : "");
+    quests.push({ kind: "theme", label, status: "synchro", detail: !grouped ? "En attente du groupe" : plan.champ ? `Prêt · ${plan.champ}` : isPoolPlayer(pl) ? "Joue ton pool" : undefined });
+  } else if (plan.group?.key === "draft") {
+    const pick = Object.entries(state.draft!.picks).find(([, x]) => x.by === pl.puuid && x.at != null && x.at <= m.start);
+    if (plan.draft?.champ) {
+      quests.push({ kind: "draft", label: `Jouer ${plan.draft.champ}`, status: played(plan.draft.champ) ? "done" : "open", detail: `Choix de ${name(plan.draft.by)}` });
+    } else if (pick && isPoolPlayer(pl)) {
+      quests.push({ kind: "draft", label: "Joue ton pool", status: "synchro", detail: `${name(pick[0])} doit jouer ${pick[1].champ} avec toi` });
+    } else {
+      quests.push({ kind: "draft", label: "Draft inversée", status: "synchro", detail: grouped ? "Aucun choix pour cette partie" : "En attente du groupe" });
+    }
+  }
+  for (const x of [plan.order, plan.encounter]) {
+    if (!x) continue;
     const what = [x.champ, x.role && (ROLES[x.role] ?? x.role)].filter(Boolean).join(" ");
-    const ok = (!x.champ || p.champion.toLowerCase() === x.champ.toLowerCase()) && (!x.role || p.position === x.role);
-    quests.push({ kind: "impose", label: x.reason === "map" ? `Stuff de ${x.from ?? "la rencontre"} (carte)` : `${what} (imposé par ${by})`, status: x.build ? "synchro" : ok ? "done" : "open", detail: x.build ? "Stuff imposé : vérifié à la Synchro" : undefined });
+    const ok = (!x.champ || played(x.champ)) && (!x.role || p.position === x.role);
+    const map = x.reason === "map";
+    quests.push({ kind: map ? "encounter" : "impose", label: map ? `Stuff de ${x.from?.split(",")[0] ?? "la rencontre"}` : `${what} (imposé par ${name(x.by)})`,
+      status: x.build ? "synchro" : ok ? "done" : "open", detail: map ? "+20 Elo facultatifs · meilleur gain conservé" : x.build ? "Stuff vérifié à la synchro" : undefined });
   }
   const min = m.duration / 60;
   let collection: LiveView["collection"];
   if (state.collectionOn) {
     const card = cardOf(pl, p.champion);
-    const mods = captureMods(pl, Date.now() - m.duration * 1000);
+    const mods = captureMods(pl, m.start);
     // Current kill streak: the next kill extends it.
     const streak = liveStreak(data);
     const st = streakOf(streak);
@@ -197,7 +293,7 @@ export function liveView(state: State, pl: Player, data: LiveData, ids: string[]
     if (mods.odds != null && mods.odds !== 1) bonus.push(`Pool fixe : chances ×${String(mods.odds).replace(".", ",")}`);
     if (mods.max != null) bonus.push(`${mods.max} capture${mods.max > 1 ? "s" : ""} max par game`);
     collection = {
-      counts: gameCounts(state, pl, p.champion, Date.now() - m.duration * 1000),
+      counts: counts(pl.puuid),
       kill: captureOdds({ kind: "kill", victim: "", streak: streak + 1 }, { odds: mods.odds }),
       assist: captureOdds({ kind: "assist", victim: "" }, { odds: mods.odds }),
       bonus,
@@ -205,19 +301,23 @@ export function liveView(state: State, pl: Player, data: LiveData, ids: string[]
       gift: isPoolPlayer(pl),
       pityLeft: Math.max(1, CAPTURE.pity - (pl.collection?.pity ?? 0)),
       card: card && { tier: card.tier, builds: card.builds },
+      loanBuild: plan.champ && played(plan.champ) ? plan.loanBuild : undefined,
+      imposedBuild: plan.order?.build,
+      encounter: plan.encounter?.build,
       goals: isPoolPlayer(pl)
         ? goalResults(p, m.duration).map((g) => (g.key === "dmg" ? { label: g.label, value: "fin de partie", ok: null } : { label: g.label, value: g.value, ok: g.ok }))
         : undefined,
     };
   }
   return {
-    at: Date.now(),
+    at: received,
     puuid: pl.puuid,
     name: pl.gameName,
     champion: p.champion,
     gameTime: m.duration,
     stats: { k: p.kills, d: p.deaths, a: p.assists, cs: p.cs, csMin: Math.round((p.cs / Math.max(1, min)) * 10) / 10, kp: Math.min(100, Math.round(p.killParticipation * 100)), vision: p.vision },
     quests,
+    heist,
     collection,
   };
 }
@@ -237,13 +337,8 @@ export function liveStreak(data: LiveData) {
 
 /** The active player's kills and assists on enemy champions so far, in order. */
 export function liveInvolvements(data: LiveData, ids: string[], withStreak = false): Involvement[] {
-  const players = data.allPlayers ?? [];
-  const mine = idsOf(data.activePlayer ?? {});
-  const self = players.find((x) => [...idsOf(x)].some((n) => mine.has(n)));
+  const { self, isMe, byName } = liveNames(data);
   if (!self) return [];
-  const names = idsOf(self);
-  const isMe = (n?: string) => names.has(norm(n));
-  const byName = (n?: string) => players.find((x) => idsOf(x).has(norm(n)));
   const out: Involvement[] = [];
   let k = 0;
   let a = 0;

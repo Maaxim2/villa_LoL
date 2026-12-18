@@ -42,6 +42,17 @@
   .coll .caps img { width: 24px; height: 24px; border-radius: 50%; border: 1.5px solid var(--gold); }
   .coll .goal { display: flex; justify-content: space-between; }
   .coll .goal.ok { color: var(--win); }
+  .coll .items { line-height: 1.15; }
+  .coll .items > span { display: inline-flex; gap: 3px; align-items: center; }
+  .stat small { display: block; margin-top: 2px; white-space: nowrap; }
+  li > span:last-child { min-width: 0; overflow-wrap: anywhere; }
+  .compact.panel { padding: 8px 10px; }
+  .compact .stats { margin: 6px 0; }
+  .compact .coll { gap: 3px; margin-bottom: 5px; padding: 6px 8px; }
+  .compact ul { gap: 3px; }
+  .compact li { padding: 4px 6px; grid-template-columns: 15px 1fr; gap: 6px; }
+  .compact li .k { display: inline; margin-right: 6px; }
+  .compact .foot { margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -57,12 +68,12 @@
     <div class="stats">
       <div class="stat"><b id="kda">0/0/0</b><small>KDA</small></div>
       <div class="stat"><b id="cs">0</b><small>CS/min</small></div>
-      <div class="stat"><b id="kp">0%</b><small>Part. kills</small></div>
+      <div class="stat"><b id="kp">0%</b><small>KP</small></div>
       <div class="stat"><b id="vis">0</b><small>Vision</small></div>
     </div>
     <div class="coll" id="coll" hidden></div>
     <ul id="quests"></ul>
-    <div class="foot">◆ validé (provisoire) · ◇ en cours · pointillé : vérifié à la Synchro · glisse le titre pour déplacer</div>
+    <div class="foot">◆ provisoire · ◇ en cours · pointillé à la synchro</div>
     </div>
   </div>
 <script src="overlay.js"></script>

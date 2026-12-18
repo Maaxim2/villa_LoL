@@ -43,16 +43,22 @@ le classement jusqu'au sommet à 2 800 Elo. Au-delà, le classement continue. Le
 | Victoire | +16 |
 | Kill ou assist | +1, maximum +18 par partie |
 | Capture par kill ou assist | +5 |
-| Stuff de la carte | +16 |
+| Stuff de la carte ou du prêt | +16 |
 | Objectifs de rôle du pool fixe | +4 chacun si le stuff de la carte n'est pas validé |
 | MVP | +8 |
 | Point de défi | +5 |
-| Stuff de rencontre | +20 |
+| Stuff de rencontre facultatif | +20 |
 | Secret de la carte ou trésor 3D inédit | +6 |
 
-Le détail des gains est disponible dans **Historique** pour les nouvelles parties. La fatigue ne touche
-que la participation, si le même champion a été joué une ou deux fois sur les deux dernières parties comptées.
-Elle épargne les joueurs ayant une seule carte, les pools fixes et les choix imposés.
+Le détail des gains est disponible dans **Historique**. Seules les répétitions consécutives
+réduisent la participation. Rejouer le même champion rapporte +15 la deuxième fois, puis +10
+à partir de la troisième. Un seul changement rétablit les +20. Les choix imposés, les prêts,
+les pools fixes et les joueurs qui n'ont qu'une carte sont épargnés.
+
+Le jeu retient **un seul gain d’équipement**, le meilleur entre la rencontre (+20), un stuff
+de carte ou de prêt (+16) et les objectifs de poste du pool fixe (jusqu’à +16).
+Pour réussir un stuff, prends la rune fondamentale indiquée si elle est connue de Riot et
+termine avec les trois objets demandés, ou deux avant 25 minutes.
 
 ## L’atlas
 
@@ -206,6 +212,8 @@ Avant de lancer la collection, **Modifier les rôles** permet de rejoindre direc
 **Par défaut** reprend le rôle associé au pseudo ou à un compte lié. Manounet joue Top,
 DjSourcière Support, Shadowsworde Jungle et Calvasse ADC. Les autres joueurs ont un tirage libre.
 Un pool fixe reste prioritaire tant qu’il est actif. Le rôle choisi est conservé si tu retires le pool.
+Modifier le pool après le départ crée les cartes manquantes et garde les cartes, rangs et gains existants.
+Pour une ancienne sauvegarde incomplète, **Créer mes cartes** complète le pool.
 
 Le rôle s’applique au prochain tirage de départ du joueur, même s’il rejoint la collection en retard.
 Le modifier ne remplace jamais un champion déjà tiré. Le groupe conserve ses rôles d’un week-end
@@ -216,7 +224,7 @@ ne limitent ni les captures ni les coffres.
 
 Chaque champion a son propre rang. Une partie comptée avec sa carte vaut une marque, une victoire en
 ajoute une et un objectif réussi en ajoute une troisième. Pour l’objectif, respecte un stuff de la
-carte ou cumule au moins dix kills et assists. Remplir les deux conditions donne le bonus une seule fois.
+carte, du prêt ou de la rencontre, ou cumule au moins dix kills et assists. Remplir les deux conditions donne le bonus une seule fois.
 Les marques ne se perdent jamais. La fatigue touche uniquement l’XP de participation.
 
 | Rang | Marques cumulées | Récompense |
@@ -243,6 +251,19 @@ remplaçant n’est disponible, ou si tu reçois en cadeau une carte déjà poss
 
 ### De l’overlay à la collection
 
+Lance `VillaLoL-Overlay.exe` sous Windows. Dans les réglages, saisis l’adresse du serveur
+mis à jour, sélectionne ton joueur et clique sur **Enregistrer**. Le bouton **Tester sans League**
+permet de vérifier l’affichage. Les gains sont validés uniquement à la synchro.
+
+Pour créer une version portable séparée depuis la racine du dépôt avec les dépendances
+de `overlay` installées, exécute la commande suivante.
+
+```sh
+npm --prefix overlay run dist -- --config.directories.output=dist/bilgewater
+```
+
+L’exécutable se trouve dans `overlay/dist/bilgewater/`. La version de `overlay/dist/` reste intacte.
+
 L’overlay enregistre les tirages sur le serveur. Dès cinq minutes de jeu, **Collection → En attente
 de synchro** affiche les captures de ta partie. Après la fin, lance **Synchro**. Il faut que Riot
 ait publié la partie et que le compte utilisé soit inscrit, comme compte principal ou secondaire.
@@ -254,7 +275,8 @@ champion et temps de jeu pour conserver les captures annoncées, même si Riot e
 Avec un pool fixe, LePalouf joue avec ses champions habituels. Ses chances de base sont de 3 % par
 kill et 2,5 % par assist. Une fois la partie validée, il retrouve son cadeau dans **Collection →
 Cartes à offrir**. Choisis la carte et un coéquipier sans pool fixe. L’app indique ce qu’il recevra
-avant l’envoi et confirme le résultat après l’enregistrement.
+avant l’envoi et confirme le résultat après l’enregistrement. La carte offerte continue de compter une fois
+dans le total du donneur pour le classement et le trophée Grand collectionneur, sans modifier son Elo.
 
 [Lire l’analyse, les simulations et les limites](docs/equilibrage.md).
 
@@ -262,14 +284,57 @@ avant l’envoi et confirme le résultat après l’enregistrement.
 
 | Défi | Principe | Points (1 point = +5 Elo) |
 | --- | --- | --- |
-| Roulette | Champion tiré au hasard pour ta prochaine game | +2 si joué, +3 en plus si victoire |
-| Contrat secret | Objectif caché, révélé après la partie. Le changer coûte une relance commune avec le coffre | +4 si réussi |
-| Thème | Yordles, mages, même lettre, 5 ADC… vérifié sur la compo | +3 chacun si respecté |
-| Draft inversée | Chacun choisit le champion d'un autre | +3 si joué |
+| Roulette | Joue ton champion du coffre. Si tu as un pool fixe, le poste tiré est facultatif et rapporte une relance | +2 si joué, +3 supplémentaires si victoire |
+| Casse de Bilgewater | Partage des éliminations avec chaque allié de la villa | +1 ou +2 pour chacun |
+| Thème | Respectez la composition annoncée. Les joueurs à pool fixe jouent leur pool | +3 chacun |
+| Draft inversée | Joue le champion choisi pour toi. Avec un pool fixe, joue ton pool avec l’allié qui suit ton choix | +3 chacun si la condition est remplie |
 | MVP / Boulet | Dès deux joueurs éligibles, selon KDA, participation, dégâts et vision par rôle, victoire | Le MVP choisit pour le Boulet, qui reçoit un gage. Pas de titre si tous sont ex æquo |
 
-Quadra +5, penta +10. Les games de moins de 5 min (remakes) et celles jouées avant le début du week-end sont
-ignorées. Thèmes, MVP et Boulet ne se déclenchent que sur une game où au moins 2 joueurs de la villa sont éligibles.
+Quadra +5, penta +10. Les parties de moins de 5 minutes et celles commencées avant le week-end sont ignorées.
+
+### Quel défi jouer ?
+
+La carte, la roue, le choix manuel et le jeton partagent **un seul défi collectif**. Après
+l’ouverture de la collection, les étapes de carte attendent leur tour par ordre d’Elo et passent avant
+un nouveau tirage. Un refus ne dépense aucune relance ni aucun jeton. Jouer seul conserve le défi de groupe.
+Pour libérer les choix des absents, utilisez **Terminer la draft** ou **Terminer les coffres du groupe**.
+
+Le thème, la draft et le coffre collectif mettent en attente les coffres personnels et les ordres
+du MVP ou d’un jeton. Un coffre personnel ou une consigne déjà annoncée empêche un nouvel ordre.
+Un coffre, un ordre ou un choix de draft laisse un champion disponible pour chaque pool fixe.
+Si un seul champion de ton pool reste libre, la relance du coffre change au moins le poste bonus.
+Le casse reste compatible avec ces consignes. Un stuff imposé reporte une rencontre de carte.
+La chasse régionale, les secrets et les trésors restent indépendants.
+
+Les thèmes privilégient les cartes possédées et suggèrent une composition sans doublon. Une lettre ou
+une région commune est annoncée avant la partie. Si le champion demandé est nouveau, un prêt
+permet de le jouer et de gagner le bonus de stuff sans acquérir de carte permanente. Un stuff
+indisponible est redemandé à la synchro et compte uniquement s’il était annoncé au début de la partie.
+Gagner avec le champion du coffre conserve la récompense de capture pour les collectionneurs.
+
+### Casse de Bilgewater
+
+Le premier passage à la **Taverne des contrebandiers, à 900 Elo**, lance le casse pour la villa.
+On peut aussi le lancer depuis Défis, la roue ou un jeton de mode. Chaque élimination d’un champion
+ennemi avance tous les duos qui y ont participé, y compris deux joueurs en assist.
+Le duo le moins avancé détermine le butin de chacun. Les paliers ne se cumulent pas.
+
+| Alliés de la villa en jeu | Duos | +5 Elo par joueur | +10 Elo par joueur |
+| ---: | ---: | ---: | ---: |
+| 2 | 1 | 5 par duo | 6 par duo |
+| 3 | 3 | 4 par duo | 5 par duo |
+| 4 | 6 | 3 par duo | 4 par duo |
+| 5 | 10 | 3 par duo | 4 par duo |
+
+L’overlay et **Défis** montrent la progression provisoire quand un joueur utilise l’overlay.
+**Synchro** confirme le résultat dans **Historique**. Une partie solo, des joueurs de la villa
+dans les deux équipes ou une partie non comptée pour l’un d’eux laissent le casse en attente.
+Si le journal est incomplet, la synchro attend jusqu’à 45 minutes après la fin du match, puis
+publie la partie et reporte le casse. Un groupe éligible sous les seuils avec un journal complet
+termine le casse sans gain.
+
+Les contrats secrets déjà tirés peuvent se terminer une dernière fois. Leurs anciens résultats restent
+dans l’historique. Aucun nouveau tirage ou échange de contrat n’est proposé.
 
 ## Trophées
 
@@ -306,5 +371,6 @@ npm run dev     # http://localhost:3000 (données stockées dans .data/ en local
 npm test        # tests du moteur de défis
 ```
 
-Le code des défis est dans `lib/challenges.ts` : ajouter un contrat, un thème ou un gage,
-c'est une ligne.
+Les règles de priorité sont dans [game-plan.ts](lib/game-plan.ts), le calcul du casse dans
+[heist.ts](lib/heist.ts) et l’attribution des gains dans [challenges.ts](lib/challenges.ts)
+et [collection.ts](lib/collection.ts).

@@ -63,7 +63,9 @@ describe("map places", () => {
     const s = defaultState();
     const a = player(), b = { ...player(), puuid: "b" };
     s.players = [a, b];
+    s.collectionOn = true;
     s.activity = { key: "roulette", createdAt: 1 };
+    s.chests = { createdAt: 1, draws: { a: { key: "Jinx", createdAt: 1 } } };
     addXp(a, xpForElo(1450));
     addXp(b, xpForElo(900));
     await resolveSpots(s, 1000);
@@ -71,6 +73,7 @@ describe("map places", () => {
     expect(a.collection!.pendingSpots).toEqual(["taverne", "temple", "remparts"]);
     expect(s.imposed).toHaveLength(1);
     s.activity = undefined;
+    s.chests = undefined;
     await resolveSpots(s, 2000);
     expect(s.mapModes).toEqual(["taverne"]);
     expect(b.collection!.pendingSpots).toBeUndefined();
@@ -103,15 +106,16 @@ describe("map places", () => {
   it("impose the most played build of the champion met, and set the next mode", async () => {
     const s = defaultState();
     const pl = player();
-    s.players = [pl];
+    s.players = [pl, { ...player(), puuid: "b" }];
+    s.collectionOn = true;
     addXp(pl, xpForElo(1000));
     const notes = await resolveSpots(s, 1000);
     const quais = MAP_SPOTS.find((x) => x.id === "quais")!;
     expect(s.imposed).toHaveLength(1);
     expect(s.imposed![0]).toMatchObject({ target: "a", reason: "map", build: { id: "b", items: [4, 5, 6] }, at: 1000 });
     expect(s.imposed![0].from).toContain(spotChampion(s, quais));
-    expect(pl.contract).toBeDefined();
-    expect(s.mode?.mode).toContain("Contrats secrets");
+    expect(s.heist?.createdAt).toBe(1000);
+    expect(s.mode?.mode).toContain("Casse de Bilgewater");
     expect(notes).toHaveLength(2);
     expect(pl.collection!.pendingSpots).toBeUndefined();
   });

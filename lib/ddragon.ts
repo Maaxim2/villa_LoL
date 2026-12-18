@@ -36,7 +36,7 @@ export async function getChampions(): Promise<ChampData> {
       ["Leona", ["Tank", "Support"], 125], ["Lux", ["Mage", "Support"], 550],
       ["Yasuo", ["Fighter", "Assassin"], 175], ["Thresh", ["Support", "Fighter"], 450],
       ["LeeSin", ["Fighter", "Assassin"], 125], ["Malphite", ["Tank", "Fighter"], 125],
-      ["Veigar", ["Mage"], 525], ["Zed", ["Assassin"], 125],
+      ["Veigar", ["Mage"], 525], ["Urgot", ["Fighter", "Tank"], 350], ["Zed", ["Assassin"], 125],
     ];
     return {
       version: FALLBACK_VERSION,

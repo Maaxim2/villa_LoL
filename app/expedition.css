@@ -1,3 +1,39 @@
+/* Bilgewater uses the active city's brass for rewards and accent for live progress. */
+.heist-plan, .heist-results { display: grid; gap: 12px; min-width: 0; }
+.heist-plan p, .heist-results p { margin: 0; }
+.heist-eyebrow, .heist-reward { display: flex; align-items: center; gap: 9px; color: var(--gold); }
+.heist-eyebrow { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: .07em; }
+.heist-plan .btn { justify-self: start; }
+.heist-table { width: 100%; text-align: center; border-collapse: collapse; font-variant-numeric: tabular-nums; background: rgb(var(--ink-rgb) / .42); }
+.heist-table caption { color: var(--muted); font-size: 14px; padding: 0 0 6px; text-align: left; }
+.heist-table :is(td, th) { padding: 5px 3px; border-block: 1px solid var(--line); }
+.heist-table thead { color: var(--muted); font-size: 14px; }
+.heist-table tr > :nth-child(3) { color: var(--cyan); }
+.heist-table tr > :last-child { color: var(--gold); font-weight: 700; background: rgb(var(--gold-rgb) / .065); }
+.heist-table tr.active { background: rgb(var(--cyan-rgb) / .12); }
+.heist-results { padding: 13px; border: 1px solid var(--frame); background: rgb(var(--ink-rgb) / .52); border-radius: 6px; }
+.game-sheet .heist-results { margin-top: 16px; }
+.heist-reward > strong { margin-left: auto; text-align: right; white-space: nowrap; color: var(--cyan); }
+.heist-reward small { display: block; font-size: 13px; color: var(--muted); }
+.heist-pairs { padding: 0; margin: 0; list-style: none; display: grid; gap: 9px; }
+.heist-pairs li { display: grid; grid-template-columns: minmax(0, 1fr) max-content; gap: 3px 8px; overflow-wrap: anywhere; font-size: 14px; }
+.heist-pairs li b { color: var(--cyan); }
+.heist-pairs li.full b, .heist-pairs i { color: var(--gold); font-style: normal; }
+.heist-pairs li div { grid-column: 1 / -1; height: 4px; background: var(--line); overflow: hidden; border-radius: 2px; }
+.heist-pairs li div span { display: block; height: 100%; background: var(--cyan); }
+.heist-pairs li.full div span { background: var(--gold); }
+.loan-build, .defis-queue { margin: 12px 0; padding: 10px 12px; border-left: 2px solid var(--gold); background: rgb(var(--gold-rgb) / .065); overflow-wrap: anywhere; text-align: left; }
+.loan-build strong, .defis-queue b { color: var(--gold); }
+.loan-build .build-row { display: flex; margin: 7px 0; }
+.loan-build small, .defis-queue small { display: block; color: var(--muted); font-size: 14px; }
+.defis-queue { display: grid; gap: 4px; }
+.defis-layout .wheel-card { grid-template-columns: minmax(0, 1fr); overflow: clip; }
+.defis-layout .wheel-wrap { width: min(280px, 100%); }
+.defis-layout .row > .btn { flex: none; }
+.defis-layout .row > .hx-select { flex: 1 1 120px; min-width: 0; }
+.defis-layout :is(.wheel-result, .loan-row, .draft-row, .crafting, .heist-plan) { min-width: 0; overflow-wrap: anywhere; }
+.wheel-card .defis-queue { text-align: center; border-left: 0; border-top: 1px solid var(--frame); }
+
 /* Shared shell and chart. The bright theme keeps the animated circuit. */
 html[data-theme] {
   --f-title: "Exo 2", "Segoe UI", sans-serif;
@@ -118,9 +154,10 @@ html[data-theme] .villa-app .toast { background: var(--sunken, var(--bg)); }
 .reward-detail div { display: flex; justify-content: space-between; gap: 8px; padding-block: 4px; }
 .reward-detail b { color: var(--gold-hi); }
 @media (min-width: 1024px) {
-  .villa-app .defis-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "wheel chest" "contract theme" "draft mvp"; gap: 18px; }
+  .villa-app .defis-layout { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-areas: "wheel chest" "heist theme" "heist draft" "mvp mvp"; gap: 18px; }
   .wheel-blk { grid-area: wheel; }
   .villa-app .chest-blk .crafting { min-height: 0; }
+  .villa-app .chest-blk .chest { transform: scale(1.15); margin: 22px 0; }
 }
 @media (max-width: 1180px) {
   .villa-top .villa-nav button { font-size: 14px; gap: 6px; }

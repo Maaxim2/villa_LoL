@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { liveMatch, liveStatus, liveView, type LiveData } from "../lib/live";
-import { CONTRACTS } from "../lib/challenges";
+import { liveInvolvements, liveMatch, liveStatus, liveView, type LiveData } from "../lib/live";
+import { contractDef } from "../lib/legacy-contracts";
 import { findLiveGame, LIVE_GAMES_KEPT, storeLiveGame } from "../lib/collection-server";
 import type { PartSummary } from "../lib/types";
 
@@ -36,13 +36,40 @@ describe("live", () => {
     expect(p).toMatchObject({ puuid: "me", champion: "Garen", kills: 4, firstBlood: true, doubles: 1, soloKills: 1, dragons: 1, steals: 1, vision: 12 });
     expect(p.killParticipation).toBe(1);
   });
+  it("distingue deux homonymes par leur tag et ignore les événements ambigus", () => {
+    const input: LiveData = {
+      ...data,
+      activePlayer: { riotIdGameName: "Max", riotIdTagLine: "EUW" },
+      allPlayers: [
+        { ...pl("Max", "CHAOS", "Veigar", 8, 0, 0), riotId: "Max#FR" },
+        ...data.allPlayers!,
+      ],
+      events: { Events: [
+        ...data.events!.Events!,
+        { EventName: "ChampionKill", EventTime: 450, KillerName: "Max#EUW", VictimName: "Max#FR" },
+      ] },
+    };
+    expect(liveMatch(input, "me")!.p).toMatchObject({ champion: "Garen", firstBlood: false, soloKills: 1 });
+    expect(liveInvolvements(input, [])).toMatchObject([{ kind: "kill", victim: "Veigar" }]);
+    expect(liveMatch({ ...input, activePlayer: { riotIdGameName: "Max" } }, "me")).toBeUndefined();
+    expect(liveMatch({ ...input, activePlayer: { riotId: "Max#OTHER" } }, "me")).toBeUndefined();
+  });
+
+  it("garde l'heure de réception quand le chargement du catalogue prend du temps", () => {
+    const s = defaultState();
+    s.players = [{ puuid: "me", gameName: "Max", tagLine: "EUW", roulette: { key: "Garen", createdAt: 1001 } }];
+    const view = liveView(s, s.players[0], data, [], 601000)!;
+    expect(view.at).toBe(601000);
+    expect(view.quests).toEqual([]);
+  });
+
   it("tells done, open and after-the-game tests apart", () => {
     const { p, m } = liveMatch(data, "me")!;
     expect(liveStatus(T.firstBlood, p, m)).toBe("done");
     expect(liveStatus(T.kills10, p, m)).toBe("open");
     expect(liveStatus(T.dmg25k, p, m)).toBe("synchro");
     expect(liveStatus(T.win, p, m)).toBe("synchro");
-    expect(liveStatus(CONTRACTS.hunter.test, p, m)).toBe("done");
+    expect(liveStatus(contractDef("hunter")!.test, p, m)).toBe("done");
   });
   it("lists the player's challenges", () => {
     const s = defaultState();
