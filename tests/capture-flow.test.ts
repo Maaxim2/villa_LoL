@@ -250,6 +250,16 @@ describe("Synchro du casse", () => {
     expect(final.active).toBeUndefined();
   });
 
+  it("n'attend pas un journal complet qui ne colle pas au tableau des scores", async () => {
+    const kills = await duo(Date.now() - 1_200_000);
+    vi.mocked(getKills).mockResolvedValue(kills.map(e => ({ ...e, assisters: [] })));
+    const done = await (await post("sync")).json();
+    expect(done.lastSyncError).toBeUndefined();
+    expect(done.matches).toHaveLength(1);
+    expect(done.matches[0].heist).toBeUndefined();
+    expect(done.active.key).toBe("heist");
+  });
+
   it("publie la partie après le délai sans brûler le casse et l'applique à la suivante", async () => {
     const kills = await duo(Date.now() - 5_000_000);
     vi.mocked(getKills).mockRejectedValueOnce(new Error("pending")).mockResolvedValue(kills);
