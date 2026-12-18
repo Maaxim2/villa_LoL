@@ -16,6 +16,12 @@ const MAX_NEW_MATCHES = 15;
  */
 const TIMELINE_WAIT_MS = 45 * 60_000;
 
+/** Kills made by the tracked players in a timeline. */
+export function timelineKills(kills: KillEvent[] | undefined, tracked: { puuid: string }[]) {
+  const ids = new Set(tracked.map(p => p.puuid));
+  return kills?.filter(e => e.killer && ids.has(e.killer)).length ?? 0;
+}
+
 /** Pull new games for every player under the same action lock as gifts and other mutations. */
 export async function syncAll(force = false, current?: State) {
   let state = current ?? await loadState();
@@ -74,10 +80,15 @@ export async function syncAll(force = false, current?: State) {
         const mapped = mainAccounts(state, m, kills);
         const tracked = mapped.match.participants.filter(p => ours.has(p.puuid));
         const { counts, grouped } = matchPlans(state, tracked, m.start);
-        missingHeist = grouped && tracked.every(p => counts(p.puuid)) && !matchHeist(mapped.match, tracked, mapped.kills);
+        // Only a timeline that is absent or still short of the scoreboard's kills is worth waiting
+        // for. A full one that disagrees on assists will not change: the heist stays pending.
+        missingHeist = grouped && tracked.every(p => counts(p.puuid)) && !matchHeist(mapped.match, tracked, mapped.kills) &&
+          timelineKills(mapped.kills, tracked) < tracked.reduce((n, p) => n + p.kills, 0);
       }
       if (((!kills?.length && missing) || missingHeist) && Date.now() - (m.start + m.duration * 1000) < TIMELINE_WAIT_MS) {
-        waiting = `Détail des kills indisponible chez Riot${why ? " (" + why + ")" : ""}. Relance la synchro dans quelques minutes pour ${missingHeist ? "le casse de Bilgewater" : "les captures"}.`;
+        const detail = why || (kills ? `journal incomplet, ${kills.length} élimination${kills.length > 1 ? "s" : ""} publiée${kills.length > 1 ? "s" : ""}` : "");
+        const left = Math.max(1, Math.ceil((m.start + m.duration * 1000 + TIMELINE_WAIT_MS - Date.now()) / 60_000));
+        waiting = `Détail des kills indisponible chez Riot${detail ? " (" + detail + ")" : ""}. Relance la synchro dans quelques minutes pour ${missingHeist ? "le casse de Bilgewater" : "les captures"} (au plus ${left} min d'attente, ensuite la partie est comptée sans).`;
         break;
       }
       processMatch(state, m, info, Math.random, { kills, presets, champions });
