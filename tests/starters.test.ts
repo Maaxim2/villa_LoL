@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { collectionOf, newCard } from "../lib/collection";
 import { drawStarters } from "../lib/collection-server";
 import { getChampions } from "../lib/ddragon";
-import { starterRole } from "../lib/starters";
+import { starterCandidates, starterRole } from "../lib/starters";
 import { defaultState, publicView } from "../lib/state";
 import type { Player } from "../lib/types";
 
@@ -46,6 +46,65 @@ describe("role-based starter draw", () => {
     expect(starterRole({...player("Alt"), alts:[player("SHADOWSWORDE")]})).toBe("JUNGLE");
     expect(starterRole({...player("Calvasse"), pool:["Veigar"]})).toBeUndefined();
     expect(starterRole(player("Manounet2"))).toBeUndefined();
+  });
+
+  it("uses each player's selection, including Mid, instead of the name or a linked account", async () => {
+    const state = defaultState();
+    state.players = [
+      { ...player("Calvasse"), starterPreference: "TOP" },
+      { ...player("Guest"), starterPreference: "JUNGLE" },
+      { ...player("Manounet"), starterPreference: "MIDDLE" },
+      { ...player("Alt"), alts: [player("DjSourcière")], starterPreference: "BOTTOM" },
+      { ...player("Shadowsworde"), starterPreference: "UTILITY" },
+    ];
+    await drawStarters(state, () => 0);
+    expect(state.players.map(p => p.collection?.starter)).toEqual(["Garen", "LeeSin", "Ahri", "Jinx", "Nami"]);
+    expect(publicView(state).players[2]).toMatchObject({
+      starterPreference: "MIDDLE", starterRole: "MIDDLE", defaultStarterRole: "TOP",
+    });
+  });
+
+  it("can opt out of an account default and gives a fixed pool priority over a selected role", async () => {
+    const state = defaultState();
+    state.players = [
+      { ...player("Manounet"), starterPreference: "FREE" },
+      { ...player("Calvasse"), starterPreference: "JUNGLE", pool: ["Veigar"] },
+    ];
+    expect(state.players.map(starterRole)).toEqual([undefined, undefined]);
+    await drawStarters(state, () => 0);
+    expect(state.players.map(p => p.collection?.cards.map(c => c.champ))).toEqual([["Ahri"], ["Veigar"]]);
+  });
+
+  it("keeps a late player's chosen role after a gift and never rerolls an existing starter", async () => {
+    const state = defaultState();
+    const late: Player = { ...player("Calvasse"), starterPreference: "MIDDLE" };
+    state.players = [late, player("Other")];
+    state.collectionOn = true;
+    collectionOf(late).cards.push(newCard("Ahri", "gift", 1));
+    await drawStarters(state, () => 0, late.puuid);
+    expect(late.collection?.starter).toBe("Zed");
+    late.starterPreference = "JUNGLE";
+    await drawStarters(state, () => 0, late.puuid);
+    expect(late.collection?.cards.map(c => c.champ)).toEqual(["Ahri", "Zed"]);
+    expect(state.players[1].collection).toBeUndefined();
+  });
+
+  it("offers Mid champions even if the offline catalog has none", () => {
+    const candidates = starterCandidates({ ...player("Guest"), starterPreference: "MIDDLE" }, ["Jinx"]);
+    expect(candidates).toContain("Ahri");
+    expect(candidates).not.toContain("Jinx");
+  });
+
+  it("allows several players in the same role without duplicating available starters", async () => {
+    catalog("Jinx", "Kaisa", "Ahri");
+    const state = defaultState();
+    state.players = [
+      { ...player("Manounet"), starterPreference: "FREE" },
+      { ...player("Guest"), starterPreference: "BOTTOM" },
+      player("Calvasse"),
+    ];
+    await drawStarters(state, () => 0);
+    expect(state.players.map(p => p.collection?.starter)).toEqual(["Ahri", "Jinx", "Kaisa"]);
   });
 
   it("keeps a late player's gift and avoids assigning the same champion twice", async () => {

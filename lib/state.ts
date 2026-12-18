@@ -8,7 +8,7 @@ import { trophiesView } from "./trophies";
 import { kvCommit, kvGet, kvSet, hasPersistentStore } from "./store";
 import { ddArgs, lookup } from "./ddragon";
 import { liveCapKey, liveKey, pendingCaptures } from "./collection-server";
-import { starterOf, starterRole } from "./starters";
+import { defaultStarterRole, starterOf, starterRole } from "./starters";
 import type { ChampInfo, State, Weekend } from "./types";
 
 const KEY = "villa:state";
@@ -89,6 +89,8 @@ export function publicView(s: State, me?: string, ddVersion = "15.1.1", champion
       alts: p.alts ?? [],
       profileIcon: p.profileIcon,
       pool: p.pool ?? [],
+      starterPreference: p.starterPreference,
+      defaultStarterRole: defaultStarterRole(p),
       starterRole: starterRole(p),
       pendingCaptures: p.puuid === me ? pending : [],
       birthday: !!p.birthday,

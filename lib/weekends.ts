@@ -21,10 +21,10 @@ export function setWeekendStart(state: State, time: unknown) {
 }
 
 /** Copy registration settings only. New gameplay fields must never carry over by default. */
-type Registration = Pick<Player, "puuid" | "gameName" | "tagLine" | "profileIcon" | "alts" | "pool" | "birthday">;
-function registration({ puuid, gameName, tagLine, profileIcon, alts, pool, birthday }: Registration): Player {
+type Registration = Pick<Player, "puuid" | "gameName" | "tagLine" | "profileIcon" | "alts" | "pool" | "starterPreference" | "birthday">;
+function registration({ puuid, gameName, tagLine, profileIcon, alts, pool, starterPreference, birthday }: Registration): Player {
   return {
-    puuid, gameName, tagLine, profileIcon,
+    puuid, gameName, tagLine, profileIcon, starterPreference,
     alts: alts?.length ? alts.map(a => ({ ...a })) : undefined,
     pool: pool?.length ? [...pool] : undefined,
     birthday: birthday || undefined,

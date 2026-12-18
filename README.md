@@ -15,7 +15,7 @@ Seuls les résultats déjà enregistrés seront archivés.
 - **Clôturer** fige le bilan et suspend le jeu et la synchro pour toute la villa. Tu pourras choisir
   **Nouveau week-end** quand vous serez prêts.
 - **Repartir à zéro** archive le week-end et ouvre le suivant immédiatement. Par défaut, on garde
-  les joueurs, leurs comptes liés, icônes, pools et réglages d’anniversaire, ainsi que la région et
+  les joueurs, leurs comptes liés, icônes, rôles de départ, pools et anniversaires, ainsi que la région et
   la clé Riot. Tu peux aussi reprendre le groupe d’une autre archive.
 - Chacun repart à **800 Elo**, sans cartes, jetons, défis ni découvertes. Dans **Collection**,
   relance le tirage de départ. La synchro prend les parties commencées à partir du nouveau départ.
@@ -199,10 +199,18 @@ derniers rangs. Ouvre une carte fictive pour simuler des parties ou regarder les
 
 ## Champions de départ
 
-Le premier tirage se fait parmi les champions du poste de chaque joueur, y compris si le joueur
-rejoint la collection plus tard. Manounet joue Top, DjSourcière Support, Shadowsworde Jungle
-et Calvasse ADC. Les [sélections par poste](lib/starters.ts) ne limitent ni les captures ni les coffres.
-Les autres joueurs gardent un tirage libre. Un pool fixe comme celui de LePalouf reste prioritaire.
+Dans **Réglages → Tirage de départ**, choisis **Top**, **Jungle**, **Mid**, **ADC**, **Support**
+ou **Tirage libre** pour chaque joueur. Le choix est enregistré immédiatement pour toute la villa.
+Avant de lancer la collection, **Modifier les rôles** permet de rejoindre directement ces réglages.
+
+**Par défaut** reprend le rôle associé au pseudo ou à un compte lié. Manounet joue Top,
+DjSourcière Support, Shadowsworde Jungle et Calvasse ADC. Les autres joueurs ont un tirage libre.
+Un pool fixe reste prioritaire tant qu’il est actif. Le rôle choisi est conservé si tu retires le pool.
+
+Le rôle s’applique au prochain tirage de départ du joueur, même s’il rejoint la collection en retard.
+Le modifier ne remplace jamais un champion déjà tiré. Le groupe conserve ses rôles d’un week-end
+à l’autre, y compris quand tu reprends les joueurs d’une archive. Les [sélections par poste](lib/starters.ts)
+ne limitent ni les captures ni les coffres.
 
 ## Rangs des cartes
 
@@ -284,7 +292,7 @@ pentakills, cartes, champions différents, secrets, morts, boulets), à égalit�
 2. Dans l'app, onglet **Réglages** : colle la clé, ajoute les 5 Riot IDs (`Pseudo#TAG`), choisis la région et la date
    de début du week-end.
 3. Chacun choisit « qui il est » en haut de l'écran sur son téléphone.
-4. Dans **Collection**, lance le tirage des champions de départ avant la première partie.
+4. Dans **Collection**, vérifie les rôles et lance le tirage des champions de départ avant la première partie.
 5. Les games sont récupérées quand quelqu'un appuie sur « Synchro » (pense à le faire après chaque game).
 
 ⚠️ **La clé de dev Riot expire toutes les 24 h** : il faut la régénérer chaque jour (30 secondes) et la recoller

@@ -9,7 +9,7 @@ import { REGION_NAMES, roadRange, type RegionId } from "@/lib/regions";
 import { getAccount, RiotError } from "@/lib/riot";
 import { loadState, playerView, riotKey, saveState, weekendOf } from "@/lib/state";
 import { changeWeekend, deleteArchive, setWeekendStart, WeekendInputError, weekendName } from "@/lib/weekends";
-import { starterOf } from "@/lib/starters";
+import { isStarterPreference, starterOf } from "@/lib/starters";
 import { syncAll } from "@/lib/sync";
 import { kvLock, kvUnlock } from "@/lib/store";
 import { canStartActivity, drawActivity, drawContract, drawRoulette, setTheme, startActivity } from "@/lib/activities";
@@ -127,6 +127,11 @@ async function applyAction(body: Record<string, any>, state: State) {
       case "setSpecial": {
         const owner = state.players.find((p) => p.puuid === body.puuid);
         if (!owner) return fail("Joueur inconnu");
+        if (body.starterPreference !== undefined) {
+          if (body.starterPreference === "AUTO") delete owner.starterPreference;
+          else if (isStarterPreference(body.starterPreference)) owner.starterPreference = body.starterPreference;
+          else return fail("Rôle de départ inconnu.");
+        }
         if (Array.isArray(body.pool)) {
           const { champs } = await getChampions();
           const norm = (s: string) => s.toLowerCase().replace(/[^a-z]/g, "");

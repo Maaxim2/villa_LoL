@@ -650,6 +650,31 @@ body { background: var(--bg); }
 }
 .lb-row:first-child .lb-ava { box-shadow: 0 0 0 1.5px var(--gold), 0 0 16px -2px rgb(var(--gold-rgb, 215 180 106) / 0.7); }
 .lb-ava.sm { width: 30px; height: 30px; }
+
+/* Starting champions */
+.starter-heading h3 { margin: 0; }
+.starter-settings { grid-column: 1 / -1; min-width: 0; padding: clamp(16px, 2vw, 28px); }
+.starter-settings h3 { display: flex; align-items: center; gap: 9px; margin: 0; scroll-margin-top: 114px; }
+.starter-settings h3 svg { color: var(--gold); }
+.starter-settings p { margin: 8px 0 16px; line-height: 1.5; }
+.starter-roster { display: grid; grid-template-columns: repeat(auto-fit, minmax(124px, 1fr)); gap: 12px; }
+.starter-player { display: grid; align-content: end; gap: 8px; min-width: 0; }
+.starter-player label { display: grid; gap: 2px; min-width: 0; overflow-wrap: anywhere; cursor: pointer; }
+.starter-player small { color: var(--muted); font-size: 13px; }
+.starter-player .hx-select { font-size: 15px; font-weight: 600; }
+.starter-player .hx-select:disabled { opacity: .65; cursor: wait; }
+@media (max-width: 899px) {
+  .starter-player .hx-select { padding: 8px; gap: 5px; font-size: 14px; }
+}
+@media (min-width: 640px) and (max-width: 767px) {
+  .starter-roster:has(> :nth-child(5)) { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+}
+@media (max-width: 639px) {
+  .starter-roster { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .starter-player { grid-template-columns: minmax(0, 1fr) min(50%, 180px); align-items: center; padding: 10px 0; border-top: 1px solid var(--line); }
+  .starter-player:last-child { padding-bottom: 0; }
+}
+
 .player-adm { padding: 8px 0; border-bottom: 1px solid rgb(var(--cyan-rgb, 79 240 255) / 0.1); }
 .alts { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 0 40px; }
 .alt-chip {
