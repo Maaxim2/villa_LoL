@@ -181,6 +181,59 @@ describe("weekend lifecycle", () => {
   });
 });
 
+describe("starter settings across weekends", () => {
+  it("checks admin credentials, role values, the player and the current weekend before saving", async () => {
+    vi.stubEnv("ADMIN_PASSWORD", "admin");
+    const set = (starterPreference: unknown, extra = {}) => post("setSpecial", {
+      password: "admin", puuid: "a", starterPreference, ...extra,
+    });
+    const before = await loadState();
+    expect((await set("TOP", { password: "" })).status).toBe(401);
+    expect((await set("TOP", { puuid: "unknown" })).status).toBe(400);
+    expect((await set("TOP", { weekendId: 2 })).status).toBe(409);
+    for (const invalid of ["MID", "constructor", "__proto__", "", null, ["TOP"], 123]) {
+      expect((await set(invalid, { birthday: false })).status).toBe(400);
+    }
+    expect(await loadState()).toEqual(before);
+    expect((await set("MIDDLE")).status).toBe(200);
+    expect((await loadState()).players[0]).toEqual({ ...before.players[0], starterPreference: "MIDDLE" });
+    await post("closeWeekend", { password: "admin" });
+    expect((await set("FREE")).status).toBe(409);
+    expect((await view(1)).players[0].starterPreference).toBe("MIDDLE");
+  });
+
+  it("restores manual and free choices with their rosters, without replacing an existing draw", async () => {
+    const initial = await loadState();
+    initial.players[0].gameName = "Manounet";
+    await saveState(initial);
+    const set = (weekendId: number, starterPreference: string) =>
+      post("setSpecial", { puuid: "a", weekendId, starterPreference });
+    expect((await set(1, "UTILITY")).status).toBe(200);
+    expect((await view()).players[0].starterRole).toBeUndefined(); // Fixed pool still takes priority.
+    await post("restartWeekend");
+    expect((await view()).players[0].starterPreference).toBe("UTILITY");
+    await post("setSpecial", { weekendId: 2, puuid: "a", pool: [] });
+    expect((await view()).players[0].starterRole).toBe("UTILITY");
+    await post("startCollection", { weekendId: 2 });
+    expect((await view()).players[0].collection?.starter).toBe("Lux");
+    await set(2, "FREE");
+    expect((await view()).players[0].collection?.starter).toBe("Lux");
+    await post("closeWeekend", { weekendId: 2 });
+    await post("startWeekend", { weekendId: 2 });
+    expect((await view()).players[0].starterPreference).toBe("FREE");
+    expect((await view()).players[0].starterRole).toBeUndefined();
+    await set(3, "AUTO");
+    expect((await view()).players[0].starterRole).toBe("TOP");
+    expect((await loadState()).players[0].starterPreference).toBeUndefined();
+    await post("restartWeekend", { weekendId: 3, rosterId: 1 });
+    expect((await view()).players[0].starterPreference).toBe("UTILITY");
+    await post("restartWeekend", { weekendId: 4, rosterId: 2 });
+    expect((await view()).players[0].starterPreference).toBe("FREE");
+    expect((await view()).players[0].starterRole).toBeUndefined();
+    expect((await view(2)).players[0].collection?.starter).toBe("Lux");
+  });
+});
+
 describe("archive deletion and isolation", () => {
   it("deletes only the confirmed archive and never resumes importing its games", async () => {
     await post("restartWeekend");

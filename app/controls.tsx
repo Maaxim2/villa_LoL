@@ -93,9 +93,12 @@ export type Option = { value: string; label: string; hint?: string; img?: string
 
 const fold = (s: string) => s.normalize("NFD").replace(/[^a-z0-9]/gi, "").toLowerCase();
 
-export function HexSelect({ value, options: all, onChange, label, placeholder, triggerLabel, variant = "field", id, className = "", searchable = false }: {
+export function HexSelect({
+  value, options: all, onChange, label, placeholder, triggerLabel, variant = "field", id, className = "",
+  searchable = false, disabled = false, minMenuWidth = variant === "me" ? 200 : 0,
+}: {
   value: string; options: Option[]; onChange: (v: string) => void; label: string; placeholder?: string; triggerLabel?: string;
-  variant?: "field" | "me"; id?: string; className?: string;
+  variant?: "field" | "me"; id?: string; className?: string; disabled?: boolean; minMenuWidth?: number;
   /** Show a search box on top of the list (long lists such as champions). */
   searchable?: boolean;
 }) {
@@ -105,7 +108,7 @@ export function HexSelect({ value, options: all, onChange, label, placeholder, t
   const searchRef = useRef<HTMLInputElement>(null);
   const options = searchable && q ? all.filter((o) => fold(o.label).includes(fold(q))) : all;
   const close = useCallback(() => setOpen(false), []);
-  const { anchor, panel, place } = usePopover(open, close, variant === "me" ? 200 : 0);
+  const { anchor, panel, place } = usePopover(open, close, minMenuWidth);
   const listId = useId();
   const current = all.find((o) => o.value === value);
 
@@ -123,7 +126,7 @@ export function HexSelect({ value, options: all, onChange, label, placeholder, t
     if (open) panel.current?.querySelector<HTMLElement>(`[data-i="${active}"]`)?.scrollIntoView({ block: "nearest" });
   }, [open, active, panel]);
 
-  const pick = (o: Option) => { onChange(o.value); setOpen(false); anchor.current?.focus(); };
+  const pick = (o: Option) => { if (!disabled) onChange(o.value); setOpen(false); anchor.current?.focus(); };
 
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
@@ -154,16 +157,18 @@ export function HexSelect({ value, options: all, onChange, label, placeholder, t
         ref={anchor}
         id={id}
         type="button"
+        disabled={disabled}
         className={`hx-select ${variant} ${open ? "open" : ""} ${className}`}
         aria-haspopup="listbox"
         aria-expanded={open}
         aria-controls={open ? listId : undefined}
         aria-label={label}
+        aria-describedby={`${listId}-value`}
         aria-activedescendant={open ? `${listId}-${active}` : undefined}
         onClick={() => setOpen((o) => !o)}
         onKeyDown={onKey}
       >
-        <span className={`hx-val ${current ? "" : "ph"}`}>{current?.img && <img className="hx-img" src={current.img} alt="" />}{triggerLabel ?? current?.label ?? placeholder ?? label}</span>
+        <span id={`${listId}-value`} className={`hx-val ${current ? "" : "ph"}`}>{current?.img && <img className="hx-img" src={current.img} alt="" />}{triggerLabel ?? current?.label ?? placeholder ?? label}</span>
         <Chevron open={open} />
       </button>
       {open && (

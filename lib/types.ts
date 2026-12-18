@@ -62,6 +62,8 @@ export interface Account {
   tagLine: string;
 }
 
+export type StarterRole = "TOP" | "JUNGLE" | "MIDDLE" | "BOTTOM" | "UTILITY";
+
 export interface Player {
   puuid: string;
   gameName: string;
@@ -71,6 +73,8 @@ export interface Player {
   profileIcon?: number;
   /** Fixed champion pool (ddragon ids): roulette and contracts only use these. */
   pool?: string[];
+  /** Defaults to the account's role. FREE allows an unrestricted draw. */
+  starterPreference?: StarterRole | "FREE";
   birthday?: boolean;
   roulette?: Pending; // key = champion id
   contract?: Pending; // key = contract key

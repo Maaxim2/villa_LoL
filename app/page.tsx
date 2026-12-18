@@ -179,6 +179,15 @@ export default function Home() {
     window.scrollTo({ top: 0 });
   };
 
+  const settings = (section: "weekends" | "starter-roles") => {
+    go("admin");
+    requestAnimationFrame(() => {
+      const target = document.getElementById(section);
+      target?.focus({ preventScroll: true });
+      target?.scrollIntoView();
+    });
+  };
+
   const selectWeekend = async (id: number, fromSettings = false) => {
     setMsg(undefined);
     const request = ++archiveRequest.current;
@@ -346,10 +355,7 @@ export default function Home() {
             {ctx.state.lastSyncError && <div className="err"><Icon name="warn" size={16} /> {ctx.state.lastSyncError}</div>}
             {(tab !== "monde" || readOnly) && <div className="view-title"><h1>{tab === "monde" ? "Bilan du week-end" : title ?? "Réglages"}</h1><i /></div>}
             {tab !== "admin" && (readOnly || tab === "lb" || tab === "games" || (tab === "cartes" && state.archives.length > 0)) &&
-              <WeekendBar current={state} view={ctx.state} select={selectWeekend} manage={() => {
-                go("admin");
-                requestAnimationFrame(() => document.getElementById("weekends")?.scrollIntoView());
-              }} loading={opening} />}
+              <WeekendBar current={state} view={ctx.state} select={selectWeekend} manage={() => settings("weekends")} loading={opening} />}
             {!readOnly && ctx.state.players.length === 0 && tab !== "admin" && tab !== "monde" && tab !== "cartes" && (
               <Holo className="gold">
                 <h3>Bienvenue à la villa</h3>
@@ -372,7 +378,7 @@ export default function Home() {
               {tab === "lb" && <Leaderboard {...ctx} />}
               {tab === "monde" && <WorldTab {...ctx} go={go} chooseProfile={setMe} />}
               {tab === "defis" && <Defis {...ctx} />}
-              {tab === "cartes" && (readOnly ? <ArchivedCollections state={ctx.state} /> : <CollectionTab {...ctx} />)}
+              {tab === "cartes" && (readOnly ? <ArchivedCollections state={ctx.state} /> : <CollectionTab {...ctx} editRoles={() => settings("starter-roles")} />)}
               {tab === "games" && <Games {...ctx} />}
             </>}
           </div>
@@ -1566,7 +1572,7 @@ function ArchivedCollections({ state }: { state: PublicState }) {
   </>;
 }
 
-function CollectionTab(ctx: Ctx) {
+function CollectionTab(ctx: Ctx & { editRoles: () => void }) {
   const { state, me, send, busy } = ctx;
   const mine = state.players.find((p) => p.puuid === me);
   const col = mine?.collection;
@@ -1591,16 +1597,30 @@ function CollectionTab(ctx: Ctx) {
   const R = state.rules;
   const pct = (x: number) => `${Math.round(x * 100)} %`;
   const isPool = !!mine?.pool.length;
+  const starterLabel = mine?.starterRole && state.roles[mine.starterRole];
+  const needsStarter = isPool ? !col?.cards.length : !col?.starter;
   const nameOf = (puuid?: string) => name(state, puuid);
 
   if (!state.collectionOn) {
+    const drawFirst = state.players.length > 0 && !compare;
     return (
       <div className="layout coll-layout">
-        {preview}
+        {!drawFirst && preview}
         <Holo className="gold wide">
-          <h3>Collection de champions</h3>
+          <div className="row spread wrap starter-heading">
+            <h3>Collection de champions</h3>
+            {!!state.players.length && <button className="btn ghost small" disabled={busy} onClick={ctx.editRoles}>
+              <Icon name="settings" size={16} /> Modifier les rôles
+            </button>}
+          </div>
+          <p>Le tirage tient compte du rôle choisi pour chaque joueur. Avec un pool fixe, tu reçois les cartes de ton pool.</p>
+          {!!state.players.length && <div className="chips" aria-label="Postes de départ">
+            {state.players.map(p => <span key={p.puuid} className="chip">
+              {p.gameName} · <b>{p.pool.length ? "Pool fixe" : p.starterRole ? state.roles[p.starterRole] : "Tirage libre"}</b>
+            </span>)}
+          </div>}
           <p className="muted">
-            Chacun reçoit un champion au hasard. Tu ne progresses (Elo, captures) qu'en jouant un champion de ta collection,
+            Tu ne progresses (Elo, captures) qu'en jouant un champion de ta collection,
             ou celui qu'on t'impose. Chaque kill a {pct(R.capture.kill)} de chances de capturer le champion tué ({pct(R.capture.assist)} sur une assist),
             avec une capture garantie à la {R.capture.pity}e participation (kill ou assist) sans capture. Au plus {R.capture.perGame} captures par game
             {state.players.some((p) => p.pool.length) && <> ({state.players.filter((p) => p.pool.length).map((p) => p.gameName).join(" et ")} : chances ×{String(R.capture.poolOdds).replace(".", ",")} et {R.capture.poolPerGame} capture max)</>}.
@@ -1608,6 +1628,7 @@ function CollectionTab(ctx: Ctx) {
           {!state.players.length && <p>Ajoute des joueurs dans les réglages pour commencer.</p>}
           <button className="btn gold" disabled={busy || !state.players.length} onClick={() => send("startCollection")}>Lancer la collection (tirer les champions de départ)</button>
         </Holo>
+        {drawFirst && preview}
       </div>
     );
   }
@@ -1633,7 +1654,7 @@ function CollectionTab(ctx: Ctx) {
         </div>
         <span className="muted">Après la partie, lance la synchro pour retrouver {mine.pendingCaptures.length === 1 ? "cette capture" : "ces captures"} {isPool ? "dans tes cartes à offrir" : "dans ta collection"}.</span>
       </Holo>}
-      {!mine || (!col?.cards.length && !isPool && !col?.gifts.length) ? preview : (
+      {!mine ? preview : (
         <details className="wide preview-toggle" open={showPreview} onToggle={e => setShowPreview(e.currentTarget.open)}>
           <summary>Voir des exemples de cartes</summary>
           {showPreview && preview}
@@ -1757,11 +1778,14 @@ function CollectionTab(ctx: Ctx) {
         <section className="blk wide">
           <Title icon="scroll">Ma collection ({col?.cards.length ?? 0})</Title>
           {!!col?.cards.length && <p className="muted">Gagne de 1 à 3 marques par partie avec le champion joué. Ouvre sa fiche pour suivre les 9 rangs jusqu’à Challenger.</p>}
-          {!col?.cards.length ? (
-            <Holo><button className="btn gold" disabled={busy} onClick={() => send("drawStarter")}>{isPool ? "Créer mes cartes" : "Tirer mon champion de départ"}</button></Holo>
-          ) : (
+          {needsStarter && (
+            <Holo><button className="btn gold" disabled={busy} onClick={() => send("drawStarter")}>
+              {isPool ? "Créer mes cartes" : starterLabel ? `Tirer mon champion de départ · ${starterLabel}` : "Tirer mon champion de départ"}
+            </button></Holo>
+          )}
+          {!!col?.cards.length && (
             <div className="card-grid">
-              {col!.cards.map((c) => (
+              {col.cards.map((c) => (
                 <CardTile key={c.champ} state={state} card={c} onOpen={() => setSheet({ puuid: mine.puuid, champ: c.champ })} />
               ))}
             </div>
@@ -2069,6 +2093,49 @@ function GameSheet({ state, m, n, onClose, onReplay }: { state: PublicState; m: 
 /* Settings                                                          */
 /* ---------------------------------------------------------------- */
 
+function StarterSettings({ state, send, busy, setMsg }: Ctx) {
+  if (!state.players.length) return null;
+  const choices = [
+    ...Object.entries(state.roles).map(([value, label]) => ({ value, label })),
+    { value: "FREE", label: "Tirage libre" },
+  ];
+  return (
+    <Holo className="starter-settings">
+      <h3 id="starter-roles" tabIndex={-1}><Icon name="card" size={20} /> Tirage de départ</h3>
+      <p className="muted">
+        Choisis le rôle de chaque joueur pour son prochain tirage. Les changements sont enregistrés immédiatement.
+        {state.collectionOn && " Les champions déjà tirés sont conservés."}
+      </p>
+      <div className="starter-roster">
+        {state.players.map(p => {
+          const fallback = p.defaultStarterRole ? state.roles[p.defaultStarterRole] : "Tirage libre";
+          const preference = p.starterPreference ?? "AUTO";
+          const id = `starter-${p.puuid}`;
+          return (
+            <div className="starter-player" key={p.puuid}>
+              <label htmlFor={id}>
+                <b>{p.gameName}</b>
+                <small>{p.pool.length ? "Pool fixe prioritaire" : `#${p.tagLine}`}</small>
+              </label>
+              <HexSelect id={id} label={`Rôle de départ de ${p.gameName}`} disabled={busy} minMenuWidth={168}
+                value={preference} triggerLabel={preference === "AUTO" ? fallback : undefined}
+                options={[...choices, { value: "AUTO", label: "Par défaut", hint: fallback }]}
+                onChange={async starterPreference => {
+                  if (starterPreference === preference) return;
+                  if (await send("setSpecial", { puuid: p.puuid, starterPreference })) {
+                    setMsg({ ok: true, text: p.pool.length
+                      ? `Choix enregistré pour ${p.gameName}. Son pool fixe reste prioritaire.`
+                      : `Rôle de départ enregistré pour ${p.gameName}.` });
+                  }
+                }} />
+            </div>
+          );
+        })}
+      </div>
+    </Holo>
+  );
+}
+
 function Admin({ state, send, busy, setMsg, open }: Ctx & { open: (id: number) => void }) {
   const [key, setKey] = useState("");
   const [riotId, setRiotId] = useState("");
@@ -2103,6 +2170,7 @@ function Admin({ state, send, busy, setMsg, open }: Ctx & { open: (id: number) =
 
         <WeekendSettings state={state} send={send} busy={busy} setMsg={setMsg} open={open} />
         {!state.weekend.closedAt && <>
+        <StarterSettings state={state} send={send} busy={busy} setMsg={setMsg} />
         <Holo>
           <h3>Clé API Riot</h3>
           <p className="muted" style={{ marginTop: 0 }}>

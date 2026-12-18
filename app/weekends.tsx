@@ -156,7 +156,7 @@ export function WeekendSettings({ state, send, busy, setMsg, open }: SettingsPro
               {state.lastSyncError && <strong className="weekend-warning">La dernière synchro a signalé une erreur.</strong>}
             </div>}
             {form === "new" && <p>Tout le monde repart à {state.elo.base} Elo dès maintenant, sans cartes, défis ni découvertes.
-              Les comptes liés, les pools et les réglages Riot sont conservés.</p>}
+              Les comptes liés, les rôles de départ, les pools et les réglages Riot sont conservés.</p>}
             {form !== "close" && <label>Nom du {form === "new" && "nouveau "}week-end
               <input className="field" maxLength={48} value={name} onChange={e => setName(e.target.value)} />
             </label>}
