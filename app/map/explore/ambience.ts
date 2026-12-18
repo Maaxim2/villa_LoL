@@ -19,7 +19,7 @@ type Listener=Pick<Pose,"x"|"z"|"bodyY"|"yaw"|"speed"|"vy"|"flying">;
 
 /** Source gains follow the actual terrain. Listen out towards both
  * the beach and the foot of the nearest waterfall, even from a pier. */
-export function soundscape(t:Terrain,p:Listener,wet:number,place:Place,ship:Navigation) {
+export function soundscape(t:Terrain,p:Listener,wet:number,place:Place,ship:Navigation,piloting=false) {
   const {x,z,yaw,bodyY:y}=p;
   const outside=place==="coast";
   const air=outside ? 1-wet : 0;
@@ -69,6 +69,7 @@ export function soundscape(t:Terrain,p:Listener,wet:number,place:Place,ship:Navi
   return {
     shore,sea,pan,waterfall:air*waterfall,fallPan,hull,wake:hull*smoothstep(Math.abs(ship.knots),0,28),
     wind:air*((exposed?.34:.21)+.53*altitude+(p.flying?.36:.12)*rush),rumble,
+    motor:piloting ? air*(.28+.72*smoothstep(Math.hypot(p.speed,p.vy),0,148)) : 0,
     woods:(exposed ? 0 : inland ? air-.7*shore : .3*shore)*(1-altitude),
     wet,stroke:wet*smoothstep(Math.hypot(p.speed,p.vy),0,39),
     room:Number(!outside),machinery:Number(place==="zaun"),
@@ -114,14 +115,20 @@ function createMixer(context:AudioContext) {
     level.gain.value=0;
     source().connect(filter).connect(mod).connect(pan).connect(level).connect(output);
     // Two incommensurate slow oscillations avoid a metronomic loop.
-    for(const f of [rate,rate*.617]) {
+    const oscillators=[rate,rate*.617].map(f=>{
       const wave=context.createOscillator(), amount=context.createGain();
       wave.frequency.value=f;
       amount.gain.value=depth*(f===rate?.64:.36);
       wave.connect(amount).connect(mod.gain);
       wave.start();
-    }
-    return (gain:number,balance=0)=>{
+      return wave;
+    });
+    return (gain:number,balance=0,throttle?:number)=>{
+      if(throttle!==undefined) {
+        ease(filter.frequency,hz*(.51+.49*throttle));
+        ease(oscillators[0].frequency,rate*throttle);
+        ease(oscillators[1].frequency,rate*throttle*.617);
+      }
       ease(level.gain,gain);
       ease(pan.pan,balance);
     };
@@ -132,6 +139,7 @@ function createMixer(context:AudioContext) {
   const depth=band(92,.84,.127,.29,master), current=band(428,1.52,.68,.59,master);
   const hall=band(241,1.15,.087,.35,master), steam=band(1560,1.9,.215,.91,master);
   const magma=band(71,1.68,.37,.87);
+  const propellers=band(156,2.1,16.5,.84);
   let state:Mix|undefined, night=false, nextCall=0, nextBreath=0;
   function note(start:number,frequencies:number[],duration:number,gain:number,pan:number,output:AudioNode) {
     const tone=context.createOscillator(),level=context.createGain(),position=context.createStereoPanner();
@@ -202,6 +210,7 @@ function createMixer(context:AudioContext) {
       night=dark;
       ease(air.frequency,18000*Math.pow(.022,m.wet),.043);
       wind(.42*m.wind);
+      propellers(m.motor ? .26+.32*m.motor : 0,0,m.motor);
       swell(.35*m.sea+.12*m.shore+.14*m.wake,m.pan*.35);
       surf(.1*m.shore+.023*m.sea+.08*m.wake,m.pan);
       foam(.035*m.shore+.007*m.sea+.037*m.wake,m.pan*.67);
@@ -288,14 +297,14 @@ export function ambience(t:Terrain) {
       window.addEventListener("keydown",resume);
       resume();
     },
-    update(p:Pose,wet:number,place:Place,ship:Navigation,night:boolean,splash:number) {
+    update(p:Pose,wet:number,place:Place,ship:Navigation,night:boolean,splash:number,piloting=false) {
       if(!active) return;
       if(splash) mixer?.splash(splash,p.vy>0);
       const time=performance.now()/1000;
       if(latest && latest.wet===wet && night===dark && time-last<.09 && latest.room===Number(place!=="coast")) return;
       last=time;
       dark=night;
-      latest=soundscape(t,p,wet,place,ship);
+      latest=soundscape(t,p,wet,place,ship,piloting);
       mixer?.mix(latest,night);
     },
     close() {

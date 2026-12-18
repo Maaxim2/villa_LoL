@@ -4,15 +4,7 @@ import { model } from "../model";
 import { WORLD } from "../trail";
 import { HEIGHT, type Pose } from "./movement";
 import type { Surfaces } from "./surfaces";
-
-const names:Record<BuildingRegion,[string,string]> = {
-  bilgewater:["Taverne des marées","Maison du port"],
-  ionia:["Temple des pétales","Pavillon de thé"],
-  demacia:["Salle du trône","Tour de garde"],
-  noxus:["Grande forge","Fonderie"],
-  piltover:["Observatoire","Atelier d’horlogerie"],
-  targon:["Sanctuaire des étoiles","Refuge des cimes"],
-};
+import { buildingNames } from "./places";
 
 export type Door = {
   x:number; z:number; y:number; angle:number; region:BuildingRegion; title:string;
@@ -69,7 +61,7 @@ export function findDoors(world:THREE.Object3D, surface:Surfaces) {
         const rank=space+3*Math.cos(turn)-.27*Math.abs(y-base)-.7*Math.abs(path.floor-y)-.1*Math.abs(offset);
         if (space<(Number.isFinite(path.ceiling)?7:4) || rank<=score) continue;
         score=rank;
-        best={x,z,y,angle,region,principal,title:names[region][principal?0:1],approach};
+        best={x,z,y,angle,region,principal,title:buildingNames[region][principal?0:1],approach};
       }
     }
     if (best) doors.push(best);

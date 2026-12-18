@@ -1,5 +1,16 @@
 import * as THREE from "three";
 
+type Point=[number,number,number];
+const up=new THREE.Vector3(0,1,0);
+
+export function spar(m:ReturnType<typeof model>,color:number,a:Point,b:Point,r:number,tip=r,sides=7) {
+  const p=new THREE.Vector3(...a),d=new THREE.Vector3(...b).sub(p);
+  const g=new THREE.CylinderGeometry(tip,r,d.length(),sides);
+  p.addScaledVector(d,.5);
+  g.applyQuaternion(new THREE.Quaternion().setFromUnitVectors(up,d.normalize()));
+  m.add(g,color,p.x,p.y,p.z);
+}
+
 /** Bake the painted pieces of a rigid part into a single draw call. */
 export function model(keepUV=false) {
   const pos:number[]=[],normals:number[]=[],tints:number[]=[],uv:number[]=[],indices:number[]=[];

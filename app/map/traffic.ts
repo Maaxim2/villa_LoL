@@ -1,10 +1,12 @@
 import * as THREE from "three";
 import { model } from "./model";
+import { zeppelin } from "./zeppelin";
 import { trimSails } from "./galleon";
 import { secrets } from "./secrets";
 import { capitals } from "../../lib/geography";
 import { WORLD } from "./trail";
 import { surfaceWaves, waveHeight } from "./swell";
+import { patrol, type Flight } from "./explore/airship";
 import type { seabirds } from "./explore/wildlife";
 
 const tau=2*Math.PI;
@@ -40,36 +42,6 @@ function rig(colour:number){
   const ship=m.finish();
   ship.userData.finish="rigging";
   return ship;
-}
-
-function zeppelin(){
-  const m=model();
-  const gold=0xeaa850, navy=0x165461;
-  m.add(new THREE.SphereGeometry(1,30,18).scale(34,12,12),0xf0cd91,0,0,0);
-  for(const x of [-26,-15,-5,5,15,26]){
-    const r=12*Math.sqrt(1-x*x/1156);
-    m.add(new THREE.TorusGeometry(r,.55,5,30).rotateY(Math.PI/2),gold,x,0,0);
-  }
-  for(const s of [-1,1]){
-    m.beam(navy,-25,7*s,0,11,8,1.5,-s*.44);
-    m.beam(navy,-25,0,8*s,11,1.5,8);
-    m.beam(gold,12*s,-12,0,.9,12,.9,-s*.4);
-    for(let i=0;i<14;i++){
-      const x=i*4-26;
-      m.beam(navy,x,0,s*12*Math.sqrt(1-x*x/1156),4.3,2.6,.9);
-    }
-  }
-  m.add(new THREE.SphereGeometry(1,18,8).scale(12,4,4),navy,0,-18,0);
-  m.beam(gold,0,-16,0,23,1.1,7);
-  for(const s of [-1,1]) for(let i=-3;i<=3;i++) m.beam(0xffcd6b,i*2.7,-18,s*3.47,1.46,1.93,1);
-  m.add(new THREE.SphereGeometry(3,10,8),gold,32,0,0);
-  m.beam(gold,-14,-18,0,9,1,1);
-  const ship=m.finish();
-  ship.userData.finish="rigging";
-  const rotor=new THREE.Mesh(new THREE.BoxGeometry(.8,11,1.2),new THREE.MeshStandardMaterial({color:0xaf6b30}));
-  rotor.position.set(-18,-18,0);
-  ship.add(rotor);
-  return {ship,rotor};
 }
 
 function wake(){
@@ -182,7 +154,7 @@ export function harbourTraffic(effects:THREE.Scene, galleon:THREE.Group){
   vessels.add(a.ship,galleon);
   effects.add(vessels);
   const at=new THREE.Vector3(), tangent=new THREE.Vector3();
-  function animate(time:number,flock?:ReturnType<typeof seabirds>) {
+  function animate(time:number,flock?:ReturnType<typeof seabirds>,flight:Flight=patrol(time)) {
     // Exploration owns the ship transform. Restore the atlas's fixed
     // secret and its picking volume as soon as the traveller leaves.
     if(!flock) {
@@ -209,10 +181,10 @@ export function harbourTraffic(effects:THREE.Scene, galleon:THREE.Group){
       foam.rotation.y=bearing;
       foam.material.uniforms.elapsed.value=time;
     }
-    const turn=.093*time+2.32;
-    a.ship.position.set(capitals.piltover.x-X+149*Math.cos(turn),215+5.4*Math.sin(.53*time),capitals.piltover.z-Z+116*Math.sin(turn));
-    a.ship.rotation.set(.075*Math.sin(turn*2),-Math.atan2(116*Math.cos(turn),-149*Math.sin(turn)),.034*Math.cos(time*.49),"YXZ");
-    a.rotor.rotation.x=time*11;
+    a.ship.position.set(flight.x-X,flight.y,flight.z-Z);
+    a.ship.rotation.set(flight.roll,Math.PI/2-flight.heading,flight.pitch,"YXZ");
+    a.rotors[0].rotation.x=flight.rotor;
+    a.rotors[1].rotation.x=-flight.rotor;
     birds(time,flock);
   }
   return {animate,vessels};

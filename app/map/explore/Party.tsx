@@ -179,7 +179,7 @@ export function PlayersPanel({ party }: { party: Party }) {
     {me && <div className="party-self">
       <Portrait profile={me} version={version}/>
       <div><b>{me.name}</b><small data-online={!!connected}>{solo ? "En solo" : statusText[status]}</small></div>
-      {!player.ship.piloting && <button onClick={() => { player.portrait(); close(); }} aria-keyshortcuts="V">
+      {!player.vehicle && <button onClick={() => { player.portrait(); close(); }} aria-keyshortcuts="V">
         <Icon name="eye" size={17}/>{player.posing ? "Vue de dos" : "Voir de face"}
       </button>}
     </div>}

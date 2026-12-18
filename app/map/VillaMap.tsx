@@ -13,6 +13,7 @@ import "./map.css";
 import { EncounterMarker } from "./Encounter";
 import { encounterSize } from "./framing";
 import { Cameo, ExplorerHud, RayButton, SummonIcon } from "./explore/ExplorerHud";
+import { RegionTitle } from "./explore/RegionTitle";
 import { residentPin, residents } from "./explore/residents";
 import type { Exploration } from "./explore/experience";
 import type { TreasureHunt } from "./explore/Treasures";
@@ -428,6 +429,8 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
   }, [layer,ready]);
 
   const openP = placed.find(o => o.p.puuid === open)?.p;
+  const destination=focus && !focus.encounter
+    ? lands.find(l=>l.id===selected && l.x===focus.x && l.y===focus.y) : undefined;
   return (
     <div className="vmap" data-expanded={expanded || !!explorer} role="region" aria-label="Carte en relief">
       <div ref={wrap} className="vmap-stage" data-motion={motion}>
@@ -489,6 +492,7 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
             </button>
           ))}
         </div>
+        {ready && <RegionTitle region={destination?.id} hidden={!!explorer || layer!=="region"}/>}
         {ready && explorer && preparing && <div className="vmap-wait">
           <span role="status">Préparation de l’exploration…</span>
           <button className="btn ghost" onClick={leave}>Annuler</button>
