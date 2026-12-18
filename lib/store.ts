@@ -63,15 +63,30 @@ export async function kvGet<T>(key: string): Promise<T | undefined> {
 }
 
 export async function kvSet<T>(key: string, value: T): Promise<void> {
+  await kvCommit({ [key]: value });
+}
+
+/** Publish a weekend and its archive index (or remove an archive) in one commit. */
+export async function kvCommit(values: Record<string, unknown>, remove: string[] = []): Promise<void> {
+  const entries = Object.entries(values);
   if (sql) {
     await ensureTable();
-    const json = JSON.stringify(value);
-    await sql`INSERT INTO villa_kv (key, value) VALUES (${key}, ${json}::jsonb)
-      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, expires_at = NULL`;
+    const queries = entries.map(([key, value]) => sql`
+      INSERT INTO villa_kv (key, value) VALUES (${key}, ${JSON.stringify(value)}::jsonb)
+      ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value, expires_at = NULL`);
+    if (remove.length) queries.push(sql`DELETE FROM villa_kv WHERE key = ANY(${remove}::text[])`);
+    if (queries.length === 1) await queries[0];
+    else await sql.transaction(queries);
     return;
   }
   if (redis) {
-    await redis.set(key, value);
+    if (entries.length === 1 && !remove.length) await redis.set(...entries[0]);
+    else {
+      const tx = redis.multi();
+      for (const [key, value] of entries) tx.set(key, value);
+      if (remove.length) tx.del(...remove);
+      await tx.exec();
+    }
     return;
   }
   // Live snapshots, build caches and actions share a single file across Next workers.
@@ -83,7 +98,8 @@ export async function kvSet<T>(key: string, value: T): Promise<void> {
   }
   try {
     const all = await readFile();
-    all[key] = value;
+    Object.assign(all, values);
+    for (const key of remove) delete all[key];
     await fs.writeFile(tmp, JSON.stringify(all));
     await fs.rename(tmp, FILE);
   } finally {

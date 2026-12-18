@@ -93,8 +93,8 @@ export type Option = { value: string; label: string; hint?: string; img?: string
 
 const fold = (s: string) => s.normalize("NFD").replace(/[^a-z0-9]/gi, "").toLowerCase();
 
-export function HexSelect({ value, options: all, onChange, label, placeholder, variant = "field", id, className = "", searchable = false }: {
-  value: string; options: Option[]; onChange: (v: string) => void; label: string; placeholder?: string;
+export function HexSelect({ value, options: all, onChange, label, placeholder, triggerLabel, variant = "field", id, className = "", searchable = false }: {
+  value: string; options: Option[]; onChange: (v: string) => void; label: string; placeholder?: string; triggerLabel?: string;
   variant?: "field" | "me"; id?: string; className?: string;
   /** Show a search box on top of the list (long lists such as champions). */
   searchable?: boolean;
@@ -163,7 +163,7 @@ export function HexSelect({ value, options: all, onChange, label, placeholder, v
         onClick={() => setOpen((o) => !o)}
         onKeyDown={onKey}
       >
-        <span className={`hx-val ${current ? "" : "ph"}`}>{current?.img && <img className="hx-img" src={current.img} alt="" />}{current?.label ?? placeholder ?? label}</span>
+        <span className={`hx-val ${current ? "" : "ph"}`}>{current?.img && <img className="hx-img" src={current.img} alt="" />}{triggerLabel ?? current?.label ?? placeholder ?? label}</span>
         <Chevron open={open} />
       </button>
       {open && (

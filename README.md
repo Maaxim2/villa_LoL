@@ -4,6 +4,34 @@ Petite web app (pensée pour téléphone) pour pimenter un week-end League of Le
 collection de champions, carte de la villa, défis, gages, classement en Elo et trophées, le tout calculé
 automatiquement à partir de l'historique Riot.
 
+## Gérer les week-ends
+
+Dans **Réglages → Week-ends**, tu peux donner un nom à la période en cours et ajuster sa date de début.
+Une villa existante devient automatiquement **Week-end 1** avec ses résultats actuels.
+
+Avant de clôturer, lance **Synchro** et vérifie que les dernières parties sont bien dans **Historique**.
+Seuls les résultats déjà enregistrés seront archivés.
+
+- **Clôturer** fige le bilan et suspend le jeu et la synchro pour toute la villa. Tu pourras choisir
+  **Nouveau week-end** quand vous serez prêts.
+- **Repartir à zéro** archive le week-end et ouvre le suivant immédiatement. Par défaut, on garde
+  les joueurs, leurs comptes liés, icônes, pools et réglages d’anniversaire, ainsi que la région et
+  la clé Riot. Tu peux aussi reprendre le groupe d’une autre archive.
+- Chacun repart à **800 Elo**, sans cartes, jetons, défis ni découvertes. Dans **Collection**,
+  relance le tirage de départ. La synchro prend les parties commencées à partir du nouveau départ.
+  Tu peux ajuster cette date sans remonter avant la clôture précédente.
+
+Dans **Classement**, **Historique** ou **Collection**, sélectionne un week-end pour revoir les stats,
+les trophées, les parties et leurs bilans, ainsi que les cartes et leurs équipements. Le choix reste
+sur ton appareil. **Retour au week-end en cours** ramène à la partie de la villa.
+
+Dans **Réglages → Week-ends → Archives**, **Supprimer** puis **Supprimer définitivement** efface
+le bilan choisi pour tout le groupe. Les autres périodes restent intactes. Même si tu supprimes la
+dernière archive avant de redémarrer, les inscriptions sont conservées.
+
+La gestion des week-ends utilise le mot de passe admin s’il est configuré. Sans `ADMIN_PASSWORD`,
+toute personne ayant accès à la villa peut aussi clôturer ou supprimer une archive.
+
 ## L'Elo de la villa
 
 Tout le monde part à 800 Elo, en Fer. Une fois la collection lancée, les parties éligibles font progresser
@@ -240,7 +268,7 @@ pentakills, cartes, champions différents, secrets, morts, boulets), à égalit�
    au projet. La variable `DATABASE_URL` est ajoutée toute seule et la table est créée au premier lancement.
    (Upstash Redis reste supporté via `KV_REST_API_URL` / `KV_REST_API_TOKEN` si tu préfères.)
 3. (Conseillé) **Settings → Environment Variables** : ajoute `ADMIN_PASSWORD` pour protéger les réglages
-   (clé Riot, ajout/retrait de joueurs).
+   (clé Riot, ajout/retrait de joueurs, clôture, redémarrage et suppression d’archives).
 4. Redéploie, ouvre l'URL sur ton téléphone et « Ajouter à l'écran d'accueil ».
 
 ## Utilisation
