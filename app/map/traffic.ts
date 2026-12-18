@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { model } from "./model";
 import { trimSails } from "./galleon";
 import { secrets } from "./secrets";
+import { capitals } from "../../lib/geography";
 import { WORLD } from "./trail";
 import { surfaceWaves, waveHeight } from "./swell";
 import type { seabirds } from "./explore/wildlife";
@@ -13,6 +14,7 @@ export const channels = [
   [[347,847],[390,824],[443,840],[483,870],[438,878],[388,857]],
   [[1087,385],[1198,339],[1353,348],[1338,378],[1184,391]],
   [[1037,783],[1100,765],[1092,833],[984,876],[883,864],[966,854],[1025,828]],
+  [[-195,995],[-154,939],[-70,915],[18,926],[60,987],[14,1080],[-114,1092],[-190,1063]],
 ].map(path=>new THREE.CatmullRomCurve3(path.map(([x,z])=>new THREE.Vector3(x-X,0,z-Z)),true));
 
 function rig(colour:number){
@@ -104,7 +106,12 @@ function wake(){
 
 /** One flock mesh, with separate shoulder and wrist angles. Birds glide
  * and bank through turns on slightly different beats. */
-const zones=[[348,782,101,77,92],[744,633,101,70,102],[1231,520,122,84,138],[361,362,99,69,106]];
+const zones=[
+  [348,782,101,77,92],[capitals.bilgewater.x+49,capitals.bilgewater.z+115,129,69,85],
+  [capitals.demacia.x+77,capitals.demacia.z+88,93,45,120],
+  [capitals.piltover.x-157,capitals.piltover.z+56,128,63,138],
+  [capitals.ionia.x,capitals.ionia.z+100,104,53,112],
+];
 export const gullCount=zones.length*5;
 function gulls(effects:THREE.Scene){
   const g=new THREE.BufferGeometry();
@@ -165,7 +172,7 @@ function gulls(effects:THREE.Scene){
 export function harbourTraffic(effects:THREE.Scene, galleon:THREE.Group){
   const vessels=new THREE.Group();
   const fleet=channels.map((path,i)=>{
-    const ship=rig([0xb94f35,0x3c847a,0xe5993b][i]);
+    const ship=rig([0xb94f35,0x3c847a,0xe5993b,0x9b314e][i]);
     const foam=wake();
     vessels.add(ship,foam);
     return {path,ship,foam};
@@ -203,7 +210,7 @@ export function harbourTraffic(effects:THREE.Scene, galleon:THREE.Group){
       foam.material.uniforms.elapsed.value=time;
     }
     const turn=.093*time+2.32;
-    a.ship.position.set(1230-X+149*Math.cos(turn),135+5.4*Math.sin(.53*time),551-Z+116*Math.sin(turn));
+    a.ship.position.set(capitals.piltover.x-X+149*Math.cos(turn),215+5.4*Math.sin(.53*time),capitals.piltover.z-Z+116*Math.sin(turn));
     a.ship.rotation.set(.075*Math.sin(turn*2),-Math.atan2(116*Math.cos(turn),-149*Math.sin(turn)),.034*Math.cos(time*.49),"YXZ");
     a.rotor.rotation.x=time*11;
     birds(time,flock);

@@ -1,14 +1,16 @@
-// Shore and reef use atlas coordinates. Each interior has its own origin
+import { capitals } from "./geography";
+
+// Shore and reef use world coordinates. Each interior has its own origin
 // at the centre of its floor, including the two levels of Zaun.
 export const TREASURE_SITES = {
-  bottle: { area: "coast", x: 270.6, y: 8.3, z: 853 },
+  bottle: { area: "coast", x: capitals.bilgewater.x+43.6, y: 8.3, z: capitals.bilgewater.z+111 },
   wreck:  { area: "reef", x: 439, y: -39, z: 826 },
   bell:   { area: "ionia", x: -5, y: 2, z: -4 },
   duck:   { area: "demacia", x: -7, y: 7.81, z: -47 },
   ember:  { area: "noxus", x: 6, y: 2, z: -27 },
   clock:  { area: "piltover", x: 7, y: 2, z: -2 },
   vial:   { area: "zaun", x: 15, y: 24, z: -49 },
-  star:   { area: "coast", x: 1311, y: 85.3, z: 205 },
+  star:   { area: "coast", x: capitals.targon.x-4, y: 86, z: capitals.targon.z+31 },
 } as const;
 
 export type TreasureId = keyof typeof TREASURE_SITES;

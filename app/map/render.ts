@@ -1,12 +1,13 @@
 /** Volumetric atlas. X/Z keep the illustration’s orientation. */
 import * as THREE from "three";
 import { mergeGeometries } from "three/examples/jsm/utils/BufferGeometryUtils.js";
-import { CELL, GRID, PAD, SPAN, bridges, bridgeDeck, groundY, mulberry32, noise, peaks, type Terrain } from "./terrain";
-import { lands, WORLD } from "./trail";
+import { CELL, GRID, PAD, SPAN, bridges, groundY, mulberry32, noise, peaks, type Terrain } from "./terrain";
+import { lands, summit, WORLD } from "./trail";
+import { houses, refuges } from "./districts";
 import { runningWater } from "./water";
 import { capes, clearing } from "./capes";
 import { addLookouts } from "./lookouts";
-import { OFFSHORE } from "../../lib/geography";
+import { capitals, limits } from "../../lib/geography";
 import { course, inStream, streams } from "./headwaters";
 import { atmosphere } from "./atmosphere";
 import { leafyCrown, palmFronds, pineBoughs, rockSpur, springPlants } from "./groves";
@@ -85,6 +86,7 @@ function islands(t: Terrain, rock: THREE.Texture, shade: Float32Array) {
   const color = new THREE.Color();
   const turfColors=greens.map(v=>new THREE.Color(v)), snowColor=new THREE.Color(0xf4f3ff);
   const sand = new THREE.Color(0xe4c89e), kelp = new THREE.Color(0x295449);
+  const paving = [0xe4b575,0xd19c7a,0xd1bb93,0x95614c,0xc0a480,0x8097ad].map(c=>new THREE.Color(c));
   for (let i=0; i<vertices.length; i++) {
     const k=vertices[i];
     if(k<0) continue;
@@ -115,6 +117,12 @@ function islands(t: Terrain, rock: THREE.Texture, shade: Float32Array) {
     if (z === 3 && h > 12) {
       const flow = Math.abs(noise(x/57, y/63) + .13*noise(x/13, y/12));
       color.set(flow < .065 ? 0xff7629 : flow < .16 ? 0x992d21 : slope < .96 ? 0x64313c : 0x382c3b);
+    }
+    const road = (t.streets?.[i] ?? 0)/255;
+    if(road>.01) {
+      const mix=road*(.85+grain*.14)*(1-THREE.MathUtils.smoothstep(slope,.7,1.6));
+      color.lerp(paving[z],mix);
+      groundCover.setXYZ(k,groundCover.getX(k)*(1-mix),mix*.7,groundCover.getZ(k)*(1-mix));
     }
     if(inStream(x,y,1.5)) {
       groundCover.setXYZ(k,0,0,0);
@@ -173,7 +181,6 @@ function islands(t: Terrain, rock: THREE.Texture, shade: Float32Array) {
 
 /** One draw call per shape, including the groves, rocky spurs and port. */
 function scenery(scene: THREE.Scene, t: Terrain) {
-  const rng = mulberry32(126);
   const crossings = Object.values(bridges).map(([x,z,x2,z2])=>{
     const length = Math.hypot(x2-x,z2-z);
     const ux = (x2-x)/length, uz = (z2-z)/length;
@@ -228,35 +235,31 @@ function scenery(scene: THREE.Scene, t: Terrain) {
     if (!batches.has(shape)) batches.set(shape, []);
     batches.get(shape)!.push([obj.matrix.clone(), color, root]);
   }
-  // Seed the original groves first, then plant wider-spaced clusters in
-  // the outer regions without changing a tree on the existing itinerary.
-  for(const border of [0,OFFSHORE]) {
-    const stride=border ? 13 : 8;
-    for(let y=6-border; y<WORLD.h+border; y+=stride) for(let x=6-border; x<WORLD.w+border; x+=stride) {
-      if(border && x>=0 && y>=0 && x<WORLD.w && y<WORLD.h) continue;
-      plant(x,y);
-    }
+  // Use one spacing across the whole archipelago. A local seed keeps
+  // clearing a new street from reshuffling rocks on a distant coast.
+  for(let y=limits.north;y<limits.south;y+=11) {
+    for(let x=limits.west;x<limits.east;x+=11) plant(x,y);
   }
   function plant(x:number,y:number) {
+    const rng=mulberry32((y+PAD)*SPAN.w+x+PAD);
     const X = x+rng()*10, Y = y+rng()*10;
     root = undefined;
-    // Keep an alley of cherry trees rather than planting in the middle
-    // of the approach from Ionia's arrival point to the pagoda.
-    const approach=(X-286)*.73-(Y-420)*.68;
-    const alley=approach>-28 && approach<28 && Math.abs((X-286)*.68+(Y-420)*.73)<9;
-    clearRoad = alley || crossings.some(isNear => isNear(X,Y)) || Math.hypot(X-421,Y-369)<29 ||
-      (X>297 && X<366 && Y>393 && Y<436);
+    const cell = Math.round((Y+PAD)/CELL)*GRID.w+Math.round((X+PAD)/CELL);
+    if(t.streets?.[cell]) return;
+    clearRoad = crossings.some(isNear => isNear(X,Y));
     const h = groundY(t,X,Y);
     if (h < 1 || inStream(X,Y,9)) return;
     if (capes.some(c=>Math.abs(X-c.x)<110 && Math.abs(Y-c.z)<110 && clearing(c,X,Y)<3)) return;
     if (lands.some(l=>l.id !== "targon" && Math.hypot(l.x-X,l.y-Y)<(l.id === "ionia" ? 54 : 73))) return;
-    const z = t.zone[Math.round((Y+PAD)/CELL)*GRID.w+Math.round((X+PAD)/CELL)];
-    if (z===0 && X>230 && X<351 && Y>772 && Y<846) return;
+    const z = t.zone[cell];
     const r = 2+rng()*5;
     if (h < 16 || Math.abs(groundY(t,X+6,Y)-h)>6 || z===3 || h>92) {
       if(rng()<.45) {
         const spire=h>7 && z!==3 && h<89 && rng()<.67;
         const size=r*(spire?1.67:1);
+        // Keep shallow slipways open at both Bilgewater harbours.
+        if(z===0 && h<18 && (!groundY(t,X+size,Y) || !groundY(t,X-size,Y) ||
+          !groundY(t,X,Y+size) || !groundY(t,X,Y-size))) return;
         add(spire?"spur":"stone",X,Y,h-size*.56,size,size*(1.1+rng()*(spire?1.23:.86)),size*.88,z===5 && h>54?0xb8cfe1:cliffs[z],rng()*6);
       }
       return;
@@ -280,7 +283,7 @@ function scenery(scene: THREE.Scene, t: Terrain) {
         add("pine",X,Y,h+H*(.86+.39*j),w,H*1.14,w,leaf[j],rng()*3);
       }
     } else {
-      const cherry = z===1 && (Y>205 || X<0 || Y<0) && rng()<.88;
+      const cherry = z===1 && rng()<.84;
       const palette = cherry ? [0x78234a,0xc34570,0xec7e9e,0xffc7cf] : [0x083b36,0x1e623b,0x578929,0xb7af38];
       const tint = Math.floor(rng()*2);
       for (let j=0; j<3; j++) {
@@ -316,6 +319,7 @@ function scenery(scene: THREE.Scene, t: Terrain) {
     }
   }
   scene.add(springPlants());
+  for(const house of houses) contact(house.x,house.z,house.size*1.7);
   for (const l of lands) {
     if (l.id !== "targon") contact(l.x,l.y,l.id === "ionia" ? 65 : 106);
   }
@@ -360,10 +364,9 @@ function lanternCase() {
 }
 
 // Stone viaducts follow the crossings painted between the islands.
-function viaduct(scene: THREE.Scene, t: Terrain, rock: THREE.Texture, x: number, y: number, x2: number, y2: number, spans: number) {
+function viaduct(scene: THREE.Scene, t: Terrain, rock: THREE.Texture, x: number, y: number, x2: number, y2: number, spans: number, deck:number) {
   const start = toScene(t,x,y);
   const length = Math.hypot(x2-x,y2-y);
-  const deck = bridgeDeck(t,x,y,x2,y2);
   const radius = length/spans/2;
   const shape = new THREE.Shape();
   shape.moveTo(0,deck);
@@ -471,7 +474,7 @@ export function buildIslands(scene: THREE.Scene, t: Terrain, rock: THREE.Texture
   const shade = scenery(scene,t);
   scene.add(...islands(t,rock,shade));
   addLookouts(scene,t,lights);
-  return Object.values(bridges).map(([x,z,x2,z2,count])=>viaduct(scene,t,rock,x,z,x2,z2,count));
+  return Object.values(bridges).map(([x,z,x2,z2,count,deck])=>viaduct(scene,t,rock,x,z,x2,z2,count,deck));
 }
 
 export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Texture, depth:THREE.DepthTexture, localLights:LocalLightUniforms) {
@@ -579,24 +582,24 @@ export function buildArchipelago(scene: THREE.Scene,t: Terrain, coast: THREE.Tex
     s.scale.setScalar(size);
     lights.add(s);
   };
-  for(const [x,y] of [[1217,228],[1279,165],[1370,212]]) glow(x,y+5,18,47,0xffba57);
-  glow(1315,22,63,97,0xffda84);
-  glow(1256,537,141,96,0x37edff);
-  glow(1256,537,154,42,0x58f8ff);
-  for(const [x,y,h,r] of [[1210,566,58,43],[1264,601,33,40],[1290,591,65,56],
-    [1141,536,32,29],[1369,537,34,41],[731,602,51,60],[695,575,78,56],[775,582,52,43],
-    [320,397,24,64],[340,400,72,48],[269,835,18,26],[317,820,18,34]]) glow(x,y,h,r,0xff9835);
-  for(const [x,y,h] of [[815,228,121],[782,248,81],[846,243,79],[755,256,47],[878,254,45],
-    [730,279,12],[888,312,9],[843,262,36],[784,267,32],[770,312,16]]) glow(x,y,h,65,0xff4610);
-  glow(335,397,70,95,0xff964d);
-  glow(927,164,9,147,0xff5e15);
-  glow(707,158,9,114,0xff5023);
-  glow(814,257,14,132,0xff5014);
-  glow(731,611,63,90,0xffb345);
-  glow(1268,593,39,68,0xffb934);
-  for (const [x,y] of [[121,759],[170,733],[214,697],[244,756],[302,713],[343,753],[159,795],[282,774]]) {
-    glow(x,y,13,48,0xff9621);
-  }
+  const {bilgewater:b,ionia:i,demacia:d,noxus:n,piltover:p,targon}=capitals;
+  glow(summit.x,summit.z,63,97,0xffda84);
+  glow(p.x,p.z,141,96,0x37edff);
+  glow(p.x,p.z,154,42,0x58f8ff);
+  for(const [x,y,h,r] of [[-46,29,58,43],[8,64,33,40],[34,54,65,56],
+    [-115,-1,32,29],[113,0,34,41]]) glow(p.x+x,p.z+y,h,r,0xff9835);
+  for(const [x,y,h] of [[1,18,121],[-32,38,81],[32,33,79],[-59,46,47],[64,44,45]])
+    glow(n.x+x,n.z+y,h,65,0xff4610);
+  glow(n.x,n.z+47,14,132,0xff5014);
+  for(const [x,y,r,,crater] of peaks) if(crater) glow(x,y,9,r*1.6,0xff5e15);
+  glow(i.x,i.z+26,70,95,0xff964d);
+  glow(i.x+85,i.z+1,36,55,0xff9835);
+  glow(d.x,d.z+45,63,90,0xffb345);
+  for(const {dx,dz} of refuges) glow(targon.x+dx,targon.z+dz,18,47,0xffba57);
+  for (const [x,z] of [[-106,17],[-57,-9],[-13,-45],[17,14],[75,-29],[100,11],[42,93],[90,78]])
+    glow(b.x+x,b.z+z,13,48,0xff9621);
+  for(const {x,z,region,size} of houses) if(size>=11)
+    glow(x,z,16,42,region==="noxus"?0xff4610:0xffa54a);
   return {
     effects, bridgeLights:[...bridgeLights,...lightsAtSea],
     fadeLights(eye?:THREE.Vector3,background?:THREE.Scene) {

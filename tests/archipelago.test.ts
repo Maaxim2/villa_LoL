@@ -8,9 +8,11 @@ import { buildSurfaces, terrainHeight } from "../app/map/explore/surfaces";
 import { pagodaRoof, roofHeight, soffitHeight } from "../app/map/pagoda";
 import { travellerShadow } from "../app/map/travellerShadow";
 import { lightPosition } from "../app/map/explore/sky";
-import { anchors, lands, position, trail, WORLD } from "../app/map/trail";
-import { buildTerrain, groundY, routeElevation } from "../app/map/terrain";
-import { secrets } from "../app/map/secrets";
+import { anchors, illustrated, lands, position, summit, trail, WORLD } from "../app/map/trail";
+import { buildTerrain, CELL, GRID, PAD, groundY, routeElevation } from "../app/map/terrain";
+import { illustratedSecrets, secrets } from "../app/map/secrets";
+import { limits } from "../lib/geography";
+import { ROAD } from "../lib/regions";
 import { encounterSize, frameAtlas, ORBIT_RADIUS, stabiliseOrbit, trailProjection } from "../app/map/framing";
 import { channels } from "../app/map/traffic";
 import { MAP_SPOTS } from "../lib/collection";
@@ -144,13 +146,13 @@ describe("relief of the atlas", () => {
   });
   it.each([[320,390],[390,844],[844,390],[1352,750],[1920,1080],[2560,1080]])(
     "keeps the summit and the full trail in frame at %i × %i", (width,height) => {
-      const summit = groundY(terrain,1315,22)+82;
-      const {unitsPerPixel,centreZ,centreHeight,sin,cos} = frameAtlas(width,height,summit);
+      const top = groundY(terrain,summit.x,summit.z)+82;
+      const {unitsPerPixel,centreZ,centreHeight,sin,cos} = frameAtlas(width,height,top);
       const vertical = (y:number,h:number) =>
         ((y-WORLD.h/2-centreZ)*sin - (h-centreHeight)*cos)/unitsPerPixel;
-      expect(vertical(22,summit)).toBeGreaterThan(-height/2);
-      expect(vertical(WORLD.h,0)).toBeLessThan(height/2);
-      expect(WORLD.w / unitsPerPixel).toBeLessThan(width);
+      expect(vertical(summit.z,top)).toBeGreaterThan(-height/2);
+      expect(vertical(limits.south,0)).toBeLessThan(height/2);
+      expect((limits.east-limits.west) / unitsPerPixel).toBeLessThanOrEqual(width+.01);
       for (const [elo,,y] of trail) expect(Math.abs(vertical(y,elevation(elo)))).toBeLessThan(height/2);
     }
   );
@@ -255,6 +257,23 @@ describe("relief of the atlas", () => {
       expect(groundY(terrain,x,y)).toBe(0);
     }
   });
+  it("anchors both routes to the right cities and keeps each stop on its own island", () => {
+    const region=(x:number,z:number)=>lands[terrain.zone[Math.round((z+PAD)/CELL)*GRID.w+Math.round((x+PAD)/CELL)]].id;
+    for (const {from,region:id} of ROAD) {
+      const {x,y}=position(from);
+      expect(lands.find(l=>l.id===id)).toMatchObject({x,y});
+      expect(region(x,y)).toBe(id);
+      const old=illustrated.position(from);
+      expect(illustrated.lands.find(l=>l.id===id)).toMatchObject(old);
+      expect(Math.hypot(x-old.x,y-old.y)).toBeGreaterThan(350);
+    }
+    for(const spot of MAP_SPOTS) {
+      const {x,y}=position(spot.elo);
+      expect(region(x,y),spot.name).toBe(spot.region);
+    }
+    for(const [,x,y] of illustrated.trail) expect(x>=0 && x<=WORLD.w && y>=0 && y<=WORLD.h).toBe(true);
+    for(const {x,y} of Object.values(illustratedSecrets)) expect(x>=0 && x<=WORLD.w && y>=0 && y<=WORLD.h).toBe(true);
+  });
   it("keeps all stops and endpoints exactly on the projected trail", () => {
     for (const elo of [ELO_BASE, ...MAP_SPOTS.map(s=>s.elo), ELO_SUMMIT]) {
       const {x,y} = position(elo);
@@ -264,7 +283,7 @@ describe("relief of the atlas", () => {
       expect(elevation(elo)).toBeCloseTo(h);
     }
     for (const [elo,x,y] of trail) {
-      expect(x >= 0 && x <= WORLD.w && y >= 0 && y <= WORLD.h).toBe(true);
+      expect(x>=limits.west && x<=limits.east && y>=limits.north && y<=limits.south).toBe(true);
       expect(Number.isFinite(elevation(elo))).toBe(true);
     }
     expect(elevation(ELO_SUMMIT + 1)).toBe(elevation(ELO_SUMMIT));

@@ -1,23 +1,18 @@
 /** Heights in atlas pixels. Positive heights are dry, depth drives reef colour. */
-import { anchors, lands, WORLD } from "./trail";
+import { anchors, illustratedLands, lands, WORLD } from "./trail";
 import { riverBed, streams } from "./headwaters";
 import { OFFSHORE } from "../../lib/geography";
 import { capes, clearing } from "./capes";
+import { layStreets } from "./districts";
+export { bridges } from "./districts";
 
 export const CELL = 4;
 // Continue the floor beyond the last point accessible to the camera.
 export const PAD = OFFSHORE + 64;
 export const SPAN = { w: WORLD.w + PAD*2, h: WORLD.h + PAD*2 };
 export const GRID = { w: SPAN.w / CELL + 1, h: SPAN.h / CELL + 1 };
-export const BEACONS = [[365, 117], [780, 891], [1310, 758]];
-// The rendered viaducts, their clear approaches and the traveller's arrival
-// points all share the same centre lines.
-export const bridges = {
-  demacia: [363,692,588,604,5],
-  piltover: [885,573,1126,532,5],
-  targon: [989,281,1149,247,4],
-} as const;
-export type Terrain = { height: Float32Array; zone: Uint8Array };
+export const BEACONS = [[134,1385],[338,-330],[1850,1314]];
+export type Terrain = { height: Float32Array; zone: Uint8Array; streets?: Uint8Array };
 
 export function mulberry32(a: number) {
   return () => {
@@ -84,8 +79,7 @@ function makeNoise(seed: number) {
 export const noise = makeNoise(5);
 
 type Shelf = [x: number, y: number, radiusX: number, radiusY: number, elevation: number];
-// Each capital sits on a level terrace. The smaller shelves trace the bays,
-// peninsulas and outlying rocks in the illustration, in the same order as lands.
+// The old towns around the inner sea follow the illustrated coastline.
 const shores: [number, number, number, ...Shelf[]][] = [
   [178,86,33, [118,761,104,144,52], [154,656,96,59,64], [318,700,110,66,42],
     [185,871,76,45,29], [313,921,114,42,18], [487,956,44,28,21], [450,933,24,22,18],
@@ -127,15 +121,15 @@ const hinterland: Shelf[][] = [
     [653,-331,124,165,76],[855,-443,218,122,67],[1062,-405,137,123,54],
     [1049,-216,76,77,43],[388,-557,89,47,31],[1287,-522,62,54,32]],
   // Piltover — terraced capes east of the port, facing the southern strait.
-  [[1537,546,139,92,42],[1715,638,151,154,52],[1851,825,134,166,43],
+  [[1464,617,95,108,44],[1537,546,139,92,42],[1715,638,151,154,52],[1851,825,134,166,43],
     [1990,671,129,111,63],[1636,923,186,99,47],[1484,1051,137,144,36],
     [1587,1239,166,129,45],[1849,1314,109,68,34],[1948,1453,128,112,48],
-    [2067,1021,76,41,22],[1514,1550,79,71,29]],
+    [2067,1021,76,41,22],[1514,1550,79,71,29],[2080,410,62,47,37]],
   // Targon — glacial cirques, narrow cols and a chain of sea stacks.
   [[1510,132,156,98,57],[1686,53,119,174,62],[1589,-172,170,147,72],
     [1406,-258,96,89,43],[1749,-320,167,136,68],[1929,-397,150,161,58],
     [2028,-143,83,133,64],[2018,103,116,142,61],[1885,286,86,74,37],
-    [2080,410,58,43,33],[1582,-555,95,47,31]],
+    [1582,-555,95,47,31]],
 ];
 
 // The last field is the crater radius, if any.
@@ -145,11 +139,11 @@ export const peaks = [
   [707,158,66,118,10], [927,164,92,158,15], [1006,182,53,75],
   [1173,88,36,55], [1212,209,71,84], [1406,169,83,115], [1463,215,58,75],
   [1277,138,88,102], [1357,92,55,72], [1315,22,82,151],
-  [-278,748,116,98],[-445,892,99,73],[-388,1123,99,62],[145,1378,60,44],
+  [-328,732,90,88],[-445,892,99,73],[-388,1123,99,62],[145,1378,60,44],
   [-466,156,127,148],[-338,69,84,84],[-288,-144,135,104],[10,-310,93,65],
   [972,1220,136,98],[1103,1333,105,117],[1148,1492,86,84],[533,1471,83,103],
   [701,-70,93,104],[625,-306,119,157,22],[812,-452,119,83],[1041,-396,101,135,14],
-  [1737,655,111,81],[1999,684,101,113],[1483,1052,94,105],[1652,1274,92,77],
+  [1702,567,97,81],[1999,684,101,113],[1483,1052,94,105],[1652,1274,92,77],
   [1661,36,124,116],[1559,-183,140,165],[1716,-327,129,139],
   [1916,-427,142,157],[1989,60,109,126],[2036,170,93,86],
 ];
@@ -168,7 +162,7 @@ export function buildTerrain(): Terrain {
     coast[i] = noise(x / 65, y / 65) * 11 + noise(x / 22, y / 22) * 6 + noise(x / 9, y / 9) * 3;
   }
   shores.forEach(([w, h, top, ...satellites], z) => {
-    const { x, y } = lands[z];
+    const { x, y } = illustratedLands[z];
     const shelves: Shelf[] = [[x,y,w,h,top], ...satellites, ...hinterland[z]];
     for (const [index, [cx, cy, rx, ry, level]] of shelves.entries()) {
       const wild = index > satellites.length;
@@ -207,6 +201,7 @@ export function buildTerrain(): Terrain {
       }
     }
   }
+  const streets = layStreets(height, GRID.w, CELL, PAD);
   // Level each lookout and feather the path back into the hillside.
   for (const site of capes) {
     const level=height[Math.round((site.z+PAD)/CELL)*GRID.w+Math.round((site.x+PAD)/CELL)];
@@ -220,11 +215,11 @@ export function buildTerrain(): Terrain {
   }
   // Carve the inlet and the two slipways below the harbour. The same
   // elevation field drives the mesh, the vegetation and the surf.
-  for (let row=0; row<GRID.h; row++) {
-    const z=row*CELL-PAD-lands[0].y;
+  for (const port of [lands[0], illustratedLands[0]]) for (let row=0; row<GRID.h; row++) {
+    const z=row*CELL-PAD-port.y;
     if(z<19 || z>180) continue;
     for(let col=0; col<GRID.w; col++){
-      const x=col*CELL-PAD-lands[0].x;
+      const x=col*CELL-PAD-port.x;
       const weight=Math.max(0,Math.min(1,(x+13)/31,(154-x)/34,(180-z)/38));
       const i=row*GRID.w+col;
       const ramp=harbourFront(x)-z;
@@ -248,7 +243,7 @@ export function buildTerrain(): Terrain {
       }
     }
   }
-  return { height, zone };
+  return { height, zone, streets };
 }
 
 export function groundY({ height }: Terrain, x: number, y: number) {
@@ -259,10 +254,6 @@ export function groundY({ height }: Terrain, x: number, y: number) {
   return Math.max(0,
     (height[i]*(1-a) + height[i+1]*a)*(1-b) +
     (height[i+GRID.w]*(1-a) + height[i+GRID.w+1]*a)*b);
-}
-
-export function bridgeDeck(t: Terrain, x:number, z:number, endX:number, endZ:number) {
-  return Math.max(38,groundY(t,x,z),groundY(t,endX,endZ)) + 4;
 }
 
 // Between mapped stops the dotted line floats smoothly above the coast.

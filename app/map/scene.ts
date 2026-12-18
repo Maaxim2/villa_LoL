@@ -5,7 +5,7 @@ import { addLandmarks } from "./landmarks";
 import { addSpots, type Spot3D, type Spots } from "./spots3d";
 import { boxUV, mat, skyEnv, tileOf, type MatKind } from "./materials";
 import { BEACONS, SPAN, buildTerrain, routeElevation } from "./terrain";
-import { lands, WORLD } from "./trail";
+import { lands, summit as peak, WORLD } from "./trail";
 import { frameAtlas, ORBIT_RADIUS, stabiliseOrbit, trailProjection } from "./framing";
 import { backdrop } from "./backdrop";
 import { atlasBatches, atlasGroves } from "./atlasBatches";
@@ -147,7 +147,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
   let lastEffects = water.effects;
   let tour: ReturnType<typeof createExploration> | undefined;
   let preparing:{poll:()=>boolean; ready:()=>void}|undefined;
-  const summit = toScene(terrain,1315,22,82).y;
+  const summit = toScene(terrain,peak.x,peak.z,82).y;
   let overview = true;
   let frame = frameAtlas(width,height,summit);
   const controls = new OrbitControls(camera, canvas);
@@ -165,8 +165,8 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
   controls.maxPolarAngle = 1.28;
   controls.screenSpacePanning = false;
   controls.zoomToCursor = true;
-  controls.minZoom = .48;
-  controls.maxZoom = 8;
+  controls.minZoom = .8;
+  controls.maxZoom = 15;
   controls.rotateSpeed = .52;
   controls.addEventListener("change", () => { dirty = true; });
   const home = () => {
@@ -315,7 +315,7 @@ export function createMapScene(canvas: HTMLCanvasElement, night: boolean): MapSc
       const fit = Math.min(width/522,height/393)*frame.unitsPerPixel;
       flight = {
         from: controls.target.clone(), to, offset, pitch, endPitch, zoom: camera.zoom,
-        endZoom: encounter ? 3.25 : THREE.MathUtils.clamp(fit,1.55,4), start:performance.now(),
+        endZoom: encounter ? 6.3 : THREE.MathUtils.clamp(fit,2.65,8), start:performance.now(),
       };
       dirty = true;
     },

@@ -65,6 +65,16 @@ describe("multiplayer exploration", () => {
     expect(parseVisit({ ...visit, leave: true, signal: message })?.pose).toBeUndefined();
   });
 
+  it("accepts signed door locations only inside the chart",()=>{
+    const packet=(space:string)=>frame("A",1,{pose:{...pose,space}});
+    for(const space of ["door--7200-17440","door-22560--7200","door--2200--413"]) {
+      expect(parseVisit(packet(space))).toEqual(packet(space));
+    }
+    for(const space of ["door--7201-20","door-22561-0","door-120-17441","door-22--7201","door---20-25"]) {
+      expect(parseVisit(packet(space))).toBeUndefined();
+    }
+  });
+
   it("uses the same outer coastline for the swimmer and the shared mooring",()=>{
     for(const x of [limits.west, limits.east]) for(const z of [limits.north, limits.south]) {
       const location={...pose,space:"sea",stance:"swim",x,z,y:-24,ship:{x,z,heading:1}};

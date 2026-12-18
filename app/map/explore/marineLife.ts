@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import { model } from "../model";
 import { mulberry32, PAD, SPAN, type Terrain } from "../terrain";
-import { WORLD } from "../trail";
+import { lands, WORLD } from "../trail";
 import type { Pose } from "./movement";
 import { reef } from "./seabed";
 import { terrainHeight } from "./surfaces";
@@ -183,6 +183,7 @@ export function marineLife(t:Terrain,textures:Textures) {
   shoal(reef.x-1,reef.z-31,1,-17);
   shoal(reef.x-18,reef.z-11,2,-28);
   shoal(294,868,0,-21);
+  shoal(lands[0].x+67,lands[0].y+126,0,-21);
   for(let i=0;i<4100;i++) shoal(rng()*SPAN.w-PAD,rng()*SPAN.h-PAD,i%14===0?1:i%6===0?2:0);
   const o=new THREE.Object3D(),color=new THREE.Color(),white=new THREE.Color(0xffffff);
   const view=new THREE.Frustum(),projection=new THREE.Matrix4(),bounds=new THREE.Sphere();

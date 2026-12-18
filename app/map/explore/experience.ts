@@ -22,7 +22,7 @@ import { doorModels, findDoors, nearestDoor, type Door } from "./doorways";
 import { interior } from "./rooms";
 import { lift, liftStation } from "./lift";
 import { undercity } from "./zaun";
-import { approach, locateResidents, nearby, occupied, type Neighbour, type Resident } from "./residents";
+import { approach, locateResidents, nearby, occupied, residents, type Neighbour, type Resident } from "./residents";
 import { inhabitants } from "./inhabitants";
 import { explorationTextures } from "./textures";
 import { sceneryFinishes } from "./finishes";
@@ -195,7 +195,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     player.onTravel?.();
   }
   const player: Exploration = {
-    pose:movement.pose, input:movement.input, ship, sound, drawChart:nauticalChart(terrain),
+    pose:movement.pose, input:movement.input, ship, sound, drawChart:nauticalChart(terrain,doors),
     look(yaw,pitch) { (ship.piloting ? ship : movement).look(yaw,pitch); settled = false; },
     zoom(factor) { (ship.piloting ? ship : movement).zoom(factor); settled = false; },
     stop() { movement.stop(); settled = false; },
@@ -496,7 +496,7 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     portals.restore();
     buildings.restore();
   }
-  function show(region: string) {
+  function show(destination: string) {
     sound.open();
     // The overview also animates this hull, at the secret's map position.
     // Restore its sailing transform before resolving a direct deck arrival.
@@ -509,7 +509,9 @@ export function createExploration(terrain: Terrain, scene: THREE.Scene, effects:
     scene.add(bed.group);
     entrances.visible=true;
     group.visible = true;
-    player.arrive(region);
+    const resident=residents.find(n=>n.id===destination);
+    if(resident) player.meet(resident);
+    else player.arrive(destination);
     return player;
   }
   return {

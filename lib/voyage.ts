@@ -69,6 +69,13 @@ function onChart(x:number, z:number) {
   return between(x,limits.west,limits.east) && between(z,limits.north,limits.south);
 }
 
+function validSpace(space:string) {
+  if(space==="land" || space==="sea" || space==="zaun") return true;
+  // Door addresses are signed world coordinates in tenths of a map unit.
+  const door=/^door-(-?\d{1,5})-(-?\d{1,5})$/.exec(space);
+  return !!door && onChart(Number(door[1])/10, Number(door[2])/10);
+}
+
 /** Rebuild the packet from an allow-list. A client cannot attach a name,
  * image URL, game rewards, or an arbitrary lifetime to their character. */
 export function parseVisit(raw: unknown): Visit | undefined {
@@ -82,7 +89,7 @@ export function parseVisit(raw: unknown): Visit | undefined {
   const { x, y, z, facing, region, space, stance } = v.pose;
   if (!onChart(x,z) || !between(y, -200, 400) ||
       !between(facing, -Math.PI - .001, Math.PI + .001) || !regions.includes(region) ||
-      typeof space !== "string" || !/^(?:land|sea|zaun|door-\d{1,5}-\d{1,5})$/.test(space) ||
+      typeof space !== "string" || !validSpace(space) ||
       !["ground", "flight", "air", "swim"].includes(stance) ||
       (stance === "swim") !== (space === "sea") || (stance === "flight" && space !== "land")) return;
   visit.pose = { x, y, z, facing, region, space, stance };

@@ -31,13 +31,15 @@ export function observatory(nightLights: THREE.Mesh[]) {
   drum("brick",0,16,-3,70,6);
   drum("brass",0,22,-3,71,1.5);
   pavilion(41,9,30,38);
-  pavilion(-39,12,22,25);
-  pavilion(-4,48,18,14);
+  // Keep the curved street from the freight stairs to the observatory
+  // between the western glasshouse and the southern pavilion.
+  pavilion(-42,6,14,25);
+  pavilion(3,50,16,14);
   pavilion(-69,-19,15,28);
   pavilion(64,-28,14,32);
-  pavilion(-84,27,11,6);
+  pavilion(-92,46,11,6);
   pavilion(76,29,12,6);
-  for (const [x,z,r,h] of [[-90,-11,6,56],[-48,-35,7,82],[39,-36,6,98],[77,-6,8,89],[67,32,5,45],[-64,33,5,43],[-32,51,4,36]]) {
+  for (const [x,z,r,h] of [[-90,-11,6,56],[-48,-35,7,82],[39,-36,6,98],[77,-6,8,89],[67,32,5,45],[-67,49,5,43],[-32,51,4,36]]) {
     put("taper","brick",x,-19,z,r*2,h+19,r*2);
     for (const v of [.34,.65,.88,1]) drum("brass",x,h*v-2,z,r*1.15,2);
     for(let i=0;i<6;i++) {

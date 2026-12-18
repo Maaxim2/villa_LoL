@@ -95,7 +95,7 @@ export function undergrowth(terrain:Terrain,textures:Textures,small:boolean) {
     for(let j=Math.max(1,row-radius);j<=Math.min(GRID.h-2,row+radius);j++) {
       for(let i=Math.max(1,col-radius);i<=Math.min(GRID.w-2,col+radius);i++) {
         const cell=j*GRID.w+i,h=terrain.height,zone=terrain.zone[cell];
-        if(h[cell]<.7 || (i-col)**2+(j-row)**2>=radius*radius) continue;
+        if(h[cell]<.7 || terrain.streets?.[cell] || (i-col)**2+(j-row)**2>=radius*radius) continue;
         if(site && clearing(site,i*CELL-PAD+CELL/2,j*CELL-PAD+CELL/2)<-4) continue;
         const rand=mulberry32(cell*607+7862);
         const slope=Math.hypot(h[cell-1]-h[cell+1],h[cell-GRID.w]-h[cell+GRID.w])/(2*CELL);

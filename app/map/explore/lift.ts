@@ -1,14 +1,16 @@
 import * as THREE from "three";
 import { model } from "../model";
+import { bridges } from "../terrain";
 import { WORLD } from "../trail";
 import type { Door } from "./doorways";
 import type { Pose } from "./movement";
 import type { Surfaces } from "./surfaces";
 
 // The north side of the aqueduct, level with its brass deck.
+const [, , landingX, landingZ] = bridges.industrial;
 export const lift:Door = {
   region:"piltover", principal:false, lift:true, title:"Bas-fonds de Zaun",
-  x:1141, y:65.6, z:522, angle:0, approach:{x:1141,y:65.6,z:531},
+  x:landingX+27, y:65.6, z:landingZ-9, angle:0, approach:{x:landingX+27,y:65.6,z:landingZ},
 };
 
 const bronze=0xa96030, edge=0xf5c270, dark=0x203535, iron=0x394843, glass=0x93ff84;

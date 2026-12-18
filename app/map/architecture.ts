@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { Capital } from "../../lib/geography";
 import { mat } from "./materials";
 import { addLantern } from "./lanterns";
 import { pagodaRoof, pagodaTrim } from "./pagoda";
@@ -84,7 +85,7 @@ function finishes() {
 }
 export type Finish = keyof ReturnType<typeof finishes>;
 export const tau = Math.PI*2;
-export type BuildingRegion="bilgewater"|"ionia"|"demacia"|"noxus"|"piltover"|"targon";
+export type BuildingRegion = Capital;
 export type Building = {
   region:BuildingRegion; x:number; y:number; z:number; radius:number;
   halfDepth?:number; yaw?:number; principal?:boolean;

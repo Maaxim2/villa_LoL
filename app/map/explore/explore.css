@@ -105,23 +105,39 @@
 .voyage-dialog .voyage-dialog-title button { font-size: 24px; }
 .voyage-dialog p { margin: 14px 0 0; line-height: 1.55; font-size: 14px; color: #c3d9e3; }
 .voyage-atlas { max-width: min(100%,max(380px,58dvh)); margin: 0 auto; container: atlas / inline-size; }
-.voyage-atlas button {
+.voyage-layers {
+  display: grid; grid-template-columns: repeat(3,1fr); gap: 3px; margin-bottom: 5px;
+  background: #041423; padding: 3px; border: 1px solid #8bc3cd45; border-radius: 6px;
+}
+.voyage-layers button { height: 33px; border-color: transparent; color: #b7d6e5; box-shadow: none; font-size: 13px; }
+.voyage-layers button[aria-pressed=true] {
+  color: #ffdda0; background: #17364b; border-color: #efc783ba; box-shadow: inset 0 0 8px #f4c67915;
+}
+.voyage-coast { position: relative; }
+.voyage-coast button {
   position: absolute; transform: translate(-50%,-50%); height: 32px; padding: 0 6px; font-size: 12px;
   color: white; box-shadow: 0 1px 6px #000a;
 }
 .voyage-atlas button svg { color: #ffda92; }
-/* The old ports sit close together in the central straits. Extend their
-   labels towards the coast, leaving room for the ship and the traveller. */
-.voyage-atlas :is([data-region=bilgewater],[data-region=ionia]) {
-  transform: translate(calc(-100% + 13px),-50%); flex-direction: row-reverse;
+.voyage-coast .voyage-cameo { width: 25px; }
+/* Keep the icon on its coast and extend the label inland. */
+.voyage-atlas :is([data-region=bilgewater],[data-region=ionia]) { transform: translate(-16px,-50%); }
+.voyage-atlas :is([data-region=piltover],[data-region=targon]) {
+  transform: translate(calc(-100% + 17px),-65%); flex-direction: row-reverse;
 }
-.voyage-atlas :is([data-region=piltover],[data-region=targon]) { transform: translate(-13px,-50%); }
+.voyage-atlas[data-layer="Régions"] [data-region=demacia] { transform: translate(-90%,-20%); flex-direction: row-reverse; }
+.voyage-atlas[data-layer="Champions"] [data-region=noxus] { transform: translate(calc(-100% + 17px),-50%); flex-direction: row-reverse; }
 @container atlas (max-width: 430px) {
   .voyage-atlas button[data-region] { font-size: 11px; height: 30px; }
   .voyage-atlas button[data-region] svg { display: none; }
 }
 @container atlas (max-width: 355px) {
-  .voyage-atlas [data-region=ionia] { transform: translate(-100%,-56%); }
+  .voyage-layers button { font-size: 11px; padding: 0; }
+  .voyage-atlas button[data-region] { padding: 0 4px; gap: 3px; }
+  .voyage-atlas[data-layer="Régions"] [data-region=noxus] { transform: translate(-50%,-22%); }
+  .voyage-atlas[data-layer="Régions"] [data-region=piltover] { transform: translate(calc(-100% + 17px),-87%); }
+  .voyage-atlas[data-layer="Régions"] [data-region=demacia] { transform: translate(-100%,-20%); }
+  .voyage-atlas[data-layer="Bâtiments"] .voyage-coast button { width: 94px; height: 33px; line-height: 1.1; white-space: normal; }
 }
 .voyage-atlas .voyage-cape, .voyage-outposts b {
   display: grid; place-items: center; border: 1px solid #fff0c8; color: #192e39; font-weight: 800;
@@ -176,7 +192,7 @@
   display: block; height: 100%; mask-size: cover; mask-position: center; mask-mode: luminance;
   background: linear-gradient(165deg,white,currentColor 54%,#142f37);
 }
-.voyage-residents button:is(:nth-of-type(1),:nth-of-type(3),:nth-of-type(5)) .voyage-cameo > span { mask-position: right; }
+.voyage-cameo:is([data-person=MissFortune],[data-person=Urgot],[data-person=Leona]) > span { mask-position: right; }
 .voyage-dialog h3 { font: 650 15px var(--f-ui); color: #ffdd9b; margin: 15px 0 9px; }
 .voyage-addresses { display: grid; grid-template-columns: repeat(3,1fr); gap: 7px; }
 .voyage-addresses button { text-align: left; justify-content: flex-start; padding: 6px 9px; height: auto; font-size: 13px; white-space: normal; }

@@ -11,7 +11,8 @@ function weather(scene:THREE.Scene,t:Terrain, elapsed:{value:number}){
   const rand=mulberry32(37);
   const position:number[]=[], params:number[]=[];
   // centre X/Z, area, particle type, number
-  const areas=[[325,386,162,0,350],[1315,160,169,2,655]];
+  const areas=[[325,386,125,0,190],[1315,160,147,2,360],
+    [lands[1].x,lands[1].y,170,0,450],[lands[5].x,lands[5].y,189,2,750]];
   for(const [x,z,r,,crater] of peaks) if(crater) areas.push([x,z,r*.56,1,crater*11]);
   for(const {x,z,region} of capes) {
     if(region==="ionia") areas.push([x,z,165,0,420]);

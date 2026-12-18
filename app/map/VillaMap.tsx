@@ -12,7 +12,8 @@ import type { EggId } from "@/lib/eggs";
 import "./map.css";
 import { EncounterMarker } from "./Encounter";
 import { encounterSize } from "./framing";
-import { ExplorerHud, RayButton, SummonIcon } from "./explore/ExplorerHud";
+import { Cameo, ExplorerHud, RayButton, SummonIcon } from "./explore/ExplorerHud";
+import { residentPin, residents } from "./explore/residents";
 import type { Exploration } from "./explore/experience";
 import type { TreasureHunt } from "./explore/Treasures";
 import type { Explorer } from "@/lib/voyage";
@@ -51,6 +52,15 @@ const LIGHT_KEY = "villa:mapLight";
 const SEEN_KEY = "villa:mapSeen";
 const WALK_MS = 3200;
 const ease = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - (-2 * x + 2) ** 3 / 2);
+
+// Projected labels use different anchors. Account for the badge height
+// and the portrait without measuring the DOM while the camera is moving.
+function labelSize(kind:"region" | "rank" | "resident",text:string,compact:boolean) {
+  if(kind==="rank") return {w:compact ? 31 : 43, gap:56, offset:-26};
+  const w=compact ? text.length*3.25+8 : text.length*4.65+25;
+  if(kind==="resident") return {w:w+14, gap:compact ? 39 : 52, offset:0};
+  return {w, gap:compact ? 27 : 38, offset:compact ? 18 : 24};
+}
 
 export function VillaMap({ players, state, night: themeNight, selected, followed, focus, onHome, onLand, onSpot, onEgg, boarding, onBoarded, hunt, onFollow, onAtlas }: Props) {
   const { teamMilestones: milestones, mapSpots: spots, regions } = state;
@@ -109,13 +119,20 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
       resume();
     };
   }, [expanded,explorer]);
-  const [layer, setLayer] = useState<"region" | "rank" | "event" | "none">(()=>
-    new URLSearchParams(location.search).get("reperes")==="etapes" ? "event" : "region");
+  const [layer, setLayer] = useState<"region" | "resident" | "rank" | "event" | "none">(()=>{
+    const marks=new URLSearchParams(location.search).get("reperes");
+    return marks==="etapes" ? "event" : marks==="champions" ? "resident" : "region";
+  });
   const changeLayer = (value:typeof layer) => {
     setLayer(value);
+    if(value==="resident") {
+      onHome();
+      sceneRef.current?.home();
+    }
     const url=new URL(location.href);
     url.searchParams.delete("rencontre");
     if(value==="event") url.searchParams.set("reperes","etapes");
+    else if(value==="resident") url.searchParams.set("reperes","champions");
     else url.searchParams.delete("reperes");
     history.replaceState(history.state,"",url);
   };
@@ -151,6 +168,10 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
   const watched = players.find(p=>p.puuid===followed) ?? players.find(p=>p.me);
   const labels = useMemo(() => [
     ...lands.map(l => ({ ...l, up: 0, text: regions[l.id].name.replace(" et ", " & "), kind: "region" as const })),
+    ...residents.map(person=>{
+      const {x,z}=residentPin(person);
+      return {x,y:z,up:9,person,id:person.id,text:person.name,kind:"resident" as const};
+    }),
     ...spots.map(sp => ({ ...position(sp.elo), elo: sp.elo, id: sp.id, spot:sp, up: sp.kind === "champion" ? 9 : 28,
       text: sp.champ ? state.champList.find(c=>c.id===sp.champ)?.name ?? sp.champ : sp.modeLabel ?? sp.name,
       kind: "event" as const })),
@@ -223,7 +244,7 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
       });
       // Regions precede encounters. Reserve their visible bounds so a seal
       // does not cover a city name as the view rotates or shrinks.
-      const regionBounds: {x:number; y:number; w:number}[] = [];
+      const labelBounds: {x:number; y:number; w:number}[] = [];
       labelsRef.current.forEach((l, i) => {
         if (l.kind!==layer && !(layer==="event" && l.kind==="beacon") &&
           !(layer==="region" && l.kind==="event" && l.spot.champ)) return;
@@ -241,7 +262,7 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
           x=Math.min(width-margin,Math.max(margin,x));
           const below=y<diameter+24;
           const cy=y+(below?1:-1)*(radius+(compact?6:14));
-          const blocked=regionBounds.some(b=>Math.abs(b.x-x)<b.w+radius && Math.abs(b.y-cy)<radius+17);
+          const blocked=labelBounds.some(b=>Math.abs(b.x-x)<b.w+radius && Math.abs(b.y-cy)<radius+17);
           const nearPlayer=heads.some(h=>Math.abs(h.x-x)<radius+22 && Math.abs(h.y-cy)<radius+34);
           m.classList.toggle("below",below);
           m.classList.toggle("crowded",zoom<1.55 && (nearPlayer || (blocked && compact)));
@@ -249,32 +270,27 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
           if(below) y=Math.max(2,Math.min(y,height-diameter-62));
           else y=Math.min(y,height-50);
         }
-        if (l.kind === "region") {
-          // At archipelago scale two ports can be closer together than
-          // their names. Reserve each label just like a player portrait.
-          const w=compact ? l.text.length*3.25+8 : l.text.length*4.65+25;
-          // Extend the outer labels away from the central straits before
-          // shifting anything vertically. Preserve the north/south order.
-          const spread=Math.max(0,Math.min(1,(1-zoom)/.42,(960-width)/360));
-          if(spread && x>0 && x<width) {
-            const side=Math.max(-1,Math.min(1,(x-width*.5)/(width*.12)));
-            x=Math.max(w,Math.min(width-w,x+side*spread*(w-8)));
-          }
-          const center = y + (compact ? 18 : 24);
+        if (l.kind === "region" || l.kind === "rank" || l.kind === "resident") {
+          const {w,gap,offset}=labelSize(l.kind,l.text,compact);
+          if(x>0 && x<width) x=Math.max(w,Math.min(width-w,x));
+          // Leave space for the summon button and the bottom controls.
+          const margin=l.kind==="resident" ? 54 : 0;
+          const center = y+offset;
+          const min=gap/2+margin, max=height-min;
           const nearby = [
             ...heads.filter(h=>Math.abs(h.x-x)<w+(compact?15:23)).map(h=>({y:h.y,gap:compact?26:36})),
-            ...regionBounds.filter(b=>Math.abs(b.x-x)<w+b.w+3).map(b=>({y:b.y,gap:compact?27:38})),
+            ...labelBounds.filter(b=>Math.abs(b.x-x)<w+b.w+3).map(b=>({y:b.y,gap})),
           ];
-          const offsets = [0, ...nearby.flatMap(h => [h.y-center-h.gap, h.y-center+h.gap])];
+          const offsets = [0,min-center,max-center,...nearby.flatMap(h => [h.y-center-h.gap, h.y-center+h.gap])];
           const best = offsets.sort((a,b) => Math.abs(a)-Math.abs(b)).find(d =>
-            center+d > 12 && center+d < height-12 &&
+            center+d >= min-.01 && center+d <= max+.01 &&
             nearby.every(h => Math.abs(h.y-center-d) >= h.gap-.01));
           y += best ?? 0;
-          regionBounds.push({x,y:y+(compact?18:24),w});
+          labelBounds.push({x,y:center+(best??0),w});
         }
         m.style.transform = `translate3d(${x}px, ${y}px, 0)`;
       });
-      if (!changed) return;
+      if (!changed || layer==="resident") return;
       const points = sc.projectTrail(eloRef.current);
       for (const path of route.current!.children) path.setAttribute("points",points.path);
       progress.current!.setAttribute("points",points.progress);
@@ -407,7 +423,7 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
   useEffect(() => {
     layerRef.current=layer;
     layoutDirty.current=true;
-    sceneRef.current?.setLandscape(layer === "none");
+    sceneRef.current?.setLandscape(layer === "none" || layer === "resident");
     if (layer !== "region") setOpen(undefined);
   }, [layer,ready]);
 
@@ -445,6 +461,10 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
             <div key={l.kind+l.id} ref={n=>{marks.current[i]=n;}} className={`vmap-mark ${l.kind}${l.kind==="event" && l.spot.champ ? " encounter" : ""}`}>
               {l.kind === "rank" ? <span className="tag"><RankEmblem id={l.id} size={29} />{l.text}</span>
                 : l.kind === "beacon" ? <span className="tag">{l.text}</span>
+                : l.kind === "resident" ? <button className="tag" title={l.person.place}
+                    aria-label={`Rejoindre ${l.text} · ${l.person.place}`} onClick={()=>summon(l.id)}>
+                    <Cameo person={l.person}/>{l.text}
+                  </button>
                 : l.kind==="event" && l.spot.champ ?
                   <button className="encounter-hit" aria-label={`Rencontre · ${l.text} · ${l.elo} Elo`}
                     onClick={()=>{ setOpen(undefined); onSpot(l.id); }}>
@@ -494,6 +514,7 @@ export function VillaMap({ players, state, night: themeNight, selected, followed
         {ready && !explorer && <div className="vmap-tools">
           <select className="layer-select" aria-label="Repères en relief" value={layer} onChange={(e) => changeLayer(e.target.value as typeof layer)}>
             <option value="region">Régions</option>
+            <option value="resident">Champions</option>
             <option value="rank">Rangs</option>
             <option value="event">Étapes</option>
             <option value="none">Paysage</option>

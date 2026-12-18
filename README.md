@@ -42,9 +42,16 @@ Dans **Relief 3D**, sélectionne une région et choisis **Invoquer un personnage
 à la troisième personne. Tu peux marcher sur les quais et les ponts, survoler les reliefs et te poser sur
 les îles. Le planeur s’ouvre automatiquement au-dessus de l’eau. La mini-carte permet de rejoindre
 une région, le **récif englouti**, le **galion**, **Zaun**, un champion ou la porte d’un bâtiment principal.
-Les six repères numérotés de **Voyage rapide** donnent accès aux nouvelles côtes, du phare des
-Brisants aux aiguilles de Givre. Pour voir l’archipel entier en relief, dézoome avec le bouton **−**.
-Les déplacements sont libres. Ton pion avance quand tu gagnes de l’Elo.
+Avant même d’invoquer ton personnage, tu peux choisir **Champions** dans les repères du relief
+et cliquer sur un portrait pour arriver près du champion. En exploration, ouvre **Voyage rapide**
+avec **M**. La vue **Régions** indique les six capitales et les six
+sites côtiers numérotés. La vue **Champions** te dépose à portée de conversation, et la vue
+**Bâtiments** devant les portes principales. Les points clairs sur la carte signalent les maisons
+que tu peux visiter en chemin. Depuis la mer intérieure, suis les ponts jusqu’au palais du sud
+ou à l’observatoire de l’est.
+
+La cible de la vue 3D recadre tout l’archipel. L’Atlas illustré garde son tracé d’origine.
+Les deux cartes partagent les mêmes étapes, seuils d’Elo et découvertes.
 
 ### Les huit trésors de l’exploration
 
@@ -113,13 +120,14 @@ le galion s’immobilise et un autre joueur peut prendre le relais.
 
 Pour descendre dans les **bas-fonds de Zaun**, suis l’aqueduc de Piltover jusqu’à l’enseigne verte
 de l’ascenseur. Appuie sur **E** ou **Descendre**. Tu peux aussi choisir **Descendre à Zaun** dans
-le voyage rapide. Veigar t’attend au marché, près des fioles violettes. Traverse le canal pour
-trouver Urgot devant la fonderie. Tu peux aussi appuyer sur **M**, choisir **Urgot** puis
+le voyage rapide. Traverse le canal pour trouver Urgot devant la fonderie.
+Tu peux aussi appuyer sur **M**, choisir **Urgot** puis
 appuyer sur **E** pour le voir en entier pendant le dialogue. **Remonter** te ramène
 devant l’ascenseur à Piltover.
 
-Miss Fortune se trouve sur les quais de Bilgewater, Yone dans les jardins d’Ionia, Leona sur le
-sentier de Targon et Udyr au col enneigé, plus au nord. Approche-toi et appuie sur **E** ou sur
+Miss Fortune se trouve sur les quais de Bilgewater. Yone garde les portes du Vent au nord d’Ionia
+et Udyr suit les traces qui mènent aux remparts du sud de Demacia. Veigar t’attend au col des
+Cendres, à Noxus, et Leona sur le sentier de Targon. Approche-toi et appuie sur **E** ou sur
 **Parler à…** pour lancer le dialogue. **Échap** ferme la conversation.
 
 Le bouton **Ray tracing** (**RT** sur petit écran) active les ombres de contact, un rebond de lumière

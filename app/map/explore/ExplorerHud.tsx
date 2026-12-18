@@ -8,7 +8,7 @@ import { chartPosition, chartRatio } from "./chart";
 import { bindControls, type Panel } from "./controls";
 import { limits, type Pose } from "./movement";
 import type { Exploration } from "./experience";
-import { residents } from "./residents";
+import { residentPin, residents, type Resident } from "./residents";
 import { InspectTreasure, TreasureJournal, notes, type TreasureHunt } from "./Treasures";
 import { PartyMarkers, PlayersPanel, useParty } from "./Party";
 import "./explore.css";
@@ -97,23 +97,44 @@ function Waves() {
   </svg>;
 }
 
+export function Cameo({person:n}:{person:Resident}) {
+  return <span className="voyage-cameo" data-person={n.id} style={{color:n.tint}} aria-hidden="true">
+    <span style={{maskImage:`url(/masks/${n.id}.webp)`}}/>
+  </span>;
+}
+
+const layers=["Régions","Champions","Bâtiments"] as const;
 function Destinations({player,name,close}: Pick<Props,"player" | "name"> & {close:()=>void}) {
   const marker=player.inside??player.pose;
+  const [layer,setLayer]=useState<typeof layers[number]>("Régions");
   return <>
     <div className="voyage-destinations">
-      <div className="voyage-atlas">
-        <CoastChart player={player}/>
-        <span className="voyage-anchor" style={markerStyle(player.ship.boat.x,player.ship.boat.z)} aria-hidden="true"><Icon name="anchor" size={18}/></span>
-        {lands.map(l=><button key={l.id} title={name(l.id)} data-region={l.id} style={markerStyle(l.x,l.y)} onClick={()=>{
-          player.arrive(l.id);
-          close();
-        }}><Icon name={l.icon} size={16}/>{name(l.id)}</button>)}
-        {capes.map((site,index)=><button key={site.id} className="voyage-cape" title={site.name}
-          aria-label={site.name} style={markerStyle(site.x,site.z)} onClick={()=>{ player.arrive(site.id); close(); }}>
-          {index+1}
-        </button>)}
-        <span className="voyage-pointer" style={{...markerStyle(marker.x,marker.z),
-          transform:`translate(-50%,-50%) rotate(${player.ship.piloting?player.ship.boat.heading:player.pose.yaw}rad)`}}/>
+      <div className="voyage-atlas" data-layer={layer}>
+        <div className="voyage-layers" role="group" aria-label="Repères de voyage">
+          {layers.map(label=><button key={label} aria-pressed={layer===label} onClick={()=>setLayer(label)}>{label}</button>)}
+        </div>
+        <div className="voyage-coast">
+          <CoastChart player={player}/>
+          <span className="voyage-anchor" style={markerStyle(player.ship.boat.x,player.ship.boat.z)} aria-hidden="true"><Icon name="anchor" size={18}/></span>
+          {layer==="Régions" && lands.map(l=><button key={l.id} title={name(l.id)} data-region={l.id} style={markerStyle(l.x,l.y)} onClick={()=>{
+            player.arrive(l.id);
+            close();
+          }}><Icon name={l.icon} size={16}/>{name(l.id)}</button>)}
+          {layer==="Régions" && capes.map((site,index)=><button key={site.id} className="voyage-cape" title={site.name}
+            aria-label={site.name} style={markerStyle(site.x,site.z)} onClick={()=>{ player.arrive(site.id); close(); }}>
+            {index+1}
+          </button>)}
+          {layer==="Champions" && residents.map(n=>{
+            const point=residentPin(n);
+            return <button key={n.id} data-region={n.region} title={n.place} style={markerStyle(point.x,point.z)}
+              onClick={()=>{player.meet(n);close();}}><Cameo person={n}/>{n.name}</button>;
+          })}
+          {layer==="Bâtiments" && player.landmarks.map(d=><button key={d.region} data-region={d.region}
+            style={markerStyle(d.x,d.z)} title={name(d.region)}
+            onClick={()=>{player.visit(d);close();}}>{d.title}</button>)}
+          <span className="voyage-pointer" style={{...markerStyle(marker.x,marker.z),
+            transform:`translate(-50%,-50%) rotate(${player.ship.piloting?player.ship.boat.heading:player.pose.yaw}rad)`}}/>
+        </div>
       </div>
       <div className="voyage-outposts">
         {capes.map((site,index)=><button key={site.id} onClick={()=>{player.arrive(site.id); close();}}>
@@ -136,9 +157,7 @@ function Destinations({player,name,close}: Pick<Props,"player" | "name"> & {clos
       <div className="voyage-residents">
         <h3>Rencontrer un champion</h3>
         {residents.map(n=><button key={n.id} onClick={()=>{player.meet(n);close();}}>
-          <span className="voyage-cameo" style={{color:n.tint}} aria-hidden="true">
-            <span style={{maskImage:`url(/masks/${n.id}.webp)`}}/>
-          </span>
+          <Cameo person={n}/>
           <span>{n.name}<small>{n.place}</small></span>
         </button>)}
       </div>
