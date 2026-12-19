@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { POST } from "../app/api/action/route";
 import { getBuilds } from "../lib/builds";
 import { processMatch } from "../lib/challenges";
-import { addXp, allowedChamps, collectionOf, gameCounts, newCard, XP } from "../lib/collection";
+import { addXp, allowedChamps, collectionOf, gameCounts, newCard, poolCards, XP } from "../lib/collection";
 import { resolveSpots } from "../lib/collection-server";
 import { xpForElo } from "../lib/elo";
 import { liveView } from "../lib/live";
@@ -586,7 +586,7 @@ describe("Sauvegardes antérieures", () => {
     expect(after.active).toBeUndefined();
   });
 
-  it("retrouve le nombre d'anciens cadeaux offerts à partir des captures sans recompter le stock", async () => {
+  it("rend à LePalouf les cartes de ses anciennes captures, offertes ou non, sans doublon", async () => {
     const s = villa();
     const p = s.players[2];
     p.collection!.gifts = ["Zed"];
@@ -594,13 +594,17 @@ describe("Sauvegardes antérieures", () => {
       { puuid: "p", champion: "Veigar", win: false, k: 3, d: 2, a: 10,
         captures: [{ champ: "Ahri", result: "gift" }, { champ: "Zed", result: "gift" }] },
     ] });
-    const v = publicView(s);
-    expect(v.players[2].collection?.giftsSent).toBe(1);
-    expect(v.leaderboard.find(x => x.puuid === "p")?.cards).toBe(4);
+    const before = s.players[2].collection!.cards.length;
+    expect(publicView(s).players[2].collection?.giftsSent).toBe(1);
     await saveState(s);
+    const loaded = await loadState();
+    expect(loaded.players[2].collection!.cards.map(c => c.champ).slice(before)).toEqual(["Zed", "Ahri"]);
     const after = await send("giftCard", { me: "p", target: "a", champ: "Zed" });
     expect(after.players[2].collection.giftsSent).toBe(2);
-    expect(after.leaderboard.find((t: {puuid: string}) => t.puuid === "p").cards).toBe(4);
+    expect(after.players[2].collection.gifts).toEqual([]);
+    expect(after.leaderboard.find((t: {puuid: string}) => t.puuid === "p").cards).toBe(before + 2);
+    poolCards(loaded);
+    expect(loaded.players[2].collection!.cards).toHaveLength(before + 2);
     expect(after.matches[0].notes).toEqual([]);
   });
 });

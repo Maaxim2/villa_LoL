@@ -140,7 +140,7 @@ export interface Collection {
   hunt?: { region: import("./regions").RegionId; at: number };
   tokens: { build: number; impose: number; mode: number };
   mvps: number;
-  /** Fixed-pool players (LePalouf) keep their captures here to offer them. */
+  /** Fixed-pool players (LePalouf): a copy of each capture to offer (the card stays in `cards`). */
   gifts?: string[];
   giftsSent?: number;
   /** Secrets found on the villa map. */

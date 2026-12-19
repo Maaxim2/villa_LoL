@@ -101,9 +101,9 @@ export function wildChamp(champions: string[], victim: string, rnd = Math.random
   return list.length ? list[Math.floor(rnd() * list.length)] : undefined;
 }
 
-/** Does the player already have this champion (a card, or a gift for fixed-pool players)? */
+/** Does the player already have this champion? Fixed-pool players collect cards too. */
 export function owns(pl: Player, champ: string) {
-  return isPoolPlayer(pl) ? (pl.collection?.gifts ?? []).some((g) => same(g, champ)) : !!cardOf(pl, champ);
+  return !!cardOf(pl, champ);
 }
 
 /** A random champion the player does not have yet (and not in `exclude`). */
@@ -315,8 +315,22 @@ export function giftsSent(state: State, p: Player) {
   0) - (p.collection?.gifts?.length ?? 0));
 }
 
-export function collectionSize(state: State, p: Player) {
-  return (p.collection?.cards.length ?? 0) + (p.collection?.gifts?.length ?? 0) + giftsSent(state, p);
+/** Fixed-pool players keep a card of each capture; a gift is a copy. */
+export function collectionSize(_state: State, p: Player) {
+  return p.collection?.cards.length ?? 0;
+}
+
+/** Older saves kept LePalouf's captures only as gifts. Give him the cards of
+ * everything he captured, offered or not. Safe to run on every load. */
+export function poolCards(state: State) {
+  for (const p of state.players) {
+    if (!isPoolPlayer(p) || !p.collection) continue;
+    const found: [string, number][] = (p.collection.gifts ?? []).map(g => [g, Date.now()]);
+    for (const m of state.matches)
+      for (const c of m.tracked.find(t => t.puuid === p.puuid)?.captures ?? [])
+        if (c.result === "gift") found.push([c.champ, m.start]);
+    for (const [champ, at] of found) if (!cardOf(p, champ)) p.collection.cards.push(newCard(champ, "capture", at));
+  }
 }
 
 /** A solo game cannot borrow a champion from a group challenge. Evaluate
@@ -513,6 +527,9 @@ export function addCapture(pl: Player, champ: string, at: number, champions: str
   }
   const extra = dup ? { dup } : {};
   if (isPoolPlayer(pl)) {
+    // LePalouf keeps the card and gets a copy to offer.
+    const result = receiveCard(pl, champ, "capture", at);
+    if (result === "plan") return { result, champ, ...extra };
     (c.gifts ??= []).push(champ);
     return { result: "gift", champ, ...extra };
   }
@@ -523,7 +540,7 @@ export function newCard(champ: string, from: Card["from"], at: number): Card {
   return { champ, tier: 1, rankMarks: 0, builds: [], pendingBuilds: 1, from, at };
 }
 
-/** Distinct champions captured by the whole villa (cards and gifts). */
+/** Distinct champions captured by the whole villa (cards and older gifts). */
 export function teamDex(state: State) {
   const set = new Map<string, string>();
   for (const p of state.players) {
@@ -643,7 +660,7 @@ export function applyCollection(
         else if (t.dup || got.dup || !same(got.champ, aimed)) notes.push(`[capture] ${pl.gameName} a déjà ${aimed} : ${got.champ} le remplace`);
         else if (mods.region && champRegion(aimed) === mods.region) notes.push(`[map] Capture en terre natale (${REGION_NAMES[mods.region]}) : chances ×${REGION_BONUS}`);
         notes.push(
-          got.result === "gift" ? `[capture] ${pl.gameName} capture ${got.champ} (carte à offrir)`
+          got.result === "gift" ? `[capture] ${pl.gameName} capture ${got.champ} (nouvelle carte, copie à offrir)`
           : got.result === "new" ? `[capture] ${pl.gameName} capture ${got.champ} !`
           : `[capture] ${pl.gameName} reçoit un plan de stuff pour le doublon de ${got.champ}`,
         );

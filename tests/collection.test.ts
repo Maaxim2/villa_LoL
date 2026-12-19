@@ -95,6 +95,10 @@ describe("captures", () => {
     expect(addCapture(s.players[2], "Zed", 0, ["Zed", "Ahri"])).toEqual({ result: "gift", champ: "Zed" });
     expect(addCapture(s.players[2], "Zed", 0, ["Zed", "Ahri"])).toEqual({ result: "gift", champ: "Ahri", dup: "Zed" });
     expect(s.players[2].collection!.gifts).toEqual(["Zed", "Ahri"]);
+    expect(s.players[2].collection!.cards.map((c) => c.champ)).toEqual(["Zed", "Ahri"]);
+    // Offering the copy does not take the card back: a new Zed is still a duplicate.
+    s.players[2].collection!.gifts = [];
+    expect(addCapture(s.players[2], "Zed", 0, ["Zed", "Ahri", "Lux"])).toEqual({ result: "gift", champ: "Lux", dup: "Zed" });
   });
   it("matches champion names whatever their spelling", () => {
     const s = setup();
@@ -376,7 +380,7 @@ describe("captures drawn live by the overlay", () => {
     const events = ["y","z"].map((victim,t) => ({t,victim,killer:"a",assisters:["p"]}));
     processMatch(s, m, () => undefined, always, { presets, kills: events });
     expect(s.players[2].collection?.gifts).toEqual(["Lux"]);
-    expect(s.players[2].collection?.cards).toEqual([]);
+    expect(s.players[2].collection?.cards.map(c => c.champ)).toEqual(["Lux"]);
     expect(s.matches[0].tracked[0].captures).toEqual([{champ:"Lux",result:"gift"}]);
     expect(s.players[2].collection?.pity).toBe(0);
   });
@@ -462,14 +466,15 @@ describe("card ranks", () => {
     expect(c.cards[1]).toMatchObject({tier:1,rankMarks:0});
     expect(c.tokens.build).toBe(2+Math.floor(c.xp/500));
   });
-  it("awards the same marks with a fixed roster and keeps a gift separate", () => {
+  it("awards the same marks with a fixed roster and keeps the captured card next to its gift copy", () => {
     const s=setup();
     const pl=s.players[2];
     pl.collection={...s.players[1].collection!,cards:[{champ:"Veigar",tier:1,builds:[],from:"starter",at:0}]};
     processMatch(s,match([part({puuid:"p",champion:"Veigar",win:false,assists:12})]),()=>undefined,never);
     expect(pl.collection.cards[0]).toMatchObject({tier:2,rankMarks:2,pendingBuilds:1});
     expect(addCapture(pl,"Ahri",6000).result).toBe("gift");
-    expect(pl.collection.cards).toHaveLength(1);
+    expect(pl.collection.cards.map(c=>c.champ)).toEqual(["Veigar","Ahri"]);
+    expect(pl.collection.cards[1]).toMatchObject({from:"capture",tier:1});
     expect(pl.collection.gifts).toEqual(["Ahri"]);
   });
   it("leaves unowned loans, ignored results and remakes out of rank gains", () => {

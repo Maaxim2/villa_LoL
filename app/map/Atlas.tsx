@@ -414,7 +414,7 @@ export function Atlas({ state: s, me, busy, go, send, chooseProfile, players, ni
         })}
       </Modal>}
       {panel === "collection" && <Modal title="Collection commune" close={close}>
-        <p>{dex} champions distincts réunis par la villa. Les cartes à offrir comptent aussi.</p>
+        <p>{dex} champions distincts réunis par la villa. Les cartes de LePalouf comptent aussi.</p>
         {s.teamMilestones.map((m) => <div key={m.n} className="atlas-entry"><Icon name={m.done ? "check" : "card"} /><span><b>{m.n} champions</b><small>{m.label}</small></span></div>)}
         <button className="btn" onClick={() => go("cartes")}>Voir la collection</button>
       </Modal>}

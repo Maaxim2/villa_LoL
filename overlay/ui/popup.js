@@ -15,7 +15,7 @@ function show(p) {
     img.src = p.icon;
     img.alt = "";
     art.append(img, ring);
-    $("kicker").textContent = p.gift ? "Carte à offrir" : "Capture !";
+    $("kicker").textContent = p.gift ? "Capture · copie à offrir" : "Capture !";
     $("main").textContent = p.champ;
     const swap = p.aimed ? (p.why === "wild" ? `Capture sauvage à la place de ${p.aimed} · ` : `${p.aimed} déjà possédé · `) : "";
     $("sub").textContent = `${swap}${p.kind === "assist" ? "Assist · " : ""}À confirmer à la Synchro`;
