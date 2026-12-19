@@ -106,7 +106,7 @@ export async function teamRewards(state: State, rnd = Math.random): Promise<stri
     reached.add(ms.n);
     notes.push(`[villa] Collection de la villa : ${ms.n} champions ! ${ms.label}`);
     for (const p of state.players) {
-      if (ms.n === 15 && !isPoolPlayer(p)) {
+      if (ms.n === 15) {
         const free = champs.filter((c) => !p.collection?.cards.some((x) => x.champ.toLowerCase() === c.id.toLowerCase()));
         if (free.length) collectionOf(p).cards.push(newCard(pick(free, rnd).id, "team", Date.now()));
       }

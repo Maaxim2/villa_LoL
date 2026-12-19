@@ -21,7 +21,7 @@ function renderCollection(v) {
   const parts = [capped
     ? '<div class="row">Plafond atteint · reprise à la prochaine partie</div>'
     : `<div class="row">Capture · kill ${pct(c.kill)} · assist ${pct(c.assist)} · garantie dans ${c.pityLeft} participation${c.pityLeft > 1 ? "s" : ""}</div>`];
-  if (v.captures?.length) parts.push(`<div class="row caps">${c.gift ? "À offrir" : "Captures"} · en attente de synchro ${v.captures.map((x) => `<img src="${icon(x.champ)}" alt="${esc(x.champ)}" title="${esc(x.champ)}">`).join("")}</div>`);
+  if (v.captures?.length) parts.push(`<div class="row caps">Captures · en attente de synchro ${v.captures.map((x) => `<img src="${icon(x.champ)}" alt="${esc(x.champ)}" title="${esc(x.champ)}">`).join("")}</div>`);
   if (!capped && c.bonus?.length) parts.push(`<div class="row bonus">${c.bonus.map(esc).join(" · ")}</div>`);
   const build = (b) => "<span>" + b.items.map(item).join("") + "</span>" + (b.runes?.primaryNames?.[0] ? ` · ${esc(b.runes.primaryNames[0])}` : "");
   if (c.imposedBuild) parts.push(`<div class="row items">Imposé · ${build(c.imposedBuild)}</div>`);

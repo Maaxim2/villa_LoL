@@ -20,7 +20,7 @@ export const TROPHIES: { key: string; label: string; hint: string; unit: [string
     fact: (s, id) => { let best = 0, cur = 0; for (const t of games(s, id)) { cur = t.win ? cur + 1 : 0; best = Math.max(best, cur); } return best; },
   },
   { key: "penta", label: "Chasseur de pentas", hint: "Le plus de pentakills", unit: ["pentakill", "pentakills"], fact: sum((t) => t.pentas ?? 0) },
-  { key: "collector", label: "Grand collectionneur", hint: "Le plus de cartes, cadeaux envoyés inclus", unit: ["carte", "cartes"], fact: (s, id) => collectionSize(s, s.players.find(p => p.puuid === id)!) },
+  { key: "collector", label: "Grand collectionneur", hint: "Le plus de cartes", unit: ["carte", "cartes"], fact: (s, id) => collectionSize(s, s.players.find(p => p.puuid === id)!) },
   { key: "chameleon", label: "Caméléon", hint: "Le plus de champions différents joués", unit: ["champion", "champions"], fact: (s, id) => new Set(games(s, id).map((t) => t.champion.toLowerCase())).size },
   { key: "explorer", label: "Explorateur", hint: "Le plus de secrets et de trésors 3D trouvés", unit: ["secret", "secrets"], fact: (s, id) => {
     const c = s.players.find((p) => p.puuid === id)?.collection;

@@ -3,7 +3,7 @@ import { canStartActivity, pendingModes } from "./activities";
 import { activeGroup, chestConflict, orderConflict, planFor, restoreActivities } from "./game-plan";
 import { HEIST_TARGETS } from "./heist";
 import { totals, THEMES, POINTS, ROLES, ACTIVITIES, REROLL_MAX } from "./challenges";
-import { allowedChamps, cardOf, giftsSent, CAPTURE, FATIGUE, fatigueList, fatigueOf, ENCOUNTER_XP, REGION_BONUS, reservedChampions, resolvedMapModes, STREAKS, CHAMP_LEVELS, champLevel, goalsFor, MODE_EVERY, ROLE_GOALS, TEAM_MILESTONES, teamDex, TIERS, XP, XP_PER_POINT } from "./collection";
+import { allowedChamps, cardOf, giftsSent, poolCards, CAPTURE, FATIGUE, fatigueList, fatigueOf, ENCOUNTER_XP, REGION_BONUS, reservedChampions, resolvedMapModes, STREAKS, CHAMP_LEVELS, champLevel, goalsFor, MODE_EVERY, ROLE_GOALS, TEAM_MILESTONES, teamDex, TIERS, XP, XP_PER_POINT } from "./collection";
 import { EGG_REWARDS, TREASURE_REWARDS, type TreasureResult } from "./eggs";
 import { mapSpotsView } from "./spots";
 import { championsOf, REGION_NAMES, regionAtElo, roadRange, type RegionId } from "./regions";
@@ -35,6 +35,7 @@ export function defaultState(): State {
 export async function loadState(): Promise<State> {
   const state = (await kvGet<State>(KEY)) ?? defaultState();
   restoreActivities(state);
+  poolCards(state);
   return state;
 }
 

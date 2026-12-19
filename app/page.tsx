@@ -1481,7 +1481,7 @@ function WorldTab({ state, me, send, busy, go, chooseProfile }: Ctx & { go: (tab
       tagLine: p.tagLine,
       avatar: avatar(state, { profileIcon: p.profileIcon, lastChampion: state.leaderboard.find((r) => r.puuid === p.puuid)?.lastChampion }),
       elo: col?.elo ?? state.elo.base,
-      cards: (col?.cards.length ?? 0) + (col?.gifts.length ?? 0),
+      cards: col?.cards.length ?? 0,
       mvps: col?.mvps ?? 0,
       bestChamp: best && (best.xp ?? 0) > 0 ? { id: best.champ, name: champLabel(state, best.champ), level: best.level.level } : undefined,
       me: p.puuid === me,
@@ -1575,8 +1575,8 @@ function GiftPanel({ state, me, busy, send, gifts }: Ctx & { gifts: string[] }) 
   return <section className="blk">
     <Title icon="card">Cartes à offrir ({gifts.length})</Title>
     <Holo className="stack">
-      {!!sent && <p className="small-note">{sent} carte{sent > 1 ? "s offertes" : " offerte"} · chaque don compte pour le trophée Grand collectionneur.</p>}
-      {!gifts.length ? <span className="muted">Tes captures apparaîtront ici après la synchro. Tu pourras les offrir à un coéquipier qui collectionne les champions.</span> : <>
+      {!!sent && <p className="small-note">{sent} carte{sent > 1 ? "s offertes" : " offerte"}. Tu gardes ta propre carte de chaque champion offert.</p>}
+      {!gifts.length ? <span className="muted">Chaque capture rejoint ta collection après la synchro, avec une copie à offrir à un coéquipier qui collectionne les champions.</span> : <>
         <div className="row wrap">
           {gifts.map((g, i) => <button key={g + i} className={`chip-btn row ${champ === g ? "on" : ""}`}
             aria-pressed={champ === g} disabled={busy} onClick={() => pick(g)}>
@@ -1620,7 +1620,7 @@ function ArchivedCollections({ state }: { state: PublicState }) {
     {cards.length > 0 ? <div className="card-grid">
       {cards.map(card => <CardTile key={card.champ} state={state} card={card} onOpen={() => setSelected(card)} />)}
     </div> : <Holo>Aucune carte à la clôture.</Holo>}
-    {gifts.length > 0 && <p>Cartes à offrir à la clôture · {gifts.map(c => champLabel(state, c)).join(", ")}</p>}
+    {gifts.length > 0 && <p>Copies à offrir à la clôture · {gifts.map(c => champLabel(state, c)).join(", ")}</p>}
     {selected && <ChampSheet state={state} card={selected} mine={false} onClose={() => setSelected(undefined)} />}
   </>;
 }
@@ -1706,7 +1706,7 @@ function CollectionTab(ctx: Ctx & { editRoles: () => void }) {
             <img src={icon(state.ddVersion, champ)} alt="" width={24} height={24} /> {champLabel(state, champ)}
           </span>)}
         </div>
-        <span className="muted">Après la partie, lance la synchro pour retrouver {mine.pendingCaptures.length === 1 ? "cette capture" : "ces captures"} {isPool ? "dans tes cartes à offrir" : "dans ta collection"}.</span>
+        <span className="muted">Après la partie, lance la synchro pour retrouver {mine.pendingCaptures.length === 1 ? "cette capture" : "ces captures"} dans ta collection.</span>
       </Holo>}
       {!mine ? preview : (
         <details className="wide preview-toggle" open={showPreview} onToggle={e => setShowPreview(e.currentTarget.open)}>
@@ -1751,7 +1751,7 @@ function CollectionTab(ctx: Ctx & { editRoles: () => void }) {
               {" "}({R.streaks.map((x) => `${x.at} kills ×${String(x.mult).replace(".", ",")}`).join(", ")}).
               {isPool ? ` Avec un pool fixe : chances ×${String(R.capture.poolOdds).replace(".", ",")} et ${R.capture.poolPerGame} capture max par game.` : ` Au plus ${R.capture.perGame} captures par game.`}
               {` Capture sauvage : ${Math.round(R.capture.wild * 100)} % de chances qu'un champion au hasard réponde à la place de celui tué.`}
-              {isPool ? " Tes captures vont dans les cartes à offrir. Seules les cartes en attente de don comptent comme doublons."
+              {isPool ? " Chaque capture rejoint ta collection, avec une copie à offrir. Un doublon (ton pool compris) donne en priorité un champion manquant."
                 : " Un doublon donne en priorité un champion manquant, sinon un plan de stuff."}
             </p>
             {(() => {
@@ -1878,12 +1878,11 @@ function CollectionTab(ctx: Ctx & { editRoles: () => void }) {
               <div key={p.puuid} className="ledger-row">
                 <span><b>{p.gameName}</b> <span className="muted">{p.collection?.elo ?? state.elo.base} Elo</span></span>
                 <span className="mini-dex">
-                  {p.pool.length ? <span className="muted">Pool : {p.pool.join(", ")}</span>
-                    : (p.collection?.cards ?? []).map((c) => (
+                  {(p.collection?.cards ?? []).map((c) => (
                       <button key={c.champ} className="mini-card" onClick={() => setSheet({ puuid: p.puuid, champ: c.champ })} aria-label={`Fiche de ${champLabel(state, c.champ)}`}>
                         <img src={icon(state.ddVersion, c.champ)} alt="" title={`${champLabel(state, c.champ)} (${R.tiers[c.tier]}, maîtrise ${c.level.level})`} width={26} height={26} className={`tier-${c.tier}`} />
                       </button>
-                    ))}
+                  ))}
                 </span>
               </div>
             ))}
@@ -2007,7 +2006,7 @@ function GameRow({ state, m, n, onOpen }: { state: PublicState; m: Match; n: num
   );
 }
 
-const CAPTURE_LABEL = { new: "Nouvelle carte", upgrade: "Carte améliorée", gift: "Carte à offrir", plan: "Doublon · plan de stuff" };
+const CAPTURE_LABEL = { new: "Nouvelle carte", upgrade: "Carte améliorée", gift: "Nouvelle carte · copie à offrir", plan: "Doublon · plan de stuff" };
 
 function GameSheet({ state, m, n, onClose, onReplay }: { state: PublicState; m: Match; n: number; onClose: () => void; onReplay: () => void }) {
   const names = useItemNames(state.ddVersion);
